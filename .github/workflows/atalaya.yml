@@ -1,0 +1,18 @@
+# Atalaya: comprobación periódica de esta app. Copia este fichero tal cual a .github/workflows/
+# y ajusta la hora (UTC). Lo demás se configura en atalaya.toml.
+name: Atalaya
+
+on:
+  schedule:
+    - cron: "53 4 * * *"   # cada día a las 04:53 UTC
+  workflow_dispatch:        # botón «Run workflow» (y lo usa el dashboard)
+  pull_request:             # CI de las PR: mismas pruebas, sin issues ni publicación
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  check:
+    uses: MikeSnow/atalaya-ci/.github/workflows/check.yml@main
+    secrets: inherit
