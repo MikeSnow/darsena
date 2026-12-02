@@ -14,5 +14,5 @@ permissions:
 
 jobs:
   check:
-    uses: MikeSnow/atalaya/.github/workflows/check.yml@main
+    uses: MikeSnow/atalaya-ci/.github/workflows/check.yml@main
     secrets: inherit
