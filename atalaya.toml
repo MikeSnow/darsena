@@ -1,0 +1,56 @@
+# Atalaya: qué se vigila de esta app. Referencia: docs/atalaya-toml.md en MikeSnow/atalaya.
+
+[app]
+id = "darsena"
+name = "Dársena"
+description = "Simulador de robótica y RPO en el navegador (MuJoCo WASM, sensores realistas, ROS 2 vía Zenoh)"
+
+[repo]
+provider = "github"
+code = "MikeSnow/darsena"
+releases = "MikeSnow/darsena-releases"
+default_branch = "main"
+
+[[setup]]
+name = "dependencias"
+run = "npm ci --no-audit --no-fund"
+timeout = 600
+
+# Física frente a soluciones analíticas, estadística del ruido de cada sensor, CDR de ROS 2 y repetición bit a bit
+[[checks]]
+name = "tests"
+run = "npm test"
+timeout = 900
+
+[[checks]]
+name = "tipos y web"
+run = "npx tsc -p . && npm run build"
+timeout = 600
+
+[[checks]]
+name = "rendimiento (≥ 500 Hz)"
+run = "node bench/bench-mujoco.mjs | tee /dev/stderr | grep -E 'Hz de física' | awk '{ if ($7+0 < 500) exit 1 }'"
+timeout = 300
+
+[release]
+title = "Dársena {version}"
+mode = "manual"
+notes_footer = "Web: https://mikesnow.github.io/darsena-releases/"
+
+[[release.version]]
+file = "package.json"
+pattern = '"version": "{version}",'
+
+[[release.after]]
+name = "web en github pages"
+run = "python3 -I tools/publicar_web.py"
+timeout = 600
+
+[agent]
+enabled = true
+label = "agente"
+max_runs_per_day = 3
+forbidden_paths = []
+
+[notify]
+telegram = true

@@ -1,0 +1,33 @@
+# Atalaya: versión nueva al fusionar una PR en la rama principal. Copia este fichero tal cual a
+# .github/workflows/. Lo que se compila y publica se configura en [release] de atalaya.toml.
+#   - patch por defecto; minor o major si la PR tiene esa etiqueta; nada si tiene «sin-version»
+#   - el título de la PR son las notas de la Release (son públicas: que no lleve nada privado)
+#   - los push directos a la rama principal no publican nada
+name: Atalaya release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      bump:
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      notes:
+        description: Notas de la Release (públicas)
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: read
+
+jobs:
+  release:
+    uses: MikeSnow/atalaya/.github/workflows/release.yml@main
+    with:
+      bump: ${{ inputs.bump }}
+      notes: ${{ inputs.notes }}
+    secrets: inherit
