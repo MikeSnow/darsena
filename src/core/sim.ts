@@ -1,0 +1,183 @@
+// Núcleo de simulación: MuJoCo (WebAssembly) con paso fijo, acceso por nombre y estado reproducible.
+import loadMujoco from '@mujoco/mujoco';
+
+type Mujoco = Awaited<ReturnType<typeof loadMujoco>>;
+type Model = InstanceType<Mujoco['MjModel']>;
+type Data = InstanceType<Mujoco['MjData']>;
+
+let mjPromise: Promise<Mujoco> | null = null;
+/** Carga el módulo WASM una sola vez por proceso o Worker. */
+export function mujoco(): Promise<Mujoco> {
+  return (mjPromise ??= loadMujoco());
+}
+
+export interface SensorRef {
+  name: string;
+  adr: number;
+  dim: number;
+}
+
+export class Sim {
+  readonly sensors = new Map<string, SensorRef>();
+  readonly actuators = new Map<string, number>();
+  readonly bodies = new Map<string, number>();
+  readonly sites = new Map<string, number>();
+  readonly geoms = new Map<string, number>();
+
+  private constructor(
+    readonly mj: Mujoco,
+    readonly model: Model,
+    readonly data: Data,
+  ) {
+    const m = model as unknown as Record<string, number>;
+    const O = mj.mjtObj;
+    const sensorAdr = model.sensor_adr as Int32Array;
+    const sensorDim = model.sensor_dim as Int32Array;
+    for (let i = 0; i < m.nsensor; i++) {
+      const name = mj.mj_id2name(model, O.mjOBJ_SENSOR.value, i);
+      if (name) this.sensors.set(name, { name, adr: sensorAdr[i], dim: sensorDim[i] });
+    }
+    const table: [Map<string, number>, number, number][] = [
+      [this.actuators, O.mjOBJ_ACTUATOR.value, m.nu],
+      [this.bodies, O.mjOBJ_BODY.value, m.nbody],
+      [this.sites, O.mjOBJ_SITE.value, m.nsite],
+      [this.geoms, O.mjOBJ_GEOM.value, m.ngeom],
+    ];
+    for (const [map, type, n] of table)
+      for (let i = 0; i < n; i++) {
+        const name = mj.mj_id2name(model, type, i);
+        if (name) map.set(name, i);
+      }
+  }
+
+  static async fromXml(xml: string): Promise<Sim> {
+    const mj = await mujoco();
+    const model = mj.MjModel.from_xml_string(xml);
+    const data = new mj.MjData(model);
+    mj.mj_forward(model, data);
+    return new Sim(mj, model, data);
+  }
+
+  get dt(): number {
+    return this.model.opt.timestep;
+  }
+  get time(): number {
+    return this.data.time;
+  }
+  get nq() {
+    return this.model.nq;
+  }
+  get nv() {
+    return this.model.nv;
+  }
+  get nu() {
+    return this.model.nu;
+  }
+  get qpos(): Float64Array {
+    return this.data.qpos as Float64Array;
+  }
+  get qvel(): Float64Array {
+    return this.data.qvel as Float64Array;
+  }
+  get ctrl(): Float64Array {
+    return this.data.ctrl as Float64Array;
+  }
+
+  /** Avanza n pasos fijos (el paso del modelo: nunca depende del reloj del navegador). */
+  step(n = 1) {
+    for (let i = 0; i < n; i++) this.mj.mj_step(this.model, this.data);
+  }
+
+  reset() {
+    this.mj.mj_resetData(this.model, this.data);
+    this.mj.mj_forward(this.model, this.data);
+  }
+
+  setCtrl(name: string, v: number) {
+    const i = this.actuators.get(name);
+    if (i === undefined) throw new Error(`actuador desconocido: ${name}`);
+    this.ctrl[i] = v;
+  }
+
+  /** Valor verdadero (sin ruido) de un sensor MuJoCo, como copia. */
+  sensor(name: string): Float64Array {
+    const s = this.sensors.get(name);
+    if (!s) throw new Error(`sensor desconocido: ${name}`);
+    return (this.data.sensordata as Float64Array).slice(s.adr, s.adr + s.dim);
+  }
+
+  /** Posición y orientación (cuaternión w,x,y,z) de un cuerpo en el mundo. */
+  bodyPose(name: string): { p: [number, number, number]; q: [number, number, number, number] } {
+    const i = this.bodies.get(name);
+    if (i === undefined) throw new Error(`cuerpo desconocido: ${name}`);
+    const xp = this.data.xpos as Float64Array;
+    const xq = this.data.xquat as Float64Array;
+    return { p: [xp[3 * i], xp[3 * i + 1], xp[3 * i + 2]], q: [xq[4 * i], xq[4 * i + 1], xq[4 * i + 2], xq[4 * i + 3]] };
+  }
+
+  /** Posición de un site en el mundo. */
+  sitePos(name: string): [number, number, number] {
+    const i = this.sites.get(name);
+    if (i === undefined) throw new Error(`site desconocido: ${name}`);
+    const xp = this.data.site_xpos as Float64Array;
+    return [xp[3 * i], xp[3 * i + 1], xp[3 * i + 2]];
+  }
+
+  /** Matriz de rotación (fila mayor, 3×3) de un site: columnas = ejes del site en el mundo. */
+  siteMat(name: string): Float64Array {
+    const i = this.sites.get(name)!;
+    return (this.data.site_xmat as Float64Array).slice(9 * i, 9 * i + 9);
+  }
+
+  /**
+   * Rayo desde p en la dirección unitaria v (marco mundo). Devuelve la distancia al primer geom
+   * (−1 si no choca), ignorando el cuerpo `exclude` (el propio robot).
+   */
+  ray(p: number[], v: number[], exclude = -1): { dist: number; geom: number } {
+    const gid = new this.mj.IntBuffer(1);
+    try {
+      const d = this.mj.mj_ray(this.model, this.data, p, v, [1, 1, 1, 1, 1, 1], true, exclude, gid, null);
+      return { dist: d, geom: (gid.GetView() as Int32Array)[0] };
+    } finally {
+      gid.delete();
+    }
+  }
+
+  /** Estado completo para guardar/restaurar (tiempo, posiciones, velocidades, actuadores, mando). */
+  snapshot() {
+    return {
+      time: this.data.time,
+      qpos: Float64Array.from(this.qpos),
+      qvel: Float64Array.from(this.qvel),
+      act: Float64Array.from(this.data.act as Float64Array),
+      ctrl: Float64Array.from(this.ctrl),
+      // el solver de contacto arranca de la aceleración anterior: sin ella no se repite bit a bit
+      warm: Float64Array.from(this.data.qacc_warmstart as Float64Array),
+    };
+  }
+
+  restore(s: ReturnType<Sim['snapshot']>) {
+    this.data.time = s.time;
+    this.qpos.set(s.qpos);
+    this.qvel.set(s.qvel);
+    (this.data.act as Float64Array).set(s.act);
+    this.ctrl.set(s.ctrl);
+    (this.data.qacc_warmstart as Float64Array).set(s.warm);
+    this.mj.mj_forward(this.model, this.data);
+  }
+
+  /** Huella del estado (FNV-1a sobre los bytes): dos ejecuciones iguales dan la misma huella. */
+  hash(): string {
+    let h = 0x811c9dc5;
+    for (const arr of [new Float64Array([this.data.time]), this.qpos, this.qvel]) {
+      const b = new Uint8Array(arr.buffer.slice(arr.byteOffset, arr.byteOffset + arr.byteLength));
+      for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193);
+    }
+    return (h >>> 0).toString(16).padStart(8, '0');
+  }
+
+  dispose() {
+    this.data.delete();
+    this.model.delete();
+  }
+}

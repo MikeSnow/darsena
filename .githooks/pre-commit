@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Evita que se cuelen datos personales en un repo que puede ser público:
+#   1) el autor debe usar el correo privado de GitHub (…@users.noreply.github.com);
+#   2) lo que se añade no puede llevar rutas con el usuario del sistema (C:\Users\<usuario>, /c/Users/<usuario>, /home/<usuario>)
+#      ni el correo personal configurado en git.
+# Activar una vez por clon:  git config core.hooksPath .githooks
+email=$(git config user.email)
+case "$email" in
+  *@users.noreply.github.com) ;;
+  *)
+    echo "✗ Correo de autor «$email»: usa el privado de GitHub en este repo:" >&2
+    echo "  git config user.email \"<id>+<usuario>@users.noreply.github.com\"   (lo ves en GitHub › Settings › Emails)" >&2
+    exit 1 ;;
+esac
+user="${USERNAME:-${USER:-}}"
+added=$(git diff --cached -U0 --no-color --diff-filter=AM -- . ':(exclude).githooks/pre-commit' | grep '^+' | grep -v '^+++')
+bad=""
+if [ -n "$user" ] && printf '%s\n' "$added" | grep -Eiq "(Users|home)[/\\\\]+$user([/\\\\]|\$)"; then
+  bad="rutas con el usuario del sistema «$user» (usa \$HOME, %USERPROFILE% o rutas relativas)"
+fi
+global=$(git config --global user.email || true)
+if [ -n "$global" ] && [ "$global" != "$email" ] && printf '%s\n' "$added" | grep -Fiq "$global"; then
+  bad="${bad:+$bad; }tu correo personal"
+fi
+if [ -n "$bad" ]; then
+  echo "✗ El commit añade $bad:" >&2
+  printf '%s\n' "$added" | grep -Ein "(Users|home)[/\\\\]+$user|${global:-@@nada@@}" | head -5 >&2
+  echo "  Corrígelo o, si es intencionado, usa git commit --no-verify." >&2
+  exit 1
+fi
+exit 0

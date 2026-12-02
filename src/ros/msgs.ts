@@ -1,0 +1,92 @@
+// Mensajes ROS 2 que publica y recibe Dársena, con su nombre de tipo DDS (el que usa rmw_zenoh en las claves).
+import { CdrReader, CdrWriter } from './cdr';
+
+export interface Time {
+  sec: number;
+  nanosec: number;
+}
+export const toTime = (t: number): Time => {
+  const sec = Math.floor(t);
+  return { sec, nanosec: Math.min(999_999_999, Math.round((t - sec) * 1e9)) };
+};
+
+export const TYPES = {
+  Clock: 'rosgraph_msgs::msg::dds_::Clock_',
+  Imu: 'sensor_msgs::msg::dds_::Imu_',
+  LaserScan: 'sensor_msgs::msg::dds_::LaserScan_',
+  TFMessage: 'tf2_msgs::msg::dds_::TFMessage_',
+  Odometry: 'nav_msgs::msg::dds_::Odometry_',
+  Twist: 'geometry_msgs::msg::dds_::Twist_',
+  PointStamped: 'geometry_msgs::msg::dds_::PointStamped_',
+} as const;
+export type TypeName = (typeof TYPES)[keyof typeof TYPES];
+
+const header = (w: CdrWriter, t: Time, frame: string) => w.i32(t.sec).u32(t.nanosec).str(frame);
+const UNKNOWN_COV = [-1, 0, 0, 0, 0, 0, 0, 0, 0];
+
+export const encodeClock = (t: Time) => new CdrWriter(16).i32(t.sec).u32(t.nanosec).bytes();
+
+export function encodeImu(m: { stamp: Time; frame: string; gyro: ArrayLike<number>; accel: ArrayLike<number>; gyroCov: number; accelCov: number }) {
+  const w = new CdrWriter(400);
+  header(w, m.stamp, m.frame);
+  w.f64s([0, 0, 0, 1]).f64s(UNKNOWN_COV); // sin orientación estimada (covarianza[0] = −1)
+  w.f64s(m.gyro).f64s([m.gyroCov, 0, 0, 0, m.gyroCov, 0, 0, 0, m.gyroCov]);
+  w.f64s(m.accel).f64s([m.accelCov, 0, 0, 0, m.accelCov, 0, 0, 0, m.accelCov]);
+  return w.bytes();
+}
+
+export interface Tf {
+  stamp: Time;
+  parent: string;
+  child: string;
+  p: ArrayLike<number>;
+  /** Cuaternión en orden ROS: x, y, z, w. */
+  q: ArrayLike<number>;
+}
+export function encodeTf(tfs: Tf[]) {
+  const w = new CdrWriter(128 * tfs.length + 8);
+  w.u32(tfs.length);
+  for (const t of tfs) {
+    header(w, t.stamp, t.parent);
+    w.str(t.child).f64s(t.p).f64s(t.q);
+  }
+  return w.bytes();
+}
+
+export function encodeLaserScan(m: { stamp: Time; frame: string; angleMin: number; angleInc: number; ranges: ArrayLike<number>; rangeMin: number; rangeMax: number; scanTime: number }) {
+  const w = new CdrWriter(64 + 4 * m.ranges.length);
+  header(w, m.stamp, m.frame);
+  const angleMax = m.angleMin + m.angleInc * (m.ranges.length - 1);
+  w.f32(m.angleMin).f32(angleMax).f32(m.angleInc).f32(m.scanTime / m.ranges.length).f32(m.scanTime).f32(m.rangeMin).f32(m.rangeMax);
+  w.f32seq(Array.from(m.ranges, (r) => (Number.isFinite(r) ? r : Infinity))).f32seq([]);
+  return w.bytes();
+}
+
+export function encodeOdometry(m: { stamp: Time; frame: string; child: string; p: ArrayLike<number>; q: ArrayLike<number>; v: ArrayLike<number>; w: ArrayLike<number>; poseVar: number; twistVar: number }) {
+  const w = new CdrWriter(800);
+  header(w, m.stamp, m.frame);
+  w.str(m.child).f64s(m.p).f64s(m.q);
+  const cov = (s: number) => Array.from({ length: 36 }, (_, i) => (i % 7 === 0 ? s : 0));
+  w.f64s(cov(m.poseVar)).f64s(m.v).f64s(m.w).f64s(cov(m.twistVar));
+  return w.bytes();
+}
+
+export function encodePointStamped(m: { stamp: Time; frame: string; p: ArrayLike<number> }) {
+  const w = new CdrWriter(64);
+  header(w, m.stamp, m.frame);
+  return w.f64s(m.p).bytes();
+}
+
+export function decodeTwist(b: Uint8Array) {
+  const r = new CdrReader(b);
+  return { linear: [r.f64(), r.f64(), r.f64()], angular: [r.f64(), r.f64(), r.f64()] };
+}
+export function encodeTwist(t: { linear: number[]; angular: number[] }) {
+  return new CdrWriter(56).f64s(t.linear).f64s(t.angular).bytes();
+}
+
+/** Lectura de Time/Clock (para pruebas y para el puente). */
+export function decodeClock(b: Uint8Array): Time {
+  const r = new CdrReader(b);
+  return { sec: r.i32(), nanosec: r.u32() };
+}

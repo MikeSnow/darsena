@@ -1,0 +1,26 @@
+{
+  "name": "darsena",
+  "version": "0.1.0",
+  "description": "Dársena: simulador de robótica y RPO en el navegador, con sensores realistas y puente ROS 2",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "vitest run",
+    "typecheck": "tsc -p .",
+    "bench": "node bench/bench-mujoco.mjs"
+  },
+  "license": "Apache-2.0",
+  "type": "module",
+  "dependencies": {
+    "@eclipse-zenoh/zenoh-ts": "^1.10.2",
+    "@mujoco/mujoco": "^4.1.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

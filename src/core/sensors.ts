@@ -1,0 +1,297 @@
+// Sensores con modelo de error explícito. La verdad sale de MuJoCo; el error, de aquí (y es reproducible con la semilla).
+import { Sim } from './sim';
+import { Rng } from './rng';
+import { AxisNoise, Delay, InertialNoise, quantize } from './noise';
+
+export interface Stamped<T> {
+  /** Tiempo de simulación en el que se tomó la medida (no el de entrega). */
+  stamp: number;
+  value: T;
+}
+
+/** Sensor muestreado a su propia frecuencia sobre el paso fijo de la física. */
+abstract class Periodic<T> {
+  private next = 0;
+  constructor(protected readonly rate: number) {}
+  /** Llamar tras cada paso de física; devuelve una medida cuando le toca (y ya ha pasado su latencia). */
+  poll(sim: Sim): Stamped<T> | null {
+    if (sim.time + 1e-12 >= this.next) {
+      this.next += 1 / this.rate;
+      return this.sample(sim);
+    }
+    return null;
+  }
+  protected abstract sample(sim: Sim): Stamped<T> | null;
+}
+
+// ---------------------------------------------------------------- IMU
+export interface ImuSpec {
+  /** Nombres de los sensores MuJoCo <gyro> y <accelerometer> (en el mismo site). */
+  gyro: string;
+  accel: string;
+  rate: number;
+  gyroNoise: AxisNoise;
+  accelNoise: AxisNoise;
+}
+export interface ImuSample {
+  gyro: Float64Array;
+  accel: Float64Array;
+}
+
+/** Valores típicos de una IMU MEMS de consumo (tipo BMI088): ARW 0,014°/√s, VRW 0,0025 m/s/√s… */
+export const MEMS_IMU: Pick<ImuSpec, 'gyroNoise' | 'accelNoise'> = {
+  gyroNoise: { white: 2.4e-4, biasWalk: 2e-5, biasInit: 5e-3 },
+  accelNoise: { white: 2.0e-3, biasWalk: 3e-4, biasInit: 2e-2 },
+};
+
+export class Imu extends Periodic<ImuSample> {
+  private g: InertialNoise;
+  private a: InertialNoise;
+  constructor(
+    private readonly spec: ImuSpec,
+    rng: Rng,
+  ) {
+    super(spec.rate);
+    this.g = new InertialNoise(spec.gyroNoise, rng.fork(`${spec.gyro}/g`));
+    this.a = new InertialNoise(spec.accelNoise, rng.fork(`${spec.accel}/a`));
+  }
+  get gyroBias() {
+    return this.g.bias;
+  }
+  get accelBias() {
+    return this.a.bias;
+  }
+  protected sample(sim: Sim) {
+    const gyro = sim.sensor(this.spec.gyro);
+    const accel = sim.sensor(this.spec.accel);
+    const dt = 1 / this.rate;
+    this.g.apply(gyro, dt);
+    this.a.apply(accel, dt);
+    return { stamp: sim.time, value: { gyro, accel } };
+  }
+}
+
+// ---------------------------------------------------------------- GPS
+export interface GpsSpec {
+  /** Sensor <framepos> del receptor. */
+  pos: string;
+  rate: number;
+  /** Desviación horizontal y vertical [m]. */
+  sigmaH: number;
+  sigmaV: number;
+  /** Error correlado (multicamino/atmósfera): constante de tiempo [s] y desviación [m]. */
+  tau: number;
+  sigmaBias: number;
+  latency: number;
+}
+export class Gps extends Periodic<[number, number, number]> {
+  private bias = [0, 0, 0];
+  private q: Delay<[number, number, number]>;
+  constructor(
+    private readonly spec: GpsSpec,
+    private readonly rng: Rng,
+  ) {
+    super(spec.rate);
+    this.q = new Delay(spec.latency);
+  }
+  protected sample(sim: Sim) {
+    const p = sim.sensor(this.spec.pos);
+    const dt = 1 / this.rate;
+    // Gauss-Markov de primer orden: estacionario con desviación sigmaBias
+    const a = Math.exp(-dt / this.spec.tau);
+    const s = this.spec.sigmaBias * Math.sqrt(1 - a * a);
+    this.bias = this.bias.map((b) => a * b + s * this.rng.gauss());
+    const m: [number, number, number] = [
+      p[0] + this.bias[0] + this.spec.sigmaH * this.rng.gauss(),
+      p[1] + this.bias[1] + this.spec.sigmaH * this.rng.gauss(),
+      p[2] + this.bias[2] + this.spec.sigmaV * this.rng.gauss(),
+    ];
+    this.q.push(sim.time, m);
+    const out = this.q.pop(sim.time);
+    return out ? { stamp: out.t, value: out.v } : null;
+  }
+}
+
+// ---------------------------------------------------------------- Lidar
+export interface LidarSpec {
+  /** Site de montaje: los rayos salen de su origen, en su plano XY (2D) o en varias capas (3D). */
+  site: string;
+  /** Cuerpo propio a ignorar (para que el lidar no se vea a sí mismo). */
+  body: string;
+  rate: number;
+  beams: number;
+  fov: number; // rad
+  /** Elevaciones de las capas [rad]; [0] = lidar 2D. */
+  layers: number[];
+  rangeMin: number;
+  rangeMax: number;
+  sigma: number; // ruido de distancia [m]
+  dropout: number; // probabilidad de no devolver eco
+  resolution: number; // cuantización [m]
+}
+export interface LidarScan {
+  angleMin: number;
+  angleInc: number;
+  layers: number[];
+  /** ranges[capa*beams + haz]; NaN = sin eco. */
+  ranges: Float32Array;
+}
+export class Lidar extends Periodic<LidarScan> {
+  constructor(
+    private readonly spec: LidarSpec,
+    private readonly rng: Rng,
+  ) {
+    super(spec.rate);
+  }
+  protected sample(sim: Sim) {
+    const s = this.spec;
+    const p = sim.sitePos(s.site);
+    const R = sim.siteMat(s.site);
+    const exclude = sim.bodies.get(s.body) ?? -1;
+    const ranges = new Float32Array(s.beams * s.layers.length);
+    const inc = s.beams > 1 ? s.fov / (s.fov >= 2 * Math.PI - 1e-9 ? s.beams : s.beams - 1) : 0;
+    const a0 = -s.fov / 2;
+    s.layers.forEach((el, li) => {
+      for (let i = 0; i < s.beams; i++) {
+        const az = a0 + i * inc;
+        const l = [Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el)];
+        const v = [0, 1, 2].map((r) => R[3 * r] * l[0] + R[3 * r + 1] * l[1] + R[3 * r + 2] * l[2]);
+        const hit = sim.ray(p, v, exclude);
+        let d = hit.dist;
+        if (d < 0 || d > s.rangeMax || d < s.rangeMin || this.rng.next() < s.dropout) d = NaN;
+        else d = quantize(d + s.sigma * this.rng.gauss(), s.resolution);
+        ranges[li * s.beams + i] = d;
+      }
+    });
+    return { stamp: sim.time, value: { angleMin: a0, angleInc: inc, layers: s.layers, ranges } };
+  }
+}
+
+// ---------------------------------------------------------------- Cámara (de marcadores)
+export interface CameraSpec {
+  /** Site de la cámara. Convención óptica: z hacia delante, x a la derecha, y hacia abajo. */
+  site: string;
+  rate: number;
+  width: number;
+  height: number;
+  fx: number;
+  fy: number;
+  cx: number;
+  cy: number;
+  /** Distorsión de Brown-Conrady: k1, k2, p1, p2, k3. */
+  dist: [number, number, number, number, number];
+  /** Ruido de detección de cada marcador [px]. */
+  sigmaPx: number;
+  /** Tiempo de lectura de una fila (rolling shutter) [s]; 0 = obturador global. */
+  lineTime: number;
+  /** Retardo desde la captura hasta que la imagen está disponible [s]. */
+  latency: number;
+  /** Sites de los marcadores que se detectan. */
+  markers: string[];
+}
+export interface MarkerDetection {
+  name: string;
+  u: number;
+  v: number;
+}
+
+/** Proyección pinhole + distorsión de Brown-Conrady de un punto en el marco óptico. */
+export function project(c: Pick<CameraSpec, 'fx' | 'fy' | 'cx' | 'cy' | 'dist'>, pc: number[]): [number, number] | null {
+  if (pc[2] <= 1e-6) return null;
+  const x = pc[0] / pc[2];
+  const y = pc[1] / pc[2];
+  const [k1, k2, p1, p2, k3] = c.dist;
+  const r2 = x * x + y * y;
+  const radial = 1 + k1 * r2 + k2 * r2 * r2 + k3 * r2 * r2 * r2;
+  const xd = x * radial + 2 * p1 * x * y + p2 * (r2 + 2 * x * x);
+  const yd = y * radial + p1 * (r2 + 2 * y * y) + 2 * p2 * x * y;
+  return [c.fx * xd + c.cx, c.fy * yd + c.cy];
+}
+
+export class MarkerCamera extends Periodic<MarkerDetection[]> {
+  private q: Delay<MarkerDetection[]>;
+  private prev: { t: number; cam: number[]; R: Float64Array; pts: number[][] } | null = null;
+  constructor(
+    private readonly spec: CameraSpec,
+    private readonly rng: Rng,
+  ) {
+    super(spec.rate);
+    this.q = new Delay(spec.latency);
+  }
+  /** Marco óptico ← mundo. El site tiene x adelante, y izquierda, z arriba (convención ROS de cuerpo). */
+  private toOptical(R: Float64Array, cam: number[], p: number[]) {
+    const d = [p[0] - cam[0], p[1] - cam[1], p[2] - cam[2]];
+    const b = [0, 1, 2].map((c) => R[c] * d[0] + R[3 + c] * d[1] + R[6 + c] * d[2]); // Rᵀ·d
+    return [-b[1], -b[2], b[0]];
+  }
+  protected sample(sim: Sim) {
+    const s = this.spec;
+    const cam = sim.sitePos(s.site);
+    const R = sim.siteMat(s.site);
+    const pts = s.markers.map((m) => sim.sitePos(m));
+    const t = sim.time;
+    // velocidades por diferencias con la captura anterior (para el rolling shutter)
+    const prev = this.prev;
+    const dt = prev ? t - prev.t : 0;
+    const det: MarkerDetection[] = [];
+    s.markers.forEach((name, i) => {
+      let uv = project(s, this.toOptical(R, cam, pts[i]));
+      if (uv && s.lineTime > 0 && prev && dt > 0) {
+        // la fila v se expone δ = v·lineTime después del comienzo: extrapola cámara y punto a ese instante
+        for (let it = 0; it < 2 && uv; it++) {
+          const delta = uv[1] * s.lineTime;
+          const k = delta / dt;
+          const camD = cam.map((c, j) => c + (c - prev.cam[j]) * k);
+          const ptD = pts[i].map((c, j) => c + (c - prev.pts[i][j]) * k);
+          const RD = R.map((r, j) => r + (r - prev.R[j]) * k) as Float64Array;
+          uv = project(s, this.toOptical(RD, camD, ptD));
+        }
+      }
+      if (!uv) return;
+      const u = uv[0] + s.sigmaPx * this.rng.gauss();
+      const v = uv[1] + s.sigmaPx * this.rng.gauss();
+      if (u >= 0 && u < s.width && v >= 0 && v < s.height) det.push({ name, u, v });
+    });
+    this.prev = { t, cam, R, pts };
+    this.q.push(t, det);
+    const out = this.q.pop(t);
+    return out ? { stamp: out.t, value: out.v } : null;
+  }
+}
+
+// ---------------------------------------------------------------- Odometría de ruedas
+export interface OdomSpec {
+  /** Sensores <jointvel> de las ruedas izquierda y derecha. */
+  left: string;
+  right: string;
+  radius: number;
+  track: number; // separación entre ruedas [m]
+  rate: number;
+  /** Error de escala de cada rueda (radio mal calibrado) y deslizamiento aleatorio relativo. */
+  scaleL: number;
+  scaleR: number;
+  slipSigma: number;
+}
+export class WheelOdometry extends Periodic<{ x: number; y: number; th: number; v: number; w: number }> {
+  private x = 0;
+  private y = 0;
+  private th = 0;
+  constructor(
+    private readonly spec: OdomSpec,
+    private readonly rng: Rng,
+  ) {
+    super(spec.rate);
+  }
+  protected sample(sim: Sim) {
+    const s = this.spec;
+    const dt = 1 / this.rate;
+    const wl = sim.sensor(s.left)[0] * s.radius * s.scaleL * (1 + s.slipSigma * this.rng.gauss());
+    const wr = sim.sensor(s.right)[0] * s.radius * s.scaleR * (1 + s.slipSigma * this.rng.gauss());
+    const v = (wl + wr) / 2;
+    const w = (wr - wl) / s.track;
+    this.x += v * Math.cos(this.th + (w * dt) / 2) * dt;
+    this.y += v * Math.sin(this.th + (w * dt) / 2) * dt;
+    this.th += w * dt;
+    return { stamp: sim.time, value: { x: this.x, y: this.y, th: this.th, v, w } };
+  }
+}

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Rechaza commits que no siguen Conventional Commits (docs/flujo-git.md de Atalaya).
+# Activar una vez por clon:  git config core.hooksPath .githooks
+first=$(head -n1 "$1")
+case "$first" in Merge\ *|Revert\ *|fixup!\ *|squash!\ *|amend!\ *) exit 0 ;; esac
+types='feat|fix|perf|data|chore|docs|ci|build|test|refactor|style|revert'
+if ! printf '%s' "$first" | grep -Eq "^($types)(\([^)[:space:]][^)]*\))?!?: [^[:space:]].*[^.]$"; then
+  echo "✗ Commit no convencional: «$first»" >&2
+  echo "  Formato: tipo(alcance): descripción   (tipos: ${types//|/, })" >&2
+  exit 1
+fi
+if [ ${#first} -gt 72 ]; then echo "✗ Primera línea de ${#first} caracteres (máx. 72)" >&2; exit 1; fi

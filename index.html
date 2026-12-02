@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dársena · simulador de robótica</title>
+    <style>
+      :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+      body { margin: 0; background: #070d1c; color: #cbd5e1; display: grid; grid-template-columns: 1fr 300px; height: 100vh; }
+      #vista { width: 100%; height: 100vh; display: block; }
+      aside { padding: 14px; border-left: 1px solid #1e293b; overflow-y: auto; font-size: 14px; }
+      h1 { font-size: 18px; margin: 0 0 4px; color: #f8fafc; }
+      h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .12em; color: #64748b; margin: 18px 0 6px; }
+      select, input, button { width: 100%; box-sizing: border-box; background: #0f172a; color: #e2e8f0; border: 1px solid #334155; border-radius: 8px; padding: 6px 8px; margin: 3px 0; }
+      button { cursor: pointer; background: #0ea5e9; color: #020617; font-weight: 600; border: 0; }
+      .stat { display: flex; justify-content: space-between; font-family: ui-monospace, monospace; }
+      .stat span:first-child { color: #64748b; }
+      p.nota { color: #94a3b8; font-size: 12px; line-height: 1.4; }
+      kbd { background: #1e293b; border-radius: 4px; padding: 1px 5px; }
+      @media (max-width: 700px) { body { grid-template-columns: 1fr; grid-template-rows: 60vh auto; } #vista { height: 60vh; } }
+    </style>
+  </head>
+  <body>
+    <canvas id="vista"></canvas>
+    <aside>
+      <h1>Dársena</h1>
+      <p class="nota">Simulador de robótica y RPO. La física (MuJoCo) corre en un Web Worker con paso fijo; los sensores tienen ruido, sesgo y retardo configurables.</p>
+      <h2>Escena</h2>
+      <select id="escena">
+        <option value="diferencial">Robot diferencial con lidar</option>
+        <option value="cuadrupedo">Cuadrúpedo (rendimiento)</option>
+      </select>
+      <p class="nota">Conduce con <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o las flechas. Arrastra para girar la vista.</p>
+      <h2>Tiempo</h2>
+      <div class="stat"><span>tiempo simulado</span><span id="t">—</span></div>
+      <div class="stat"><span>paso de física</span><span id="dt">—</span></div>
+      <div class="stat"><span>física</span><span id="hz">—</span></div>
+      <div class="stat"><span>tiempo real</span><span id="rtf">—</span></div>
+      <label>Velocidad <input id="velocidad" type="range" min="0.1" max="20" step="0.1" value="1" /></label>
+      <button id="bench-btn">Medir rendimiento (20 000 pasos)</button>
+      <div class="stat"><span>prueba</span><span id="bench">—</span></div>
+      <h2>ROS 2 (opcional)</h2>
+      <input id="ros-url" value="ws://localhost:10000" />
+      <button id="ros-btn">Conectar con zenohd</button>
+      <p class="nota" id="ros">sin conectar</p>
+      <p class="nota">Publica /clock, /imu, /scan, /odom y /tf, y escucha /cmd_vel. Arranca el puente con <code>puente/arrancar.cmd</code>.</p>
+    </aside>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
