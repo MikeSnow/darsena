@@ -11,6 +11,15 @@
   <xacro:arg name="headless_mode" default="true"/>
   <xacro:arg name="pinza_simulada" default="true"/>
   <xacro:property name="entorno" value="$(arg entorno)"/>
+  <!-- el ros2_control de robotiq_description solo con la pinza real: con use_fake_hardware declara mando en las
+       articulaciones mimic y el ros2_control de Jazzy no lo admite ("Activated mimic joints cannot have command
+       interfaces"); para la pinza simulada, un GenericSystem propio con mando solo en la articulación activa -->
+  <xacro:property name="ros2_control_robotiq" value="false"/>
+  <xacro:if value="${entorno == 'real'}">
+    <xacro:unless value="$(arg pinza_simulada)">
+      <xacro:property name="ros2_control_robotiq" value="true"/>
+    </xacro:unless>
+  </xacro:if>
   <xacro:include filename="$(find ur_description)/urdf/ur_macro.xacro"/>
   <xacro:include filename="$(find robotiq_description)/urdf/robotiq_2f_85_macro.urdf.xacro"/>
   <link name="world"/>
@@ -22,7 +31,7 @@
     <origin xyz="0 0 0" rpy="0 0 0"/>
   </xacro:ur_robot>
   <xacro:robotiq_gripper name="RobotiqGripperHardwareInterface" prefix="" parent="tool0"
-    include_ros2_control="${entorno == 'real'}" use_fake_hardware="$(arg pinza_simulada)">
+    include_ros2_control="${ros2_control_robotiq}" use_fake_hardware="false">
     <origin xyz="0 0 0" rpy="0 0 0"/>
   </xacro:robotiq_gripper>
 
@@ -59,5 +68,15 @@
       output_recipe_filename="$(find ur_robot_driver)/resources/rtde_output_recipe.txt"
       ur_type="ur5e"
       initial_positions="${dict(shoulder_pan_joint=0.0,shoulder_lift_joint=-1.5708,elbow_joint=1.5708,wrist_1_joint=-1.5708,wrist_2_joint=-1.5708,wrist_3_joint=0.0)}"/>
+    <xacro:if value="$(arg pinza_simulada)">
+      <ros2_control name="RobotiqGripperHardwareInterface" type="system">
+        <hardware><plugin>mock_components/GenericSystem</plugin></hardware>
+        <joint name="robotiq_85_left_knuckle_joint">
+          <command_interface name="position"/>
+          <state_interface name="position"><param name="initial_value">0.0</param></state_interface>
+          <state_interface name="velocity"/>
+        </joint>
+      </ros2_control>
+    </xacro:if>
   </xacro:if>
 </robot>

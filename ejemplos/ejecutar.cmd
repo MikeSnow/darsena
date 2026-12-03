@@ -1,14 +1,18 @@
 @echo off
 rem Un solo comando desde Windows para cada ejemplo ROS 2 de Darsena:
-rem   ejemplos\ejecutar.cmd latencia | imu | nav2 | nav2-ackermann | brazo | brazo-mallas | acople | acople-orbita | acople-real | acople-fallo | dos-cazas | control | ur5e | sensores | nav2-recarga | cubesat | servicio | ur5e-pick | ur5e-mover | crazyflie | pausa-nav2 | pausa-moveit | autodescripcion | go2 | turtlebot3 | estacion | inspeccion | paridad | lazo-1khz | lockstep
+rem   ejemplos\ejecutar.cmd latencia | imu | nav2 | nav2-ackermann | brazo | brazo-mallas | acople | acople-orbita | acople-real | acople-fallo | dos-cazas | control | ur5e | sensores | nav2-recarga | cubesat | servicio | ur5e-pick | ur5e-mover | crazyflie | pausa-nav2 | pausa-moveit | autodescripcion | ursim-conexion | ursim | go2 | turtlebot3 | estacion | inspeccion | paridad | lazo-1khz | lockstep
 rem Arranca el puente (si no esta en marcha), Darsena sin interfaz con la escena adecuada y la parte ROS en WSL.
 setlocal
 cd /d "%~dp0.."
 set EJEMPLO=%1
 if "%EJEMPLO%"=="" (
-  echo uso: ejemplos\ejecutar.cmd latencia ^| imu ^| nav2 ^| nav2-ackermann ^| brazo ^| brazo-mallas ^| acople ^| acople-orbita ^| acople-real ^| acople-fallo ^| dos-cazas ^| control ^| ur5e ^| sensores ^| nav2-recarga ^| cubesat ^| servicio ^| ur5e-pick ^| ur5e-mover ^| crazyflie ^| pausa-nav2 ^| pausa-moveit ^| autodescripcion ^| go2 ^| turtlebot3 ^| estacion ^| inspeccion ^| paridad ^| lazo-1khz ^| lockstep
+  echo uso: ejemplos\ejecutar.cmd latencia ^| imu ^| nav2 ^| nav2-ackermann ^| brazo ^| brazo-mallas ^| acople ^| acople-orbita ^| acople-real ^| acople-fallo ^| dos-cazas ^| control ^| ur5e ^| sensores ^| nav2-recarga ^| cubesat ^| servicio ^| ur5e-pick ^| ur5e-mover ^| crazyflie ^| pausa-nav2 ^| pausa-moveit ^| autodescripcion ^| ursim-conexion ^| ursim ^| go2 ^| turtlebot3 ^| estacion ^| inspeccion ^| paridad ^| lazo-1khz ^| lockstep
   exit /b 2
 )
+rem hito 16: entorno:=real contra el URSim oficial (Docker en WSL), sin Darsena: ursim-conexion sin encenderlo
+rem (driver, controladores y MoveIt planificando); ursim lo enciende, suelta los frenos y lo mueve (lo lanza el usuario)
+if "%EJEMPLO%"=="ursim-conexion" goto ursim_conexion
+if "%EJEMPLO%"=="ursim" goto ursim
 set ESCENA=diferencial
 if "%EJEMPLO%"=="nav2-ackermann" set ESCENA=ackermann
 if "%EJEMPLO%"=="brazo" set ESCENA=brazo
@@ -111,3 +115,9 @@ call npm run e2e
 set RES=%ERRORLEVEL%
 wsl -d Ubuntu-24.04 -- pkill -f ejemplos/eco.py
 exit /b %RES%
+:ursim_conexion
+wsl -d Ubuntu-24.04 -- bash ejemplos/ur5e/ursim_conexion.sh
+exit /b %ERRORLEVEL%
+:ursim
+wsl -d Ubuntu-24.04 -- bash ejemplos/ur5e/ursim.sh
+exit /b %ERRORLEVEL%
