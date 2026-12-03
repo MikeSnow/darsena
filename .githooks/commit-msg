@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
-# Rechaza commits que no siguen Conventional Commits (docs/flujo-git.md de Atalaya).
-# Activar una vez por clon:  git config core.hooksPath .githooks
+# Normas (MikeSnow/normas): rechaza los commits que no siguen Conventional Commits.
+# Activar una vez por clon:  git config core.hooksPath .githooks   (o el hook global de normas)
+# Saltarlo en un repo concreto:  git config normas.desactivar true
+[ "$(git config --bool normas.desactivar 2>/dev/null)" = true ] && exit 0
 first=$(head -n1 "$1")
-case "$first" in Merge\ *|Revert\ *|fixup!\ *|squash!\ *|amend!\ *) exit 0 ;; esac
+case "$first" in Merge\ *|Revert\ *|fixup!\ *|squash!\ *|amend!\ *|'') exit 0 ;; esac
 types='feat|fix|perf|data|chore|docs|ci|build|test|refactor|style|revert'
 if ! printf '%s' "$first" | grep -Eq "^($types)(\([^)[:space:]][^)]*\))?!?: [^[:space:]].*[^.]$"; then
   echo "✗ Commit no convencional: «$first»" >&2
   echo "  Formato: tipo(alcance): descripción   (tipos: ${types//|/, })" >&2
+  echo "  Ej.: fix(lista): corrige el orden de las cartas" >&2
   exit 1
 fi
 if [ ${#first} -gt 72 ]; then echo "✗ Primera línea de ${#first} caracteres (máx. 72)" >&2; exit 1; fi
+exit 0

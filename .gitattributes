@@ -1,3 +1,26 @@
+# >>> normas v4: gestionado por MikeSnow/normas (aplicar.py); no lo edites aquí
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.apk binary
+*.aab binary
+*.jks binary
+*.keystore binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+# <<< normas
+
 * text=auto eol=lf
 *.cmd text eol=crlf
 *.bat text eol=crlf
