@@ -56,6 +56,12 @@
           <h2>Sensores</h2>
           <div id="esc-sensores"></div>
           <div style="display:flex;gap:4px"><select id="esc-sensor-sel"></select><button id="esc-sensor-add" style="width:40%">Añadir</button></div>
+          <div id="esc-objetos-bloque">
+            <h2>Objetos del mundo</h2>
+            <div id="esc-objetos"></div>
+            <div style="display:flex;gap:4px"><button id="esc-objeto-caja">+ Caja</button><button id="esc-objeto-esfera">+ Esfera</button><button id="esc-objeto-cilindro">+ Cilindro</button></div>
+          </div>
+          <p class="nota">Coloca con «colocar» y un clic o arrastrando en la vista; Mayúsculas + arrastrar mueve lo más cercano. Para añadir un modelo nuevo, suelta en la vista su carpeta o su URDF, xacro, SDF o MJCF con las mallas.</p>
           <h2>Prueba</h2>
           <label>Duración [s] <input id="esc-duracion" type="number" min="0.1" step="0.5" /></label>
           <label>Criterio de éxito <select id="esc-exito"><option value="ninguno">Que corra sin errores</option><option value="quieto">Que se quede quieto</option><option value="acoplado" disabled>Acoplado (editar el JSON)</option><option value="posicion" disabled>Posición (editar el JSON)</option></select></label>

@@ -308,6 +308,8 @@ void iniciarGestor({
   camara: camera,
   lienzo: renderer.domElement,
   mallas: () => meshes,
+  escena: scene,
+  controles: controls,
 });
 
 // escena inicial desde la URL (?escena=mesa_rpo): así Próxima abre directamente la escena de cada proyecto
