@@ -144,6 +144,17 @@ export interface Colocacion {
 const f6 = (x: number) => +x.toFixed(6);
 
 /**
+ * Cuaternión de MuJoCo («w x y z») de unos ángulos roll, pitch, yaw como los de URDF y ROS: giros sobre los ejes
+ * fijos x, y, z en ese orden (R = Rz·Ry·Rx). No se usa «euler» de MuJoCo: por defecto es intrínseco (xyz) y un
+ * pitch positivo con yaw = π levanta la vista en vez de bajarla.
+ */
+export function rpyAQuat(rpy: ArrayLike<number> = [0, 0, 0]): string {
+  const [r, p, y] = [rpy[0] / 2, rpy[1] / 2, rpy[2] / 2];
+  const [cr, sr, cp, sp, cy, sy] = [Math.cos(r), Math.sin(r), Math.cos(p), Math.sin(p), Math.cos(y), Math.sin(y)];
+  return [cr * cp * cy + sr * sp * sy, sr * cp * cy - cr * sp * sy, cr * sp * cy + sr * cp * sy, cr * cp * sy - sr * sp * cy].map(f6).join(' ');
+}
+
+/**
  * Escena con modelos de la biblioteca colocados. `mundo` es el MJCF del entorno (suelo, luces, objetos) que va
  * dentro de <worldbody>; `opciones`, el <option> (gravedad, integrador, paso).
  */
@@ -167,7 +178,7 @@ export async function escenaConModelos(
       const m = cargados.get(c.id)!;
       const pos = c.pos ?? m.ficha.base?.pos ?? [0, 0, 0];
       const rpy = c.rpy ?? m.ficha.base?.rpy ?? [0, 0, 0];
-      return `<frame pos="${pos.map(f6).join(' ')}" euler="${rpy.map(f6).join(' ')}"><attach model="m_${c.id}" body="${m.raiz}" prefix="${c.prefijo ?? ''}"/></frame>`;
+      return `<frame pos="${pos.map(f6).join(' ')}" quat="${rpyAQuat(rpy)}"><attach model="m_${c.id}" body="${m.raiz}" prefix="${c.prefijo ?? ''}"/></frame>`;
     })
     .join('\n    ');
   // sensores del catálogo que llevan los modelos (hito 15), con el prefijo y el espacio de nombres de cada ejemplar

@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "nombre": "escena orbita_rpo",
+  "descripcion": "Caza y objetivo en órbita: ecuaciones de Hill-Clohessy-Wiltshire.",
+  "categoria": "espacio",
+  "mundo": {
+    "tipo": "predefinido",
+    "escena": "orbita_rpo"
+  },
+  "duracion": 2
+}

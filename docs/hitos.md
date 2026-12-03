@@ -464,7 +464,7 @@ Cada uno con su escenario, su ejemplo ROS 2 con `ejecutar.cmd` y su test:
 | CubeSat: detumbling desde 10°/s | < 0,1°/s en 2 órbitas, solo con magnetopares |
 | Brazo en órbita | el momento angular del conjunto se conserva (< 0,1 %) y la captura funciona |
 
-## Hito 14 · Gestor de escenarios
+## Hito 14 · Gestor de escenarios: hecho
 - **Escenario v2** (JSON):
   - **Mundo**: terrestre (gravedad, suelo y terreno, iluminación) o espacio (órbita, Sol, sin gravedad local).
   - **Modelos** de la biblioteca con su pose.
@@ -484,6 +484,41 @@ Cada uno con su escenario, su ejemplo ROS 2 con `ejecutar.cmd` y su test:
 | Crear desde la página un escenario con un UR5e, una mesa y una cámara | guardado, ejecutable y en `npm run escenario` sin escribir JSON a mano |
 | Todas las escenas actuales | convertidas a escenarios v2, mismo resultado (misma huella) |
 | Recarga en caliente con Nav2 en marcha | Nav2 no se cae |
+
+### Resultado
+Hecho (`src/escenarios/`, `src/view/gestor.ts`):
+- **Escenario v2**:
+  - un mundo terrestre (gravedad, suelo, objetos), espacio (sin gravedad ni suelo, luz del Sol) o una escena predefinida;
+  - modelos de la biblioteca con su pose;
+  - sensores del catálogo fijos en el mundo;
+  - controlador, mandos y fallos;
+  - duración y criterio de éxito, que es opcional (sin criterio basta con que corra).
+
+  Los escenarios v1 siguen valiendo (se convierten). La validación da la ruta de cada error («modelos[1].pos: tres números»).
+- **Las 11 escenas del código** son ahora escenarios de `escenarios/escena-*.json`. `SCENES` queda como el catálogo de mundos predefinidos.
+- **Ángulos como en URDF**: roll, pitch y yaw sobre ejes fijos, pasados a cuaternión. El `euler` de MuJoCo es intrínseco y con yaw = π un pitch positivo miraba hacia arriba.
+- **En la página** (con el servidor local):
+  - biblioteca por categoría (terrestre, espacio, mesa) y plantillas (terrestre vacío, espacio vacío, UR5e en una mesa);
+  - añadir modelos y sensores y **colocarlos con un clic en la vista**, encima de lo que se pinche (el UR5e sobre el tablero);
+  - editar su pose;
+  - guardar (validado también en el servidor), duplicar, **ejecutar la prueba sin interfaz** y ver si cumple el criterio.
+- **Recarga en caliente**: la simulación nueva hereda el reloj (los sellos ya serializados se adelantan: cabecera, `/clock` y cada transformada de `/tf`), las articulaciones que se llaman igual (pose y velocidad), las consignas y la odometría. En la página se aplica al editar; sin interfaz, con `npm run headless -- --escenario x.json`, al guardar el fichero.
+- Ejemplo `ejemplos\ejecutar.cmd nav2-recarga`: Nav2 navegando mientras se añade una mesa al escenario.
+
+| Prueba | Resultado |
+|---|---|
+| Escenario con un UR5e, una mesa y una D435 creado desde la página (plantilla, «Añadir», clic en la vista, guardar) | `escenarios/ur5e-mesa-camara.json`; «Ejecutar prueba» y `npm run escenario`: cumple (quieto, velocidad final 2,5e-16); la D435 ve el brazo ✓ |
+| Las 11 escenas convertidas a escenarios v2 | misma huella tras 300 pasos, las 11 ✓ |
+| Recarga en caliente con Nav2 en marcha (6 rondas) | `/clock` nunca va hacia atrás (de 10,2 s sigue hasta 35,2 s); `bt_navigator`, `controller_server` y `planner_server` siguen vivos ✓ |
+| Traspaso de estado (test) | pose, velocidad y odometría idénticas; los sellos siguen el reloj de antes ✓ |
+
+Arreglado de paso:
+- **El ejemplo de Nav2 salía con código 129**: `lanzar.sh` hace `kill 0` al salir y mataba también al script que lo lanzó. Ahora va en su propio grupo de procesos (`setsid`).
+- **Quedaban nodos de Nav2 y SLAM vivos** de una ronda para la siguiente, y dos Nav2 a la vez se pisan el mapa. Ahora se limpian al empezar y al acabar (SIGTERM, espera y SIGKILL).
+
+Pendiente para el hito 17:
+- **Nav2 no siempre llega a (2,2; 1,5)**: en unas 9 rondas, con recarga y sin ella, falla 1 de cada 3 (el planificador no encuentra camino desde unos 0,6 m del origen); cuando llega, tarda de 13 a 72 s (en el goal 2, 11 s).
+- **Colocar arrastrando** (ahora es con un clic) y editar los objetos primitivos del mundo desde la página.
 
 ## Hito 15 · Sensores por hoja de datos: hecho
 - **Catálogo de sensores** (`sensores/*.json`), con los parámetros de su hoja de datos. El sensor genérico de cada tipo lee esos parámetros; no hace falta código por modelo.

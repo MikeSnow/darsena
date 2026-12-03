@@ -17,7 +17,9 @@ export async function conectarMandos(ros: RosBridge, runner: () => SimRunner | n
   await ros.subscribe('/joint_commands', TYPES.JointState, (b) => {
     const j = decodeJointState(b);
     alMandoArticular?.(j.stamp);
-    runner()?.setJointCommands(j.names, j.position, j.velocity, j.stamp);
+    // tras una recarga en caliente los sellos de ROS van adelantados relojBase (ver desfase.ts)
+    const r = runner();
+    r?.setJointCommands(j.names, j.position, j.velocity, j.stamp - r.relojBase);
   });
   await ros.subscribe('/caza/valvulas', TYPES.UInt16, (b) => runner()?.setRosValves(decodeUInt16(b)));
   await ros.subscribe('/caza/rueda', TYPES.Float32, (b) => runner()?.setRosWheel(decodeFloat32(b)));

@@ -39,6 +39,32 @@
         <option value="orbita_real">Laboratorio RPO: órbita real (J2, arrastre, Sol, sensores)</option>
         <option value="cuadrupedo">Cuadrúpedo (rendimiento)</option>
       </select>
+      <div id="gestor" hidden>
+        <h2>Escenarios</h2>
+        <select id="esc-sel"></select>
+        <div style="display:flex;gap:4px"><button id="esc-abrir">Abrir</button><button id="esc-duplicar">Duplicar</button></div>
+        <div style="display:flex;gap:4px"><select id="esc-plantilla"></select><button id="esc-nuevo" style="width:40%">Nuevo</button></div>
+        <div id="esc-editor" hidden>
+          <label>Nombre <input id="esc-nombre" /></label>
+          <label>Archivo (escenarios/…json) <input id="esc-archivo" /></label>
+          <label>Categoría <select id="esc-categoria"><option value="terrestre">Terrestre</option><option value="espacio">Espacio</option><option value="mesa">Mesa de aire</option></select></label>
+          <label>Descripción <input id="esc-descripcion" /></label>
+          <p class="nota" id="esc-mundo"></p>
+          <h2>Modelos</h2>
+          <div id="esc-modelos"></div>
+          <div style="display:flex;gap:4px"><select id="esc-modelo-sel"></select><button id="esc-modelo-add" style="width:40%">Añadir</button></div>
+          <h2>Sensores</h2>
+          <div id="esc-sensores"></div>
+          <div style="display:flex;gap:4px"><select id="esc-sensor-sel"></select><button id="esc-sensor-add" style="width:40%">Añadir</button></div>
+          <h2>Prueba</h2>
+          <label>Duración [s] <input id="esc-duracion" type="number" min="0.1" step="0.5" /></label>
+          <label>Criterio de éxito <select id="esc-exito"><option value="ninguno">Que corra sin errores</option><option value="quieto">Que se quede quieto</option><option value="acoplado" disabled>Acoplado (editar el JSON)</option><option value="posicion" disabled>Posición (editar el JSON)</option></select></label>
+          <label style="display:flex;gap:6px;align-items:center"><input id="esc-caliente" type="checkbox" checked style="width:auto" /> Aplicar los cambios en caliente</label>
+          <div style="display:flex;gap:4px"><button id="esc-guardar">Guardar</button><button id="esc-ejecutar">Ejecutar prueba</button></div>
+        </div>
+        <p class="nota" id="esc-salida" style="white-space:pre-wrap"></p>
+        <p class="nota">La prueba corre el escenario guardado, sin interfaz, y comprueba su criterio. En caliente, la simulación sigue con su reloj, el robot y ROS (Nav2 no se entera).</p>
+      </div>
       <p class="nota">Conduce con <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o las flechas. Dron: <kbd>R</kbd>/<kbd>F</kbd> sube y baja, <kbd>Q</kbd>/<kbd>E</kbd> de lado. Arrastra para girar la vista.</p>
       <h2>Cámara del robot</h2>
       <canvas id="camara" width="320" height="240" style="width:100%;border-radius:8px;background:#000"></canvas>
@@ -52,7 +78,7 @@
           <option value="etiquetas">Segmentación (id del geom)</option>
         </select>
         <div class="stat"><span>fotos por segundo</span><span id="rgbd-hz">—</span></div>
-        <p class="nota">640×480 a 30 Hz de tiempo simulado. Profundidad con σ = 1 mm + 2,5 mm·z², huecos y cuantización de 1 mm. Por ROS: /rgbd/color/image_raw, /rgbd/depth/image_raw (32FC1), /rgbd/etiquetas (16UC1) y sus camera_info. El lidar 3D (16 canales, 10 Hz) publica /lidar3d/points.</p>
+        <p class="nota">Una D435 del catálogo de sensores: 640×480 a 30 Hz de tiempo simulado, profundidad con el error de su hoja de datos (σ = 1 mm + 0,01·z²: el 2 % a 2 m), huecos y cuantización de 1 mm. Por ROS, como realsense2_camera: /camera/camera/color/image_raw (rgb8), /camera/camera/depth/image_rect_raw (16UC1, mm), sus camera_info y /tf_static. La segmentación va en /camera/camera/darsena/etiquetas. El lidar 3D es una VLP-16 (16 canales × 1800, 10 Hz) en /velodyne_points.</p>
       </div>
       <h2>Tiempo</h2>
       <div class="stat"><span>tiempo simulado</span><span id="t">—</span></div>

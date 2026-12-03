@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "nombre": "escena cuadrupedo",
+  "descripcion": "Cuadrúpedo en un banco de pruebas.",
+  "categoria": "terrestre",
+  "mundo": {
+    "tipo": "predefinido",
+    "escena": "cuadrupedo"
+  },
+  "duracion": 2
+}

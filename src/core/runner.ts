@@ -3,13 +3,10 @@
 import { Sim } from './sim';
 import { Rng } from './rng';
 import { ForceTorque, Gps, Imu, Lidar, Lidar3D, MEMS_IMU, Touch, WRIST_FT } from './sensors';
-import { ackermannArena, armTable, diffDriveRoom, quadArena, quadrupedBench } from './scenes';
-import { BRAZO_URDF } from './robots/brazo';
-import { urdfConMallas } from './mallas';
 import { TrajectoryFollower } from './trajectory';
-import { mesaRpo, orbitaDos, orbitaReal, orbitaRpo, RpoLab, RpoSalida, valvulasPara } from './rpo';
+import { RpoLab, RpoSalida, valvulasPara } from './rpo';
 import { Fallos } from './fallos';
-import { escenaConModelos, MUNDO_TERRESTRE } from '../modelos/biblioteca';
+import { construirEscena, type EscenaConstruida, type EscenarioV2 } from '../escenarios/escenario';
 import { SensoresMontados, type Montaje } from '../sensores/montaje';
 import { lidar3dDesdeParametros, topicDe, type FichaSensor } from '../sensores/catalogo';
 import vlp16 from '../../sensores/vlp16.json';
@@ -17,23 +14,7 @@ const VLP16_FICHA = vlp16 as unknown as FichaSensor;
 import { Command, STOP, Vehicle, vehicleFor } from './vehicles';
 import { encodePointCloud2, encodeMagneticField, encodeQuaternionStamped, encodeVector3Stamped, encodeFloat32, encodeWrenchStamped, encodeBool, encodePoseStamped, encodeRange, encodeClock, encodeJointState, TrajectoryPoint, encodeImu, encodeLaserScan, encodeNavSatFix, encodeOdometry, encodeTf, Tf, toTime, TYPES } from '../ros/msgs';
 
-export const SCENES: Record<string, () => string> = {
-  diferencial: () => diffDriveRoom(),
-  diferencial_3d: () => diffDriveRoom(0.002, true),
-  ackermann: () => ackermannArena(),
-  dron: () => quadArena(),
-  brazo: () => armTable(BRAZO_URDF),
-  // el mismo brazo con sus colisiones como mallas STL (hito 10)
-  brazo_mallas: () => {
-    const m = urdfConMallas(BRAZO_URDF);
-    return armTable(m.urdf, 0.002, m.mallas);
-  },
-  mesa_rpo: () => mesaRpo(),
-  orbita_rpo: () => orbitaRpo(),
-  orbita_real: () => orbitaReal(),
-  orbita_dos: () => orbitaDos(),
-  cuadrupedo: () => quadrupedBench(),
-};
+export { SCENES } from './escenas';
 
 /** Lo mínimo que necesita el bucle para publicar (lo cumplen RosBridge y los dobles de prueba). */
 export interface Publisher {
@@ -73,6 +54,11 @@ export class SimRunner {
   readonly ultimas = new Map<string, RpoSalida>();
   /** IMU de los cazas con prefijo (orbita_dos), cada una con su topic. */
   readonly imusExtra: { imu: Imu; topic: string }[] = [];
+  /**
+   * Tiempo simulado acumulado antes de esta simulación (recarga en caliente, hito 14): lo que se publica lleva
+   * sellos de relojBase + sim.time, así /clock sigue adelante aunque la nueva simulación empiece en 0.
+   */
+  relojBase = 0;
   /** Sensores del catálogo montados en los modelos de la escena (hito 15). */
   montados: SensoresMontados | null = null;
 
@@ -102,6 +88,8 @@ export class SimRunner {
   private constructor(
     readonly sim: Sim,
     readonly scene: string,
+    /** Cómo se construyó (escena base, modelos, sensores del catálogo). */
+    readonly construida: EscenaConstruida,
     readonly vehicle: Vehicle | null,
     /** Laboratorio RPO (mesa de aire u órbita), si la escena lo tiene. */
     /** Laboratorios RPO de la escena: uno por caza (dos en orbita_dos). */
@@ -137,7 +125,7 @@ export class SimRunner {
     this.staticFrames = frames;
     // 2 = slide, 3 = hinge (las libres y las esféricas no van en JointState); solo en escenas con brazo
     // brazos (el propio y los de la biblioteca de modelos): las articulaciones con actuador, en /joint_states
-    this.jointNames = sim.actuators.has('art_1') ? [...sim.joints].filter(([, j]) => j.type >= 2).map(([n]) => n) : scene.startsWith('modelo:') ? [...sim.actuadorDe.keys()] : [];
+    this.jointNames = sim.actuators.has('art_1') ? [...sim.joints].filter(([, j]) => j.type >= 2).map(([n]) => n) : construida.conModelos ? [...sim.actuadorDe.keys()] : [];
   }
 
   /** Actuador de una articulación (por su nombre, o el de un actuador con el mismo nombre), o null. */
@@ -153,24 +141,23 @@ export class SimRunner {
     this.follower.start(names, points, this.sim.time, (n) => (this.sim.joints.has(n) ? this.sim.joint(n).q : 0));
   }
 
-  static async create(scene: string, seed = 1): Promise<SimRunner> {
-    let sim: Sim;
-    let montajes: Montaje[] = [];
-    if (scene.startsWith('modelo:')) {
-      // un modelo de la biblioteca, solo sobre el suelo (hito 12)
-      const e = await escenaConModelos([{ id: scene.slice(7) }], MUNDO_TERRESTRE);
-      montajes = e.montajes;
-      sim = await Sim.fromXml(e.xml, e.archivos);
-      // postura inicial: el primer keyframe del modelo (en Menagerie, «home»), posiciones y consignas
+  /**
+   * Simulación de una escena predefinida («diferencial»), un modelo solo («modelo:ur5e»), un escenario guardado
+   * («escenario:<nombre>», de escenarios/) o un escenario v2 ya cargado (hito 14).
+   */
+  static async create(def: string | EscenarioV2, seed = 1): Promise<SimRunner> {
+    const c = await construirEscena(def);
+    const scene = typeof def === 'string' ? def : def.nombre;
+    const sim = await Sim.fromXml(c.xml, c.archivos);
+    const montajes: Montaje[] = c.montajes;
+    if (c.keyframe) {
+      // postura inicial: el primer keyframe de los modelos (en Menagerie, «home»), posiciones y consignas
       const m = sim.model as unknown as { nkey: number; nq: number; nu: number; key_qpos: Float64Array; key_ctrl: Float64Array };
       if (m.nkey > 0) {
         sim.qpos.set(m.key_qpos.subarray(0, m.nq));
         sim.ctrl.set(m.key_ctrl.subarray(0, m.nu));
         sim.forward();
       }
-    } else {
-      if (!SCENES[scene]) throw new Error(`escena desconocida: ${scene}`);
-      sim = await Sim.fromXml(SCENES[scene]());
     }
     const rng = new Rng(seed);
     const imu = sim.sensors.has('giro') ? new Imu({ gyro: 'giro', accel: 'acel', rate: 200, ...MEMS_IMU }, rng) : null;
@@ -179,7 +166,7 @@ export class SimRunner {
       : null;
     const gps = sim.sensors.has('gps') ? new Gps({ pos: 'gps', rate: 5, sigmaH: 0.5, sigmaV: 1.0, tau: 30, sigmaBias: 1.0, latency: 0.1 }, rng.fork('gps')) : null;
     const fallos = new Fallos();
-    const lab = sim.bodies.has('caza') ? new RpoLab(sim, rng.fork('rpo'), sim.joints.has('caza_x') ? 'mesa' : 'orbita', { fallos, espacio: scene === 'orbita_real' }) : null;
+    const lab = sim.bodies.has('caza') ? new RpoLab(sim, rng.fork('rpo'), sim.joints.has('caza_x') ? 'mesa' : 'orbita', { fallos, espacio: c.base === 'orbita_real' }) : null;
     // varios cazas (orbita_dos): uno por prefijo, cada uno con su puerto de la estación
     const labs = lab
       ? [lab]
@@ -190,7 +177,7 @@ export class SimRunner {
     const tacto = ['tacto_izq', 'tacto_der']
       .filter((n) => sim.sensors.has(n))
       .map((n) => new Touch({ sensor: n, rate: 100, relNoise: 0.05, floorNoise: 0.02, threshold: 0.1, resolution: 0.01 }, rng.fork(n)));
-    const runner = new SimRunner(sim, scene, vehicleFor(sim, rng.fork('vehiculo')), labs, imu, lidar, gps, ft, tacto, fallos);
+    const runner = new SimRunner(sim, scene, c, vehicleFor(sim, rng.fork('vehiculo')), labs, imu, lidar, gps, ft, tacto, fallos);
     for (const l of labs)
       if (l.prefijo) runner.imusExtra.push({ imu: new Imu({ gyro: l.n('giro'), accel: l.n('acel'), rate: 200, ...MEMS_IMU }, rng.fork(`imu/${l.prefijo}`)), topic: `${l.ns}/caza/imu` });
     // en órbita «de verdad», el giróscopo mide el giro inercial: el del caza en LVLH más el del propio LVLH

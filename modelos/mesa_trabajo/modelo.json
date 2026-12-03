@@ -1,0 +1,13 @@
+{
+  "id": "mesa_trabajo",
+  "nombre": "Mesa de trabajo (1,2 × 0,8 m)",
+  "categoria": "mesa",
+  "descripcion": "Mesa fija con el tablero a 0,75 m, para poner un brazo o piezas encima.",
+  "origen": { "tipo": "propio" },
+  "licencia": "MIT",
+  "atribucion": "Dársena",
+  "formato": "mjcf",
+  "entrada": "mesa.xml",
+  "ficheros": ["mesa.xml"],
+  "raiz": "mesa"
+}

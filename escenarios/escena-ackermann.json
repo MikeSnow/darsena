@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "nombre": "escena ackermann",
+  "descripcion": "Coche con dirección Ackermann en una pista con conos.",
+  "categoria": "terrestre",
+  "mundo": {
+    "tipo": "predefinido",
+    "escena": "ackermann"
+  },
+  "duracion": 2
+}

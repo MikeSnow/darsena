@@ -1,0 +1,13 @@
+<!-- Mesa de trabajo (hito 14): 1,2 × 0,8 m, tablero a 0,75 m, cuatro patas. Fija al suelo. -->
+<mujoco model="mesa_trabajo">
+  <worldbody>
+    <body name="mesa">
+      <geom name="tablero" type="box" size="0.6 0.4 0.02" pos="0 0 0.73" rgba="0.55 0.42 0.3 1"/>
+      <geom name="pata1" type="box" size="0.025 0.025 0.355" pos="0.55 0.35 0.355" rgba="0.3 0.3 0.32 1"/>
+      <geom name="pata2" type="box" size="0.025 0.025 0.355" pos="-0.55 0.35 0.355" rgba="0.3 0.3 0.32 1"/>
+      <geom name="pata3" type="box" size="0.025 0.025 0.355" pos="0.55 -0.35 0.355" rgba="0.3 0.3 0.32 1"/>
+      <geom name="pata4" type="box" size="0.025 0.025 0.355" pos="-0.55 -0.35 0.355" rgba="0.3 0.3 0.32 1"/>
+      <site name="superficie" pos="0 0 0.75"/>
+    </body>
+  </worldbody>
+</mujoco>

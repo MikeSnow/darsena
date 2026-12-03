@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "nombre": "escena mesa_rpo",
+  "descripcion": "Mesa de aire con el caza y el objetivo (laboratorio RPO de 04-robot-rpo).",
+  "categoria": "mesa",
+  "mundo": {
+    "tipo": "predefinido",
+    "escena": "mesa_rpo"
+  },
+  "duracion": 2
+}
