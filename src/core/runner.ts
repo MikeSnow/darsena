@@ -42,7 +42,9 @@ export class SimRunner {
   /** Articulaciones que se publican en /joint_states (todas las de 1 GDL con nombre) y seguidor de trayectorias. */
   readonly jointNames: string[];
   readonly follower = new TrajectoryFollower();
-  private nextJointState = 0
+  private nextJointState = 0;
+  /** Registro CSV de medidas junto a su verdad (para practicar estimación fuera de línea), o null si no se graba. */
+  private registro: string[] | null = null
 
   private constructor(
     readonly sim: Sim,
@@ -102,6 +104,24 @@ export class SimRunner {
     this.lab?.ordenar(valvulasPara(c.v[0], c.v[1], c.w), false);
   }
 
+  /** Empieza a grabar medidas y verdad en CSV. */
+  startRecording() {
+    this.registro = ['t,sensor,medida_1,medida_2,medida_3,medida_4,medida_5,medida_6,verdad_1,verdad_2,verdad_3,verdad_4,verdad_5,verdad_6'];
+  }
+
+  /** Termina la grabación y devuelve el CSV. */
+  stopRecording(): string {
+    const csv = (this.registro ?? []).join('\n') + '\n';
+    this.registro = null;
+    return csv;
+  }
+
+  private row(t: number, sensor: string, medida: ArrayLike<number>, verdad: ArrayLike<number>) {
+    if (!this.registro) return;
+    const pad = (a: ArrayLike<number>) => Array.from({ length: 6 }, (_, i) => (i < a.length && Number.isFinite(a[i]) ? Number(a[i].toPrecision(8)) : ''));
+    this.registro.push([Number(t.toFixed(4)), sensor, ...pad(medida), ...pad(verdad)].join(','));
+  }
+
   /** Válvulas del caza desde ROS (/caza/valvulas): una máscara de bits, con watchdog. */
   setRosValves(mask: number) {
     this.lab?.ordenar(mask, true);
@@ -129,6 +149,7 @@ export class SimRunner {
       if (targets) for (const [n, q] of targets) if (s.actuators.has(n)) s.setCtrl(n, q);
       s.step();
       const im = this.imu?.poll(s);
+      if (im) this.row(im.stamp, 'imu', [...im.value.gyro, ...im.value.accel], [...s.sensor('giro'), ...s.sensor('acel')]);
       if (im) this.publish(this.lab ? '/caza/imu' : '/imu', TYPES.Imu, encodeImu({ stamp: toTime(im.stamp), frame: 'imu_link', gyro: im.value.gyro, accel: im.value.accel, gyroCov: 1e-6, accelCov: 1e-4 }), im.stamp);
       const sc = this.lidar?.poll(s);
       if (sc) {
@@ -137,6 +158,7 @@ export class SimRunner {
       }
       const gp = this.gps?.poll(s);
       if (gp) {
+        this.row(gp.stamp, 'gps', gp.value, s.sensor('gps'));
         // ENU local → latitud/longitud/altitud alrededor del origen (aproximación plana, válida para unos km)
         const R = 6378137;
         const lat = GEO_ORIGIN.lat + (gp.value[1] / R) * (180 / Math.PI);
@@ -145,6 +167,11 @@ export class SimRunner {
       }
       const od = this.vehicle?.odometry(s);
       if (od) {
+        if (this.registro && s.bodies.has('robot')) {
+          const b = s.bodyPose('robot');
+          const yaw = (q: ArrayLike<number>, w: number) => Math.atan2(2 * (w * q[2]), 1 - 2 * q[2] * q[2]);
+          this.row(s.time, 'odom', [od.x, od.y, yaw(od.q, od.q[3])], [b.p[0], b.p[1], Math.atan2(2 * (b.q[0] * b.q[3] + b.q[1] * b.q[2]), 1 - 2 * (b.q[2] ** 2 + b.q[3] ** 2))]);
+        }
         const st = toTime(s.time);
         this.publish('/odom', TYPES.Odometry, encodeOdometry({ stamp: st, frame: 'odom', child: 'base_link', p: [od.x, od.y, od.z], q: od.q, v: od.v, w: od.w, poseVar: 0.01, twistVar: 0.001 }), s.time);
         // odom → base_link y los marcos fijos de los sensores, en el mismo mensaje
@@ -154,6 +181,11 @@ export class SimRunner {
       if (this.lab)
         for (const o of this.lab.medir()) {
           const st = toTime(o.stamp);
+          if (o.tipo === 'pose') {
+            const cuerpo = o.topic.split('/')[1];
+            const v = s.bodyPose(cuerpo);
+            this.row(o.stamp, `pose_${cuerpo}`, [o.p![0], o.p![1], 2 * Math.atan2(o.q![2], o.q![3])], [v.p[0], v.p[1], 2 * Math.atan2(v.q[3], v.q[0])]);
+          }
           if (o.tipo === 'pose') this.publish(o.topic, TYPES.PoseStamped, encodePoseStamped({ stamp: st, frame: this.lab.modo === 'mesa' ? 'mesa' : 'lvlh', p: o.p!, q: o.q! }), o.stamp);
           else if (o.tipo === 'tof') this.publish(o.topic, TYPES.Range, encodeRange({ stamp: st, frame: 'tof', fov: 0.44, min: 0.02, max: 1.2, range: o.range! }), o.stamp);
           else this.publish(o.topic, TYPES.Bool, encodeBool(!!o.acoplado), o.stamp);

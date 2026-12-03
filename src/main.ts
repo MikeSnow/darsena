@@ -67,6 +67,8 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     $('ros').textContent = m.ros
       ? `conectado · ${m.ros.hashes} tipos conocidos · ${m.ros.sent} enviados · ${m.ros.received} recibidos${m.ros.pending.length ? ` · esperando hash de: ${m.ros.pending.map((p) => p.split('::')[3].replace(/_$/, '')).join(', ')}` : ''}`
       : 'sin conectar';
+  } else if (m.t === 'csv') {
+    guardar(`darsena-${m.scene}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.csv`, m.text);
   } else if (m.t === 'camera') {
     drawPixels(camCtx, m.width, m.height, m.pixels);
   } else if (m.t === 'bench') {
@@ -118,6 +120,32 @@ function teleop() {
 $<HTMLSelectElement>('escena').onchange = (e) => send({ t: 'load', scene: (e.target as HTMLSelectElement).value, seed: 1 });
 $<HTMLInputElement>('velocidad').oninput = (e) => send({ t: 'speed', speed: Number((e.target as HTMLInputElement).value), paused: false });
 $('bench-btn').onclick = () => send({ t: 'bench', steps: 20000 });
+let grabando = false;
+$('grabar-btn').onclick = () => {
+  grabando = !grabando;
+  send({ t: 'grabar', on: grabando });
+  $('grabar-btn').textContent = grabando ? '■ Parar y descargar CSV' : '● Grabar datos (CSV)';
+};
+
+/** Descarga un fichero; dentro de la app Android de Próxima usa su puente (los WebView no descargan blobs). */
+function guardar(nombre: string, texto: string) {
+  type Puente = { saveText(n: string, m: string, t: string): void };
+  const w = window as unknown as { ProximaAndroid?: Puente; parent: { ProximaAndroid?: Puente } };
+  const puente = w.ProximaAndroid ?? (() => {
+    try {
+      return w.parent.ProximaAndroid;
+    } catch {
+      return undefined;
+    }
+  })();
+  if (puente) return puente.saveText(nombre, 'text/csv', texto);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([texto], { type: 'text/csv' }));
+  a.download = nombre;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
 $('ros-btn').onclick = () => send({ t: 'ros', url: $<HTMLInputElement>('ros-url').value || null });
 
 function resize() {
@@ -138,4 +166,8 @@ renderer.setAnimationLoop(() => {
   renderer.render(scene, camera);
 });
 
-send({ t: 'load', scene: 'diferencial', seed: 1 });
+// escena inicial desde la URL (?escena=mesa_rpo): así Próxima abre directamente la escena de cada proyecto
+const inicial = new URLSearchParams(location.search).get('escena') ?? 'diferencial';
+const selEscena = $<HTMLSelectElement>('escena');
+if ([...selEscena.options].some((o) => o.value === inicial)) selEscena.value = inicial;
+send({ t: 'load', scene: selEscena.value, seed: 1 });
