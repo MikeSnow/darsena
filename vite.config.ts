@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   // rutas relativas: sirve igual en GitHub Pages, dentro de Próxima (submódulo) y en el APK
@@ -12,4 +12,6 @@ export default defineConfig({
   },
   build: { target: 'es2022', chunkSizeWarningLimit: 2000 },
   server: { port: 5175 },
+  // algunas pruebas simulan media órbita o minutos de física: en la CI tardan más que los 5 s por defecto
+  test: { testTimeout: 60000 },
 });
