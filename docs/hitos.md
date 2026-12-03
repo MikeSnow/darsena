@@ -694,7 +694,12 @@ Hecho:
 - **Arranque**: `Sim.fromXml` escribe los ficheros en el sistema de ficheros de Emscripten, que es mucho más rápido que el VFS de MuJoCo con mallas grandes. Además guarda el modelo compilado (MJB) por su huella SHA-256, en `modelos/.cache/compilados/` en Node y en Cache Storage en el navegador.
 - **Contactos por tipo** (`src/core/contactos.ts`, campo `contactos` de la ficha): hay tres perfiles, `agarre`, `ruedas` y `patas`, con `solref`, `solimp`, fricción, `condim` y prioridad. La ficha del UR5e con la Robotiq usa el de agarre en las almohadillas, el mecanismo de los dedos y la palma.
 - **Tope delantero del robot diferencial**: los cabeceos de hasta 12° hacían que el lidar viera el suelo, y Nav2 fallaba 1 de cada 3 veces.
-- **Vigilante** (`src/core/vigilante.ts`): avisa en `/darsena/avisos` (y en la consola) de tres cosas: penetraciones de más de 5 mm, energía cinética que se multiplica por más de 10 en 0,1 s, y estados no finitos. Cada aviso dice los cuerpos y el instante.
+- **Vigilante** (`src/core/vigilante.ts`): avisa en `/darsena/avisos` (y en la consola), con los cuerpos y el instante, de tres cosas:
+  - penetraciones de más de 5 mm;
+  - energía cinética que crece más de ×3 en cada una de tres revisiones seguidas (0,3 s) y pasa de 1 J;
+  - divergencias: estados no finitos, o MuJoCo reiniciando los datos (avisos `BADQPOS`, `BADQVEL` o `BADQACC`).
+
+  La primera versión (energía ×10 en 0,1 s) avisaba sin motivo cuando el UR5e se movía por orden y cuando el cuadrúpedo se levantaba. Un balance con el trabajo de los actuadores tampoco sirve: el amortiguamiento de los servos de Menagerie se integra de forma implícita, y la fuerza publicada no es la aplicada.
 - **Servicios ROS** (`src/ros/servicios.ts`):
   - `/darsena/pausa` (`std_srvs/SetBool`) y `/darsena/paso` (`std_srvs/Trigger`) son queryables de rmw_zenoh, con los hashes de tipo de Jazzy.
   - Funcionan en la página y sin interfaz.
@@ -714,7 +719,7 @@ Hecho:
 | `ejecutar.cmd pausa-nav2` | `/clock` se para; 50 pasos lo avanzan 100,0 ms; al reanudar Nav2 llega a la meta (SUCCEEDED) ✓ |
 | `ejecutar.cmd pausa-moveit` | lo mismo, con MoveIt planificando y moviendo el UR5e en las cuatro posturas ✓ |
 | Nav2 del robot diferencial con el tope delantero | 3 de 3 SUCCEEDED en unos 11 s (antes, 1 de 3 fallaba) ✓ |
-| Vigilante (tests) | sin avisos en las escenas diferencial, brazo y mesa RPO; avisa de una caja hundida en un suelo blando y de un muelle que diverge ✓ |
+| Vigilante (tests) | sin avisos en las escenas diferencial, brazo, mesa RPO y cuadrúpedo, ni con el UR5e moviéndose por orden; avisa de una caja hundida en un suelo blando, de un muelle que diverge y de un controlador desbocado (a los 0,5 s) ✓ |
 | Autodescripción frente a lo publicado (tests: TurtleBot3, Go2, UR5e, diferencial) | sin diferencias de topic, tipo ni marco; tasas a ±10 %; ningún topic de sensor sin describir ✓ |
 | `ejecutar.cmd autodescripcion` (en vivo) | los 5 topics obligatorios con su tipo, marco, tasa (50, 100, 30, 30 y 5 Hz) y QoS ✓ |
 | Capas de depuración (test) | la caja de inercia de una caja maciza es la propia caja; las fuerzas normales de una caja y una bola en reposo suman su peso (49,050 N) ✓ |
