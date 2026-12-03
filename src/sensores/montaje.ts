@@ -3,10 +3,11 @@
 // (giróscopo, acelerómetro, posición, fuerza) y, en cada paso, se miden con el modelo de error de su hoja de datos y
 // se publican en los topics, tipos y marcos de su driver real. Las cámaras se renderizan en el navegador
 // (src/camara.worker.ts), no aquí.
+import { Barometro, MagnetometroTerrestre } from '../core/ambientales';
 import { ForceTorque, Gps, Imu, Lidar, Lidar3D } from '../core/sensors';
 import type { Sim } from '../core/sim';
 import type { Rng } from '../core/rng';
-import { encodeImu, encodeLaserScan, encodeNavSatFix, encodePointCloud2, encodeWrenchStamped, toTime } from '../ros/msgs';
+import { encodeFluidPressure, encodeMagneticField, encodeImu, encodeLaserScan, encodeNavSatFix, encodePointCloud2, encodeWrenchStamped, toTime } from '../ros/msgs';
 import { registrarQos } from '../ros/rmwZenoh';
 import { fuerzaDesdeParametros, gnssDesdeParametros, imuDesdeParametros, lidar2dDesdeParametros, lidar3dDesdeParametros, tipoDds, topicDe, type FichaSensor, type TopicRos } from './catalogo';
 
@@ -138,10 +139,45 @@ export class SensoresMontados {
           });
           break;
         }
-        case 'rgbd':
-          // la imagen la renderiza el navegador; aquí, solo su IMU interna (ZED 2), si la tiene
+        case 'rgbd': {
+          // la imagen la renderiza el navegador; aquí, sus sensores internos (ZED 2): la IMU y, si la ficha dice que
+          // se publican (el driver no lo hace por defecto), el barómetro y el magnetómetro
           if (p.imu) polls.push(imu(imuDesdeParametros(p.imu as Record<string, unknown>), t('imu')));
+          const baro = p.barometro as Record<string, number | boolean> | undefined;
+          if (baro?.publicar) {
+            const s = new Barometro({ site: m.site, hz: Number(baro.hz), sigma: Number(baro.sigma_pa), deriva: Number(baro.deriva_pa_rts ?? 0), altitudOrigen: ORIGEN_GEO.alt }, r.fork('baro'));
+            const tb = t('baro');
+            polls.push((sim, pub) => {
+              const x = s.poll(sim);
+              if (!x) return;
+              this.ultimas.set(tb.nombre, { stamp: x.stamp, valor: x.presion });
+              pub(tb.nombre, tipoDds(tb.tipo), encodeFluidPressure({ stamp: toTime(x.stamp), frame: tb.frame_id ?? '', presion: x.presion, varianza: Number(baro.sigma_pa) ** 2 }), x.stamp);
+            });
+          }
+          const mag = p.magnetometro as Record<string, number | boolean> | undefined;
+          if (mag?.publicar) {
+            const s = new MagnetometroTerrestre(
+              {
+                site: m.site,
+                hz: Number(mag.hz),
+                intensidad: Number(mag.campo_ut ?? 47) * 1e-6,
+                inclinacion: (Number(mag.inclinacion_grados ?? 61) * Math.PI) / 180,
+                declinacion: (Number(mag.declinacion_grados ?? 1) * Math.PI) / 180,
+                sigma: Number(mag.sigma_ut) * 1e-6,
+                hierroDuro: Number(mag.hierro_duro_ut ?? 0) * 1e-6,
+              },
+              r.fork('mag'),
+            );
+            const tm = t('mag');
+            polls.push((sim, pub) => {
+              const x = s.poll(sim);
+              if (!x) return;
+              this.ultimas.set(tm.nombre, { stamp: x.stamp, valor: x.campo });
+              pub(tm.nombre, tipoDds(tm.tipo), encodeMagneticField({ stamp: toTime(x.stamp), frame: tm.frame_id ?? '', b: x.campo, varianza: (Number(mag.sigma_ut) * 1e-6) ** 2 }), x.stamp);
+            });
+          }
           break;
+        }
         default:
           // espacio y codificadores: los usa el laboratorio / ros2_control
           break;

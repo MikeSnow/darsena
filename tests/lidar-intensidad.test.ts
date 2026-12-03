@@ -51,6 +51,19 @@ describe('lidar 3D: intensidad y retornos', () => {
     expect(blanco4).toBeLessThan(255 * 0.25 * 1.05);
   });
 
+  it('superficie lambertiana: una pared girada 60° devuelve la mitad (cos 60°)', async () => {
+    // misma pared blanca a 4 m en +x, de frente y girada 60° alrededor de z
+    const media = async (yaw: number) => {
+      const n = await vuelta(escena(`<geom type="box" pos="4 0 1" size="0.05 2 2" euler="0 0 ${yaw}" rgba="1 1 1 1"/>`), spec());
+      const v: number[] = [];
+      for (let i = 0; i < n.canal.length; i++) if (Number.isFinite(n.xyz[3 * i]) && Math.abs(n.xyz[3 * i + 1]) < 0.15) v.push(n.intensidad[i]);
+      return v.reduce((a, b) => a + b, 0) / v.length;
+    };
+    const [frente, girada] = [await media(0), await media(60)];
+    console.log(`pared de frente ${frente.toFixed(1)}, girada 60° ${girada.toFixed(1)} (razón ${(girada / frente).toFixed(3)}, esperada 0,5)`);
+    expect(girada / frente).toBeCloseTo(0.5, 1);
+  });
+
   it('doble retorno: en el borde de una caja delante de una pared, el haz da dos ecos (caja y pared)', async () => {
     const xml = escena(`<geom type="box" pos="3 -0.5 1" size="0.05 0.5 1" rgba="1 1 1 1"/><geom type="box" pos="6 0 1" size="0.05 3 2" rgba="1 1 1 1"/>`);
     const columnas = 36000; // 0,01°: varios haces caen en el borde (la divergencia es de 3 mrad = 0,17°)
