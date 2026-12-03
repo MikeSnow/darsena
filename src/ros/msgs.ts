@@ -22,6 +22,8 @@ export const TYPES = {
   Image: 'sensor_msgs::msg::dds_::Image_',
   CameraInfo: 'sensor_msgs::msg::dds_::CameraInfo_',
   NavSatFix: 'sensor_msgs::msg::dds_::NavSatFix_',
+  JointState: 'sensor_msgs::msg::dds_::JointState_',
+  JointTrajectory: 'trajectory_msgs::msg::dds_::JointTrajectory_',
 } as const;
 export type TypeName = (typeof TYPES)[keyof typeof TYPES];
 
@@ -79,6 +81,52 @@ export function encodePointStamped(m: { stamp: Time; frame: string; p: ArrayLike
   const w = new CdrWriter(64);
   header(w, m.stamp, m.frame);
   return w.f64s(m.p).bytes();
+}
+
+/** sensor_msgs/JointState. */
+export function encodeJointState(m: { stamp: Time; names: string[]; position: number[]; velocity: number[]; effort: number[] }) {
+  const w = new CdrWriter(64 + 40 * m.names.length);
+  header(w, m.stamp, '');
+  return w.strseq(m.names).f64seq(m.position).f64seq(m.velocity).f64seq(m.effort).bytes();
+}
+
+export interface TrajectoryPoint {
+  positions: number[];
+  velocities: number[];
+  accelerations: number[];
+  effort: number[];
+  /** Tiempo desde el inicio de la trayectoria [s]. */
+  t: number;
+}
+/** trajectory_msgs/JointTrajectory. */
+export function decodeJointTrajectory(b: Uint8Array): { names: string[]; points: TrajectoryPoint[] } {
+  const r = new CdrReader(b);
+  r.i32();
+  r.u32();
+  r.str();
+  const names = r.strseq();
+  const n = r.u32();
+  const points: TrajectoryPoint[] = [];
+  for (let i = 0; i < n; i++) {
+    const positions = r.f64seq();
+    const velocities = r.f64seq();
+    const accelerations = r.f64seq();
+    const effort = r.f64seq();
+    const sec = r.i32();
+    const nsec = r.u32();
+    points.push({ positions, velocities, accelerations, effort, t: sec + nsec * 1e-9 });
+  }
+  return { names, points };
+}
+export function encodeJointTrajectory(m: { names: string[]; points: TrajectoryPoint[] }) {
+  const w = new CdrWriter(256);
+  header(w, { sec: 0, nanosec: 0 }, '');
+  w.strseq(m.names).u32(m.points.length);
+  for (const p of m.points) {
+    const t = toTime(p.t);
+    w.f64seq(p.positions).f64seq(p.velocities).f64seq(p.accelerations).f64seq(p.effort).i32(t.sec).u32(t.nanosec);
+  }
+  return w.bytes();
 }
 
 /** sensor_msgs/NavSatFix: fijo GPS (estado STATUS_FIX, servicio GPS) con covarianza diagonal conocida. */

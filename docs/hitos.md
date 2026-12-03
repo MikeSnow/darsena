@@ -60,5 +60,21 @@ Ajustes por el camino:
 - El servo de dirección era demasiado blando contra el rozamiento de los neumáticos.
 - La guiñada del dron tenía poco amortiguamiento.
 
-## Hitos 3–5
+## Hito 3 · Brazos: superado
+- **URDF**: `src/core/urdf.ts` convierte un URDF a MJCF. Soporta inercias (giradas al marco del cuerpo), articulaciones revolute, continuous, prismatic y fixed con límites, primitivas de colisión, colores y articulaciones `mimic` (que pasan a restricciones de igualdad). Añade un servo de posición por articulación y compensación de gravedad, y por defecto el robot no colisiona consigo mismo.
+- **Brazo propio de 6 GDL con pinza paralela** (`src/core/robots/brazo.ts`): es la única descripción del robot. `npm run urdf` la escribe en `ejemplos/brazo/brazo.urdf` para MoveIt.
+- **Control articular**: Dársena publica `/joint_states` a 100 Hz, incluida la articulación mimic, y ejecuta las trayectorias (`trajectory_msgs/JointTrajectory`) que le llegan por `/darsena/trayectoria`, con interpolación de Hermite en tiempo simulado.
+- **MoveIt 2** (`ejemplos/brazo/`): `move_group` con OMPL y KDL. MoveIt manda las trayectorias a `relevo.py`, un servidor de acciones `FollowJointTrajectory` para el brazo y la pinza, y este se las pasa a Dársena por topic. No hace falta un paquete de configuración: todo está en `configuracion.py`.
+
+| Prueba | Resultado |
+|---|---|
+| `coger.py`: MoveIt planifica y ejecuta abrir, encima, bajar, cerrar y levantar | Las 5 fases OK. El cubo sube de 0,420 a 0,565 m y en 15 s se mueve 1 mm |
+| Tests (`tests/brazo.test.ts`, `tests/trayectoria.test.ts`) | La cinemática directa coincide con el URDF; las 6 articulaciones siguen su consigna (< 0,01 rad); la IK pone la pinza a < 1 cm; agarre de 10 cm sujeto 3 s (< 3 mm); trayectoria de 2 s seguida; `JointTrajectory` en CDR |
+
+Problemas resueltos por el camino:
+- MJCF lee los ángulos en grados por defecto: los límites del URDF (en radianes) bloqueaban las articulaciones a ±3°.
+- MuJoCo no admite `quat` junto con `fullinertia`.
+- MoveItPy se cae con `use_sim_time` por la QoS de `/clock`. El ejemplo usa la acción `/move_action` de `move_group`, la misma que RViz.
+
+## Hitos 4 y 5
 Pendientes.

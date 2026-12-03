@@ -1,0 +1,46 @@
+<?xml version="1.0"?>
+<!-- Grupos y colisiones del brazo de Dársena para MoveIt 2 -->
+<robot name="darsena_brazo">
+  <group name="brazo">
+    <chain base_link="base_link" tip_link="pinza_tcp"/>
+  </group>
+  <group name="pinza">
+    <link name="mano"/>
+    <link name="dedo_izq"/>
+    <link name="dedo_der"/>
+    <joint name="dedo_izq"/>
+  </group>
+  <group_state name="reposo" group="brazo">
+    <joint name="art_1" value="0"/>
+    <joint name="art_2" value="0"/>
+    <joint name="art_3" value="0"/>
+    <joint name="art_4" value="0"/>
+    <joint name="art_5" value="0"/>
+    <joint name="art_6" value="0"/>
+  </group_state>
+  <group_state name="abierta" group="pinza">
+    <joint name="dedo_izq" value="0.04"/>
+  </group_state>
+  <group_state name="cerrada" group="pinza">
+    <joint name="dedo_izq" value="0.0"/>
+  </group_state>
+  <end_effector name="pinza" parent_link="pinza_tcp" group="pinza" parent_group="brazo"/>
+  <passive_joint name="dedo_der"/>
+  <disable_collisions link1="base_link" link2="hombro" reason="Adjacent"/>
+  <disable_collisions link1="hombro" link2="brazo" reason="Adjacent"/>
+  <disable_collisions link1="brazo" link2="antebrazo" reason="Adjacent"/>
+  <disable_collisions link1="antebrazo" link2="muneca_1" reason="Adjacent"/>
+  <disable_collisions link1="muneca_1" link2="muneca_2" reason="Adjacent"/>
+  <disable_collisions link1="muneca_2" link2="brida" reason="Adjacent"/>
+  <disable_collisions link1="brida" link2="mano" reason="Adjacent"/>
+  <disable_collisions link1="mano" link2="dedo_izq" reason="Adjacent"/>
+  <disable_collisions link1="mano" link2="dedo_der" reason="Adjacent"/>
+  <disable_collisions link1="dedo_izq" link2="dedo_der" reason="Never"/>
+  <disable_collisions link1="muneca_2" link2="mano" reason="Never"/>
+  <disable_collisions link1="muneca_1" link2="brida" reason="Never"/>
+  <disable_collisions link1="muneca_2" link2="dedo_izq" reason="Never"/>
+  <disable_collisions link1="muneca_2" link2="dedo_der" reason="Never"/>
+  <disable_collisions link1="brida" link2="dedo_izq" reason="Never"/>
+  <disable_collisions link1="brida" link2="dedo_der" reason="Never"/>
+  <disable_collisions link1="antebrazo" link2="muneca_2" reason="Never"/>
+</robot>

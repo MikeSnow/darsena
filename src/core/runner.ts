@@ -3,14 +3,17 @@
 import { Sim } from './sim';
 import { Rng } from './rng';
 import { Gps, Imu, Lidar, MEMS_IMU } from './sensors';
-import { ackermannArena, diffDriveRoom, quadArena, quadrupedBench } from './scenes';
+import { ackermannArena, armTable, diffDriveRoom, quadArena, quadrupedBench } from './scenes';
+import { BRAZO_URDF } from './robots/brazo';
+import { TrajectoryFollower } from './trajectory';
 import { Command, STOP, Vehicle, vehicleFor } from './vehicles';
-import { encodeClock, encodeImu, encodeLaserScan, encodeNavSatFix, encodeOdometry, encodeTf, Tf, toTime, TYPES } from '../ros/msgs';
+import { encodeClock, encodeJointState, TrajectoryPoint, encodeImu, encodeLaserScan, encodeNavSatFix, encodeOdometry, encodeTf, Tf, toTime, TYPES } from '../ros/msgs';
 
 export const SCENES: Record<string, () => string> = {
   diferencial: () => diffDriveRoom(),
   ackermann: () => ackermannArena(),
   dron: () => quadArena(),
+  brazo: () => armTable(BRAZO_URDF),
   cuadrupedo: () => quadrupedBench(),
 };
 
@@ -33,6 +36,10 @@ export class SimRunner {
   private lastCmd = -Infinity;
   private cmdFromRos = false;
   private readonly staticFrames: { child: string; p: number[]; q: number[] }[];
+  /** Articulaciones que se publican en /joint_states (todas las de 1 GDL con nombre) y seguidor de trayectorias. */
+  readonly jointNames: string[];
+  readonly follower = new TrajectoryFollower();
+  private nextJointState = 0
 
   private constructor(
     readonly sim: Sim,
@@ -59,6 +66,15 @@ export class SimRunner {
       }
     }
     this.staticFrames = frames;
+    // 2 = slide, 3 = hinge (las libres y las esféricas no van en JointState); solo en escenas con brazo
+    this.jointNames = sim.actuators.has('art_1') ? [...sim.joints].filter(([, j]) => j.type >= 2).map(([n]) => n) : [];
+  }
+
+  /** Trayectoria articular recibida (por ROS o desde la interfaz): empieza ya, en tiempo simulado. */
+  followTrajectory(names: string[], points: TrajectoryPoint[]) {
+    const known = names.filter((n) => this.sim.actuators.has(n));
+    if (!known.length) return;
+    this.follower.start(names, points, this.sim.time, (n) => (this.sim.joints.has(n) ? this.sim.joint(n).q : 0));
   }
 
   static async create(scene: string, seed = 1): Promise<SimRunner> {
@@ -95,6 +111,8 @@ export class SimRunner {
     for (let k = 0; k < n; k++) {
       if (this.cmdFromRos && s.time - this.lastCmd > CMD_TIMEOUT) this.cmd = STOP;
       this.vehicle?.apply(s, this.cmd);
+      const targets = this.follower.sample(s.time);
+      if (targets) for (const [n, q] of targets) if (s.actuators.has(n)) s.setCtrl(n, q);
       s.step();
       const im = this.imu?.poll(s);
       if (im) this.publish('/imu', TYPES.Imu, encodeImu({ stamp: toTime(im.stamp), frame: 'imu_link', gyro: im.value.gyro, accel: im.value.accel, gyroCov: 1e-6, accelCov: 1e-4 }), im.stamp);
@@ -118,6 +136,11 @@ export class SimRunner {
         // odom → base_link y los marcos fijos de los sensores, en el mismo mensaje
         const tfs: Tf[] = [{ stamp: st, parent: 'odom', child: 'base_link', p: [od.x, od.y, od.z], q: od.q }, ...this.staticFrames.map((f) => ({ stamp: st, parent: 'base_link', child: f.child, p: f.p, q: f.q }))];
         this.publish('/tf', TYPES.TFMessage, encodeTf(tfs), s.time);
+      }
+      if (this.jointNames.length && s.time + 1e-12 >= this.nextJointState) {
+        this.nextJointState += 0.01; // 100 Hz
+        const js = this.jointNames.map((n) => s.joint(n));
+        this.publish('/joint_states', TYPES.JointState, encodeJointState({ stamp: toTime(s.time), names: this.jointNames, position: js.map((j) => j.q), velocity: js.map((j) => j.v), effort: [] }), s.time);
       }
       if (Math.round(s.time / s.dt) % 10 === 0) this.publish('/clock', TYPES.Clock, encodeClock(toTime(s.time)), s.time);
     }

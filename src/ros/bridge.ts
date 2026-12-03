@@ -112,6 +112,17 @@ export class RosBridge {
     if (hash) await this.announce('MS', topic, TYPES.Twist, hash);
   }
 
+  /** Suscripción genérica a un topic de un tipo (cualquier hash): recibe el CDR en bruto. */
+  async subscribe(topic: string, type: string, cb: (cdr: Uint8Array) => void) {
+    if (!this.session) return;
+    await this.session.declareSubscriber(`${this.domain}/${topic.replace(/^\/+/, '')}/${type}/*`, {
+      handler: (s) => {
+        this.stats.received++;
+        cb(s.payload().toBytes());
+      },
+    });
+  }
+
   status(): BridgeStats {
     return { connected: !!this.session, hashes: this.hashes.size, ...this.stats, pending: [...this.pending] };
   }
