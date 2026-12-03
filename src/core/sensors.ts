@@ -181,6 +181,107 @@ export class Lidar extends Periodic<LidarScan> {
   }
 }
 
+// ---------------------------------------------------------------- Lidar 3D giratorio (hito 9)
+export interface Lidar3DSpec {
+  site: string;
+  body: string;
+  /** Vueltas por segundo (Hz). */
+  rate: number;
+  /** Columnas por vuelta (resolución horizontal = 360° / columnas). */
+  columnas: number;
+  /** Elevaciones de los canales [rad] (16 de −15° a +15°, como un VLP-16). */
+  canales: number[];
+  rangeMin: number;
+  rangeMax: number;
+  sigma: number;
+  dropout: number;
+  resolution: number;
+}
+export const VLP16: Omit<Lidar3DSpec, 'site' | 'body'> = {
+  rate: 10,
+  columnas: 360,
+  canales: Array.from({ length: 16 }, (_, i) => ((-15 + 2 * i) * Math.PI) / 180),
+  rangeMin: 0.3,
+  rangeMax: 100,
+  sigma: 0.015,
+  dropout: 0.02,
+  resolution: 0.002,
+};
+export interface Nube {
+  /** x, y, z en el marco del lidar (al empezar la vuelta), por punto. NaN si no hubo eco. */
+  xyz: Float32Array;
+  /** Canal de cada punto. */
+  canal: Uint16Array;
+}
+
+/**
+ * Lidar 3D que gira: en cada paso de física barre el sector que le toca (todas las elevaciones a la vez, con
+ * mj_multiRay). Así el coste se reparte entre pasos (sin picos de jitter) y, como en uno real, una vuelta tomada
+ * mientras el robot se mueve sale algo deformada. Los puntos van en el marco del lidar en el instante del disparo.
+ */
+export class Lidar3D {
+  private col = 0;
+  private inicio = 0;
+  private xyz: Float32Array;
+  private canal: Uint16Array;
+  constructor(
+    readonly spec: Lidar3DSpec,
+    private readonly rng: Rng,
+  ) {
+    const n = spec.columnas * spec.canales.length;
+    this.xyz = new Float32Array(3 * n);
+    this.canal = new Uint16Array(n);
+  }
+
+  /** Llamar tras cada paso: barre lo que toca hasta este instante; devuelve la nube al completar una vuelta. */
+  poll(sim: Sim): Stamped<Nube> | null {
+    const s = this.spec;
+    const hasta = Math.min(s.columnas, Math.floor((sim.time - this.inicio) * s.rate * s.columnas + 1e-9));
+    if (hasta > this.col) this.barrer(sim, this.col, hasta);
+    this.col = Math.max(this.col, hasta);
+    if (this.col < s.columnas) return null;
+    const out = { stamp: this.inicio, value: { xyz: this.xyz, canal: this.canal } };
+    const n = s.columnas * s.canales.length;
+    this.xyz = new Float32Array(3 * n);
+    this.canal = new Uint16Array(n);
+    this.col = 0;
+    this.inicio += 1 / s.rate;
+    return out;
+  }
+
+  private barrer(sim: Sim, c0: number, c1: number) {
+    const s = this.spec;
+    const p = sim.sitePos(s.site);
+    const R = sim.siteMat(s.site);
+    const exclude = sim.bodies.get(s.body) ?? -1;
+    const nc = s.canales.length;
+    const nr = (c1 - c0) * nc;
+    const vecs = new Float64Array(3 * nr);
+    const loc = new Float64Array(3 * nr);
+    let k = 0;
+    for (let c = c0; c < c1; c++) {
+      const az = -Math.PI + (2 * Math.PI * c) / s.columnas;
+      for (const el of s.canales) {
+        const l = [Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el)];
+        loc.set(l, 3 * k);
+        for (let r = 0; r < 3; r++) vecs[3 * k + r] = R[3 * r] * l[0] + R[3 * r + 1] * l[1] + R[3 * r + 2] * l[2];
+        k++;
+      }
+    }
+    const dist = sim.multiRay(p, vecs, exclude, s.rangeMax);
+    for (let i = 0; i < nr; i++) {
+      const idx = c0 * nc + i;
+      let d = dist[i];
+      if (d < 0 || d > s.rangeMax || d < s.rangeMin || this.rng.next() < s.dropout) d = NaN;
+      else d = quantize(d + s.sigma * this.rng.gauss(), s.resolution);
+      this.xyz[3 * idx] = d * loc[3 * i];
+      this.xyz[3 * idx + 1] = d * loc[3 * i + 1];
+      this.xyz[3 * idx + 2] = d * loc[3 * i + 2];
+      this.canal[idx] = i % nc;
+    }
+  }
+}
+
 // ---------------------------------------------------------------- Cámara (de marcadores)
 export interface CameraSpec {
   /** Site de la cámara. Convención óptica: z hacia delante, x a la derecha, y hacia abajo. */

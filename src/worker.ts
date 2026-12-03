@@ -5,6 +5,7 @@ import type { GeomInfo } from './view/meshes';
 import { DEFAULT_CAMERA } from './view/camera';
 import type { ACamara, DeCamara } from './camara.worker';
 import { encodeCameraInfo, encodeImage, toTime, TYPES } from './ros/msgs';
+import { RGBD } from './view/rgbd';
 import { conectarMandos } from './ros/mandos';
 import { Bucle, EstadoBucle, ModoReloj, plataformaWorker } from './tiempo/bucle';
 
@@ -21,12 +22,16 @@ export type ToWorker =
   | { t: 'bench'; steps: number }
   | { t: 'ros'; url: string | null }
   | { t: 'grabar'; on: boolean }
-  | { t: 'fallo'; texto: string };
+  | { t: 'fallo'; texto: string }
+  | { t: 'rgbd'; vista: 'color' | 'profundidad' | 'etiquetas'; medir: boolean };
 
 export type FromWorker =
   | { t: 'loaded'; geoms: GeomInfo[]; actuators: string[]; dt: number }
   | { t: 'frame'; time: number; xpos: Float64Array; xmat: Float64Array; robot: { p: number[]; q: number[] } | null; scan: Float32Array | null; physHz: number; rtf: number; reloj: EstadoBucle; aislado: boolean; ros: ReturnType<RosBridge['status']> | null }
   | { t: 'camera'; width: number; height: number; pixels: Uint8Array }
+  /** Vista previa de la RGB-D: color, profundidad o etiquetas ya pasadas a RGBA (filas de arriba abajo). */
+  | { t: 'rgbd'; width: number; height: number; rgba: Uint8ClampedArray; error?: { media: number; max: number; n: number }; hz: number; ms: number; desglose?: string }
+  | { t: 'nube'; xyz: Float32Array }
   | { t: 'bench'; steps: number; ms: number; hz: number }
   | { t: 'csv'; text: string; scene: string }
   | { t: 'error'; msg: string };
@@ -39,6 +44,16 @@ let camara: Worker | null = null;
 let camNext = Infinity;
 /** Sello de la última foto pedida: las que lleguen de una escena anterior se descartan. */
 let camEscena = 0;
+/** RGB-D (escena diferencial_3d): siguiente instante, fotos pedidas y semilla del ruido. */
+let rgbdNext = Infinity;
+let rgbdN = 0;
+let semillaEscena = 1;
+let vistaRgbd: 'color' | 'profundidad' | 'etiquetas' = 'color';
+let medirProfundidad = false;
+let rgbdLlegadas: number[] = [];
+/** Contrapresión: no se pide otra foto RGB-D mientras la anterior no ha vuelto (si la GPU no da, se saltan fotos). */
+let rgbdPendiente = false;
+let rgbdSaltadas = 0;
 let periodoLockstep = 0.002;
 /** Para medir qué frena el bucle (?sin=camara,vista): apaga la cámara o el envío de fotogramas a la vista. */
 const experimento = { sinCamara: false, sinVista: false };
@@ -62,11 +77,21 @@ async function load(scene: string, seed: number) {
       rgba: Array.from((m.geom_rgba as unknown as Float32Array).slice(4 * i, 4 * i + 4)),
     });
   camNext = Infinity;
+  rgbdNext = Infinity;
+  rgbdN = 0;
+  rgbdPendiente = false;
+  rgbdSaltadas = 0;
+  semillaEscena = seed;
   camEscena++;
-  if (sim.sites.has('camara') && typeof OffscreenCanvas !== 'undefined') {
-    camara ??= crearCamara();
-    camara.postMessage({ t: 'escena', geoms } satisfies ACamara);
-    camNext = 0;
+  const hayRgbd = sim.sites.has('rgbd');
+  if ((sim.sites.has('camara') || hayRgbd) && typeof OffscreenCanvas !== 'undefined') {
+    if (!camara) {
+      camara = crearCamara();
+      if (rosUrl) camara.postMessage({ t: 'ros', url: rosUrl } satisfies ACamara);
+    }
+    camara.postMessage({ t: 'escena', geoms, rgbd: hayRgbd } satisfies ACamara);
+    if (sim.sites.has('camara')) camNext = 0;
+    if (hayRgbd) rgbdNext = 0;
   }
   post({ t: 'loaded', geoms, actuators: [...sim.actuators.keys()], dt: sim.dt });
 }
@@ -76,6 +101,8 @@ function crearCamara(): Worker {
   w.onmessage = (e: MessageEvent<DeCamara & { escena: number }>) => {
     const f = e.data;
     if (f.escena !== camEscena) return;
+    if ((f as unknown as { t: string }).t === 'error') return post({ t: 'error', msg: (f as unknown as { msg: string }).msg });
+    if (f.t === 'rgbd') return recibirRgbd(f);
     post({ t: 'camera', width: f.width, height: f.height, pixels: f.pixels }, [f.pixels.buffer]);
     if (ros) {
       const m = DEFAULT_CAMERA;
@@ -88,6 +115,46 @@ function crearCamara(): Worker {
   return w;
 }
 
+/** RGB-D recibida: se publica (color, profundidad, etiquetas y calibración) y se manda una vista previa. */
+function recibirRgbd(f: Extract<DeCamara, { t: 'rgbd' }>) {
+  rgbdPendiente = false;
+  const ahora = performance.now();
+  rgbdLlegadas = [...rgbdLlegadas.filter((t) => ahora - t < 1000), ahora];
+  // las imágenes las publica el propio Worker de la cámara (son grandes: así no frenan la física)
+  // la vista previa la calcula el Worker de la cámara (en una de cada tres fotos): aquí solo se reenvía
+  if (f.previa) post({ t: 'rgbd', width: f.width, height: f.height, rgba: f.previa, error: f.error, hz: rgbdLlegadas.length, ms: f.ms, desglose: `captura ${f.msCaptura?.toFixed(1)} · ruido ${f.msRuido?.toFixed(1)} ms · ${rgbdSaltadas} saltadas${f.ros ? ` · ${f.ros}` : ''}` }, [f.previa.buffer]);
+}
+
+/** Pide una foto RGB-D (30 Hz de tiempo simulado). Si se mide, con la profundidad verdadera de una rejilla de píxeles. */
+function pedirRgbd(r: SimRunner) {
+  const s = r.sim;
+  const xpos = Float64Array.from(s.data.geom_xpos as Float64Array);
+  const xmat = Float64Array.from(s.data.geom_xmat as Float64Array);
+  const R = s.siteMat('rgbd');
+  const p = s.sitePos('rgbd');
+  let verdad: { px: number[]; z: number[] } | undefined;
+  if (medirProfundidad) {
+    // rayo por el centro de cada píxel de una rejilla de 32×24: dirección en el site (x delante, y izquierda, z arriba)
+    const px: number[] = [];
+    const dirs: number[] = [];
+    const norm: number[] = [];
+    for (let j = 0; j < 24; j++)
+      for (let i = 0; i < 32; i++) {
+        const u = Math.floor(((i + 0.5) * RGBD.width) / 32);
+        const v = Math.floor(((j + 0.5) * RGBD.height) / 24);
+        const d = [1, -(u + 0.5 - RGBD.cx) / RGBD.fx, -(v + 0.5 - RGBD.cy) / RGBD.fy];
+        const nd = Math.hypot(d[0], d[1], d[2]);
+        px.push(v * RGBD.width + u);
+        norm.push(nd);
+        for (let k = 0; k < 3; k++) dirs.push((R[3 * k] * d[0] + R[3 * k + 1] * d[1] + R[3 * k + 2] * d[2]) / nd);
+      }
+    const dist = s.multiRay(p, new Float64Array(dirs), s.bodies.get('robot') ?? -1, RGBD.far);
+    // profundidad = distancia × componente sobre el eje óptico (1/|d|)
+    verdad = { px, z: Array.from(dist, (d, k) => (d > 0 ? d / norm[k] : 0)) };
+  }
+  camara?.postMessage({ t: 'rgbd', stamp: s.time, xpos, xmat, p, R, escena: camEscena, semilla: semillaEscena, n: rgbdN++, verdad, vista: vistaRgbd } as ACamara, [xpos.buffer, xmat.buffer]);
+}
+
 /** Pide una foto al Worker de la cámara con las poses de este instante (se copian: la física sigue). */
 function pedirFoto(r: SimRunner) {
   const s = r.sim;
@@ -98,6 +165,11 @@ function pedirFoto(r: SimRunner) {
   camara?.postMessage({ t: 'foto', stamp: s.time, xpos, xmat, p: s.sitePos('camara'), R, escena: camEscena, luz } as ACamara, [xpos.buffer, xmat.buffer]);
 }
 
+/** URL del puente ROS (para conectar también la cámara si se crea después). */
+let rosUrl: string | null = null;
+let siguientesHashes = 0;
+let ultimaNubeEnviada: SimRunner['ultimaNube'] = null;
+
 /** Un paso de física con sensores, ROS y la cámara renderizada (10 Hz de tiempo simulado). */
 function paso() {
   const r = runner;
@@ -106,6 +178,24 @@ function paso() {
   if (!experimento.sinCamara && r.sim.time + 1e-12 >= camNext) {
     camNext += 0.1;
     pedirFoto(r);
+  }
+  if (!experimento.sinCamara && r.sim.time + 1e-12 >= rgbdNext) {
+    rgbdNext = (Math.floor(r.sim.time * 30 + 1e-9) + 1) / 30; // 30 Hz de tiempo simulado
+    if (rgbdPendiente) rgbdSaltadas++;
+    else {
+      rgbdPendiente = true;
+      pedirRgbd(r);
+    }
+  }
+  // la cámara publica con su propia sesión de Zenoh: se le pasan los hashes de tipo que conoce la física (1 Hz)
+  if (ros && camara && r.sim.time >= siguientesHashes) {
+    siguientesHashes = r.sim.time + 1;
+    camara.postMessage({ t: 'hashes', mapa: ros.hashes.toJSON() } satisfies ACamara);
+  }
+  if (r.ultimaNube && r.ultimaNube !== ultimaNubeEnviada) {
+    ultimaNubeEnviada = r.ultimaNube;
+    const xyz = Float32Array.from(r.ultimaNube.xyz);
+    post({ t: 'nube', xyz }, [xyz.buffer]);
   }
 }
 
@@ -138,7 +228,10 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
       else post({ t: 'csv', text: runner.stopRecording(), scene: runner.scene });
     } else if (m.t === 'ctrl') for (const [k, v] of Object.entries(m.values)) runner?.sim.setCtrl(k, v);
     else if (m.t === 'twist') runner?.setCommand({ v: m.v, w: m.w });
-    else if (m.t === 'fallo') {
+    else if (m.t === 'rgbd') {
+      vistaRgbd = m.vista;
+      medirProfundidad = m.medir;
+    } else if (m.t === 'fallo') {
       const error = runner?.inyectarFallo(m.texto);
       if (error) post({ t: 'error', msg: error });
     } else if (m.t === 'experimento') Object.assign(experimento, { sinCamara: m.sinCamara, sinVista: m.sinVista });
@@ -163,6 +256,8 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
       sim.restore(snap);
       post({ t: 'bench', steps: m.steps, ms, hz: (m.steps / ms) * 1000 });
     } else if (m.t === 'ros') {
+      rosUrl = m.url;
+      camara?.postMessage({ t: 'ros', url: m.url } satisfies ACamara);
       await ros?.close();
       ros = null;
       if (runner) runner.ros = null;

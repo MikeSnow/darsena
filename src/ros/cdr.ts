@@ -124,6 +124,9 @@ export class CdrReader {
     const off = (this.pos - 4) % n;
     if (off) this.pos += n - off;
   }
+  u8() {
+    return this.view.getUint8(this.pos++);
+  }
   u32() {
     this.align(4);
     const v = this.view.getUint32(this.pos, true);

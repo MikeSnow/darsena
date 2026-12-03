@@ -32,7 +32,7 @@ npm run montecarlo -- --escena mesa_rpo --n 500   # campaña de acoples aleatori
 - **Lo más rápido posible**: sin esperar a nada, para pruebas.
 
 Para lazos rápidos con ROS usa el modo sin interfaz (Node): su jitter es de centésimas de ms. En el navegador la física va a 1,00× igual, pero el planificador del Worker mete parones de varios ms (ver [hito 6](docs/hitos.md)).
-Escenas: robot diferencial, coche Ackermann 1:10, cuadricóptero, brazo de 6 GDL con pinza (cargado desde URDF), laboratorio RPO (mesa de aire, órbita con Hill y órbita «de verdad» con J2, arrastre, Sol, propelente y sensores espaciales) y cuadrúpedo. Se conduce con <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o las flechas; el dron, además, con <kbd>R</kbd>/<kbd>F</kbd> (subir y bajar) y <kbd>Q</kbd>/<kbd>E</kbd> (de lado).
+Escenas: robot diferencial (también con lidar 3D de 16 canales y cámara RGB-D con profundidad y segmentación: `diferencial_3d`), coche Ackermann 1:10, cuadricóptero, brazo de 6 GDL con pinza (cargado desde URDF), laboratorio RPO (mesa de aire, órbita con Hill y órbita «de verdad» con J2, arrastre, Sol, propelente y sensores espaciales) y cuadrúpedo. Se conduce con <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o las flechas; el dron, además, con <kbd>R</kbd>/<kbd>F</kbd> (subir y bajar) y <kbd>Q</kbd>/<kbd>E</kbd> (de lado).
 
 ## Puente ROS 2 (opcional)
 1. Una sola vez, en WSL. No hace falta la contraseña de `sudo`: la primera parte entra como root.
@@ -67,7 +67,7 @@ Ejemplos por separado (en WSL, con `source /opt/ros/jazzy/setup.bash` y `export 
 - `ros2 launch ejemplos/control/control.launch.py` + `python3 ejemplos/control/mover.py`: ros2_control a 500 Hz con `topic_based_ros2_control` y un `joint_trajectory_controller` (escena «brazo», `--js-hz 500`).
 - `ros2 run darsena_lazo lazo`: controlador en C++ que responde a cada `/joint_states` con un `/joint_commands` del mismo sello; Dársena mide la latencia del lazo (escena «brazo», `--dt 0.001 --js-hz 1000`). Hay una versión en Python (`ejemplos/lazo/lazo_1khz.py`), didáctica: rclpy no aguanta bien 1 kHz.
 
-Dársena también publica `/camera/image_raw` y `/camera/camera_info`: una cámara de 320×240 con distorsión y ruido.
+Dársena también publica `/camera/image_raw` y `/camera/camera_info`: una cámara de 320×240 con distorsión y ruido. En `diferencial_3d`, además, `/rgbd/color/image_raw`, `/rgbd/depth/image_raw` (32FC1), `/rgbd/etiquetas` (16UC1), sus `camera_info` y `/lidar3d/points` (PointCloud2). Nube a partir de la profundidad: `ros2 run depth_image_proc point_cloud_xyz_node --ros-args -r image_rect:=/rgbd/depth/image_raw -r camera_info:=/rgbd/depth/camera_info -r points:=/rgbd/points`.
 
 ## En Próxima
 Dársena es un submódulo de [Próxima](https://github.com/MikeSnow/proxima-academia), la academia RPO. Allí tiene su propia pestaña «Simulador», con proyectos guiados que unen las lecciones con estas escenas. El botón «Grabar datos» descarga un CSV con cada medida junto a su verdad, para practicar estimación en Python sin instalar ROS.

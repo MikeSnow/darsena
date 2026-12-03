@@ -15,7 +15,7 @@ worker.onerror = (e) => {
 
 // ---------- escena 3D (z arriba, como MuJoCo y ROS)
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
-const renderer = new THREE.WebGLRenderer({ antialias: true, canvas: $('vista') as HTMLCanvasElement });
+const renderer = new THREE.WebGLRenderer({ antialias: true, canvas: $('vista') as HTMLCanvasElement, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x070d1c);
@@ -29,6 +29,12 @@ sun.position.set(3, -2, 6);
 scene.add(sun);
 
 let meshes: THREE.Mesh[] = [];
+// nube del lidar 3D (escena diferencial_3d)
+const nubeGeom = new THREE.BufferGeometry();
+const nubePts = new THREE.Points(nubeGeom, new THREE.PointsMaterial({ color: 0x22d3ee, size: 0.025 }));
+nubePts.matrixAutoUpdate = false;
+nubePts.visible = false;
+scene.add(nubePts);
 const scanGeom = new THREE.BufferGeometry();
 const scanPts = new THREE.Points(scanGeom, new THREE.PointsMaterial({ color: 0xf59e0b, size: 0.04 }));
 scene.add(scanPts);
@@ -37,6 +43,9 @@ scene.add(scanPts);
 let lastScan: Float32Array | null = null;
 // la cámara del robot la renderiza el Worker (10 Hz de tiempo simulado); aquí solo se muestra
 const camCtx = $<HTMLCanvasElement>('camara').getContext('2d')!;
+const rgbdCtx = $<HTMLCanvasElement>('rgbd').getContext('2d')!;
+let ultimaRgbd: Extract<FromWorker, { t: 'rgbd' }> | null = null;
+let nubeNueva = false;
 let robotPose: THREE.Matrix4 | null = null;
 let ultimoFrame: Extract<FromWorker, { t: 'frame' }> | null = null;
 /** Manda una medida al servidor local (si lo hay), para leerla sin depurador conectado al navegador. */
@@ -80,6 +89,15 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
       : 'sin conectar';
   } else if (m.t === 'csv') {
     guardar(`darsena-${m.scene}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.csv`, m.text);
+  } else if (m.t === 'rgbd') {
+    $('rgbd-panel').hidden = false;
+    rgbdCtx.putImageData(new ImageData(m.rgba as unknown as Uint8ClampedArray<ArrayBuffer>, m.width, m.height), 0, 0);
+    $('rgbd-hz').textContent = `${m.hz} · ${m.ms.toFixed(0)} ms por foto (${m.desglose})`;
+    ultimaRgbd = m;
+  } else if (m.t === 'nube') {
+    nubeGeom.setAttribute('position', new THREE.BufferAttribute(m.xyz, 3));
+    nubeGeom.computeBoundingSphere();
+    nubeNueva = true;
   } else if (m.t === 'camera') {
     drawPixels(camCtx, m.width, m.height, m.pixels);
   } else if (m.t === 'bench') {
@@ -88,6 +106,18 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     $('ros').textContent = `error: ${m.msg}`;
   }
 };
+
+/** La nube del lidar 3D va en el marco del lidar: se coloca con la pose del robot (el lidar está 14 cm encima). */
+function updateNube() {
+  if (!nubeNueva && !nubePts.visible) return;
+  if (!robotPose || !nubeGeom.getAttribute('position')) {
+    nubePts.visible = false;
+    return;
+  }
+  nubePts.matrix.copy(robotPose).multiply(new THREE.Matrix4().makeTranslation(0, 0, 0.14));
+  nubePts.visible = true;
+  nubeNueva = false;
+}
 
 function updateScan() {
   if (!lastScan || !robotPose) {
@@ -135,6 +165,9 @@ $<HTMLSelectElement>('reloj').onchange = (e) => {
   send({ t: 'reloj', modo: v === 'eco' ? 'real' : (v as 'real' | 'lockstep' | 'rapido'), eco: v === 'eco', periodo: 0.002 });
   $('lockstep-nota').hidden = v !== 'lockstep';
 };
+const pedirRgbd = () => send({ t: 'rgbd', vista: $<HTMLSelectElement>('rgbd-vista').value as 'color' | 'profundidad' | 'etiquetas', medir: new URLSearchParams(location.search).get('medir') === 'rgbd' });
+$<HTMLSelectElement>('rgbd-vista').onchange = pedirRgbd;
+pedirRgbd();
 $('fallo-btn').onclick = () => {
   const texto = $<HTMLInputElement>('fallo').value.trim();
   if (texto) send({ t: 'fallo', texto });
@@ -186,6 +219,12 @@ $('local-puente-btn').onclick = async () => {
 };
 void local();
 
+// ?ros=ws://localhost:10000: se conecta solo al puente al cargar (para pruebas y ejemplos)
+const rosUrl = new URLSearchParams(location.search).get('ros');
+if (rosUrl) {
+  $<HTMLInputElement>('ros-url').value = rosUrl;
+  send({ t: 'ros', url: rosUrl });
+}
 $('ros-btn').onclick = () => send({ t: 'ros', url: $<HTMLInputElement>('ros-url').value || null });
 
 function resize() {
@@ -202,6 +241,7 @@ renderer.setAnimationLoop(() => {
   resize();
   teleop();
   updateScan();
+  updateNube();
   controls.update();
   renderer.render(scene, camera);
 });
@@ -248,7 +288,7 @@ if (medir) {
   setTimeout(() => {
     // RTF medio de toda la ventana (el del panel es el del último segundo)
     const rtfMedio = ((ultimoFrame?.time ?? 0) - inicio.t) / ((performance.now() - inicio.pared) / 1000);
-    informar({ medida: medir, sin: new URLSearchParams(location.search).get('sin'), escena: selEscena.value, segundos: s, oculta: document.hidden, aislado: crossOriginIsolated, t: ultimoFrame?.time, rtf: ultimoFrame?.rtf, rtfMedio, reloj: ultimoFrame?.reloj, navegador: navigator.userAgent });
+    informar({ medida: medir, sin: new URLSearchParams(location.search).get('sin'), escena: selEscena.value, segundos: s, oculta: document.hidden, aislado: crossOriginIsolated, t: ultimoFrame?.time, rtf: ultimoFrame?.rtf, rtfMedio, reloj: ultimoFrame?.reloj, rgbd: ultimaRgbd ? { hz: ultimaRgbd.hz, error: ultimaRgbd.error, ms: ultimaRgbd.ms, desglose: ultimaRgbd.desglose } : null, navegador: navigator.userAgent });
     // medida hecha: en pausa, para no seguir ocupando un núcleo si la pestaña se queda abierta
     send({ t: 'speed', speed: 1, paused: true });
     $('rtf').textContent = 'medida enviada; simulación en pausa';
