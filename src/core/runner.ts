@@ -497,7 +497,12 @@ export class SimRunner {
       if (this.cmdFromRos && s.time - this.lastCmd > CMD_TIMEOUT) this.cmd = STOP;
       this.vehicle?.apply(s, this.cmd);
       for (const f of this.fallos.actualizar(s.time)) if (f.tipo === 'sesgo_imu') this.imu?.saltoSesgo(f.eje, f.valor);
-      for (const l of this.labs) l.aplicar();
+      for (const l of this.labs) {
+        l.aplicar();
+        // telemetría de actuadores: lo que el caza aplica y en qué instante (el espejo la usa en vez de las órdenes)
+        const a = l.actuadoresNuevos(s.time);
+        if (a) this.publish(`${l.ns}/caza/actuadores`, TYPES.Vector3Stamped, encodeVector3Stamped({ stamp: toTime(s.time), frame: 'caza', v: [a[0], a[1], 0] }), s.time);
+      }
       if (this.hardware)
         for (const [j, q] of this.hardware.paso(s.time, s.dt, (n) => (s.joints.has(this.construida.alias?.[n]?.articulacion ?? n) ? s.joint(this.construida.alias?.[n]?.articulacion ?? n).q : 0))) {
           const a = this.construida.alias?.[j];

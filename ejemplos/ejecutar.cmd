@@ -1,12 +1,12 @@
 @echo off
 rem Un solo comando desde Windows para cada ejemplo ROS 2 de Darsena:
-rem   ejemplos\ejecutar.cmd latencia | imu | nav2 | nav2-ackermann | brazo | brazo-mallas | acople | acople-orbita | acople-real | acople-fallo | dos-cazas | control | ur5e | sensores | nav2-recarga | cubesat | servicio | ur5e-pick | ur5e-mover | crazyflie | pausa-nav2 | pausa-moveit | autodescripcion | ursim-conexion | ursim | go2 | turtlebot3 | estacion | inspeccion | paridad | lazo-1khz | lockstep
+rem   ejemplos\ejecutar.cmd latencia | imu | nav2 | nav2-ackermann | brazo | brazo-mallas | acople | acople-orbita | acople-real | acople-fallo | dos-cazas | control | ur5e | sensores | nav2-recarga | cubesat | servicio | ur5e-pick | ur5e-mover | crazyflie | pausa-nav2 | pausa-moveit | autodescripcion | espejo | ursim-conexion | ursim | go2 | turtlebot3 | estacion | inspeccion | paridad | lazo-1khz | lockstep
 rem Arranca el puente (si no esta en marcha), Darsena sin interfaz con la escena adecuada y la parte ROS en WSL.
 setlocal
 cd /d "%~dp0.."
 set EJEMPLO=%1
 if "%EJEMPLO%"=="" (
-  echo uso: ejemplos\ejecutar.cmd latencia ^| imu ^| nav2 ^| nav2-ackermann ^| brazo ^| brazo-mallas ^| acople ^| acople-orbita ^| acople-real ^| acople-fallo ^| dos-cazas ^| control ^| ur5e ^| sensores ^| nav2-recarga ^| cubesat ^| servicio ^| ur5e-pick ^| ur5e-mover ^| crazyflie ^| pausa-nav2 ^| pausa-moveit ^| autodescripcion ^| ursim-conexion ^| ursim ^| go2 ^| turtlebot3 ^| estacion ^| inspeccion ^| paridad ^| lazo-1khz ^| lockstep
+  echo uso: ejemplos\ejecutar.cmd latencia ^| imu ^| nav2 ^| nav2-ackermann ^| brazo ^| brazo-mallas ^| acople ^| acople-orbita ^| acople-real ^| acople-fallo ^| dos-cazas ^| control ^| ur5e ^| sensores ^| nav2-recarga ^| cubesat ^| servicio ^| ur5e-pick ^| ur5e-mover ^| crazyflie ^| pausa-nav2 ^| pausa-moveit ^| autodescripcion ^| espejo ^| ursim-conexion ^| ursim ^| go2 ^| turtlebot3 ^| estacion ^| inspeccion ^| paridad ^| lazo-1khz ^| lockstep
   exit /b 2
 )
 rem hito 16: entorno:=real contra el URSim oficial (Docker en WSL), sin Darsena: ursim-conexion sin encenderlo
@@ -28,7 +28,11 @@ if "%EJEMPLO%"=="inspeccion" set ESCENA=orbita_estacion
 if "%EJEMPLO%"=="acople-fallo" set ESCENA=orbita_real
 rem hito 10: dos cazas a la vez, cada uno en su espacio de nombres (/a y /b)
 if "%EJEMPLO%"=="dos-cazas" set ESCENA=orbita_dos
+rem hito 17 (deuda del 11): modo espejo en vivo; la mesa con un mundo aleatorizado hace de robot y el gemelo ajustado lo sigue
+if "%EJEMPLO%"=="espejo" set ESCENA=mesa_rpo
 set EXTRA=--duracion 900
+if "%EJEMPLO%"=="espejo" set EXTRA=--duracion 900 --robot-simulado 8
+if "%EJEMPLO%"=="espejo" call npm run gemelo -- --semilla 8
 rem hito 6: ros2_control a 500 Hz y lazo cerrado a 1 kHz con medida de latencia
 if "%EJEMPLO%"=="control" set ESCENA=brazo
 if "%EJEMPLO%"=="control" set EXTRA=--duracion 900 --js-hz 500
@@ -72,19 +76,20 @@ if "%EJEMPLO%"=="lazo-1khz" set EXTRA=--duracion 70 --dt 0.001 --js-hz 1000 --in
 if exist bench\.lazo.json del bench\.lazo.json
 
 rem una sola simulacion a la vez: dos publicando /clock confunden a ROS
-powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"name='node.exe'\" | Where-Object { $_.CommandLine -match 'headless\.mjs' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"
+powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"name='node.exe'\" | Where-Object { $_.CommandLine -match '(headless|espejo)\.mjs' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"
 echo · puente ROS 2 en WSL
 start "Darsena - puente" /min wsl -d Ubuntu-24.04 -- bash puente/arrancar_wsl.sh
 if "%EJEMPLO%"=="latencia" goto latencia
 if "%EJEMPLO%"=="lockstep" goto lockstep
 echo · Darsena sin interfaz (escena %ESCENA%)
 start "Darsena - simulacion" /min cmd /c npm run headless -- --escena %ESCENA% %EXTRA%
+if "%EJEMPLO%"=="espejo" start "Darsena - gemelo" /min cmd /c "npm run espejo -- --parametros bench\gemelo\parametros.json --detalle > bench\.espejo_gemelo.log 2>&1"
 echo · ejemplo %EJEMPLO%
 wsl -d Ubuntu-24.04 -- bash ejemplos/ejecutar_wsl.sh %EJEMPLO%
 set RES=%ERRORLEVEL%
 if "%EJEMPLO%"=="lazo-1khz" call :lazo
 echo · parando la simulacion
-powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"name='node.exe'\" | Where-Object { $_.CommandLine -match 'headless\.mjs' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"
+powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"name='node.exe'\" | Where-Object { $_.CommandLine -match '(headless|espejo)\.mjs' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"
 exit /b %RES%
 
 :lazo

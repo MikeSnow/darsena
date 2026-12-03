@@ -15,6 +15,8 @@ import { SimRunner, SCENES } from './core/runner';
 import { RosBridge } from './ros/bridge';
 import { conectarMandos } from './ros/mandos';
 import { conectarServicios } from './ros/servicios';
+import { aleatorizar, RANGOS } from './core/aleatorizacion';
+import { Rng } from './core/rng';
 import { Bucle, ModoReloj, plataformaNode } from './tiempo/bucle';
 import { MedidorLazo } from './tiempo/lazo';
 import { urlPuente } from './ros/url';
@@ -42,6 +44,12 @@ if (!['real', 'lockstep', 'rapido'].includes(modo)) throw new Error(`modo descon
 let runner = await SimRunner.create(ficheroEscenario ? leerEscenario() : scene, seed);
 // --parametros: los ajustados a un robot real con `npm run gemelo` (solo mesa_rpo)
 if (process.argv.includes('--parametros')) aplicar(runner, JSON.parse(readFileSync(arg('parametros', ''), 'utf8')) as Parametros);
+// --robot-simulado <semilla>: la mesa con un mundo aleatorizado (masa, empuje de cada válvula, arrastre, cámara) que
+// hace de robot real para el modo espejo (hito 17), como en los ensayos del gemelo (hito 11)
+if (process.argv.includes('--robot-simulado')) {
+  const elegido = aleatorizar(runner, new Rng(Number(arg('robot-simulado', '8'))).fork('mundo'), { ...RANGOS.mesa_rpo, objetivo: { dx: [0, 0], dy: [0, 0], rumbo: [0, 0] } } as typeof RANGOS.mesa_rpo);
+  console.log(`robot simulado: ${Object.entries(elegido).map(([k, v]) => `${k} ${v.toFixed(3)}`).join(', ')}`);
+}
 // --dt: otro paso de física (p. ej. 1 ms para publicar /joint_states a 1 kHz)
 if (process.argv.includes('--dt')) runner.sim.model.opt.timestep = Number(arg('dt', '0.002'));
 runner.jointStatePeriod = 1 / jsHz;
