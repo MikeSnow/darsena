@@ -17,6 +17,7 @@
     "montecarlo": "rolldown src/control/montecarlo.ts --platform node --format esm --external @mujoco/mujoco --file bench/.montecarlo.mjs --log-level warn && node bench/.montecarlo.mjs",
     "build:gym": "rolldown src/gym/servidor.ts --platform node --format esm --external @mujoco/mujoco --file bench/.gym.mjs --log-level warn",
     "escenario": "rolldown src/control/escenarios.ts --platform node --format esm --external @mujoco/mujoco --file bench/.escenarios.mjs --log-level warn && node bench/.escenarios.mjs",
+    "gemelo": "rolldown src/gemelo/cli.ts --platform node --format esm --external @mujoco/mujoco --file bench/.gemelo.mjs --log-level warn && node bench/.gemelo.mjs",
     "urdf": "rolldown src/tools/exportar-urdf.ts --platform node --format esm --file bench/.urdf.mjs && node bench/.urdf.mjs"
   },
   "license": "Apache-2.0",

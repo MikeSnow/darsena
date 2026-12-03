@@ -336,7 +336,7 @@ Hecho:
 | MCAP de 3 s del diferencial 3D, `ros2 bag info` | 7 topics, 1 129 mensajes, todos con su tipo ✓ |
 | El mismo MCAP leído con `rosbag2_py` y descodificado con rclpy | los 1 129 mensajes se descodifican (también la nube del lidar 3D con x, y, z y ring) ✓. Foxglove no se ha abierto aquí: usa los mismos esquemas |
 
-## Hito 11 · Gemelo y hardware en el lazo (cuando exista el robot de 04-robot-rpo)
+## Hito 11 · Gemelo y hardware en el lazo (cuando exista el robot de 04-robot-rpo): hecha la parte sin hardware
 - **Modo espejo**: el estado del robot real (ArUco de la webcam, IMU) llega por Zenoh y se dibuja junto al simulado, con el error entre ambos.
 - **Hardware en el lazo**: el firmware del ESP32 habla con Dársena con zenoh-pico y la misma `docs/api-rpo.md`. Las válvulas reales se sustituyen por las simuladas.
 - **Ajuste de parámetros**: estimar empuje, masa y arrastre del aire a partir de grabaciones reales y volcarlos en la escena.
@@ -345,6 +345,30 @@ Hecho:
 |---|---|
 | Mismo script en simulación y en el robot real | acopla en ambos sin cambios |
 | Error de la simulación ajustada frente a lo real | documentado tras 10 s de deriva libre |
+
+### Resultado: hecha la parte que no necesita el robot
+
+El robot de 04-robot-rpo aún no existe (sin piezas ni firmware), así que el «robot real» es Dársena con un mundo aleatorizado (masa, empuje de cada válvula, arrastre, ruido y retardo de la cámara) que el ajuste no conoce. El código no distingue: lee los ensayos en el mismo formato que grabará la mesa real ([`api-rpo.md`](api-rpo.md#ensayos-para-el-gemelo)).
+
+Hecho (`src/gemelo/`):
+- **Ensayo de identificación** (`ensayo.ts`): pulsos de 0,3 s de cada par de válvulas (+x, −x, +y, −y), tres veces, con 1,5 s de deriva libre entre ellos y el rumbo sujeto por la rueda. **Ensayo de validación**: un pulso de 0,1 s y 10 s de deriva libre con la rueda parada, desde una esquina de la mesa.
+- **Ajuste** (`ajuste.ts`): la aceleración de cada par (empuje / masa: sin medir fuerza no se separan) a partir del salto de velocidad en cada pulso. Se ajusta una recta a la posición antes y otra después, se pasa al marco del caza con el rumbo medido y se toma la mediana de los pulsos. El arrastre del aire solo se da si el ensayo lo permite: con derivas de 1,5 s y el arrastre de la mesa, no.
+- **Volcado en la escena**: `npm run gemelo` escribe `bench/gemelo/parametros.json`, y `npm run headless -- --escena mesa_rpo --parametros bench/gemelo/parametros.json` simula con ellos.
+
+| Prueba | Resultado |
+|---|---|
+| Aceleración de cada par frente a la verdadera, «robots» 7–10 | dentro del ±8 % (casi todas a ±3 %) ✓ |
+| 10 s de deriva libre tras un pulso: error de la simulación nominal → ajustada | «robot» 8: 2,9 → **0,2 cm** · «robot» 10: 3,2 → **0,5 cm** · 7: 0,2 → 0,2 · 9: 1,1 → 0,8 ✓ |
+| Tests (`tests/gemelo.test.ts`) | el ensayo tiene sus 12 pulsos y la cámara a 30 Hz; en dos «robots», ajuste a ±8 % y predicción a < 1 cm y mejor que la nominal ✓ |
+
+Pendiente, hasta que exista el robot:
+- **Modo espejo en vivo**: el robot real y el gemelo a la vez, con las mismas órdenes y el error en directo. Necesita el robot publicando la API, y un gemelo que no publique `/clock` ni pise sus topics (espacio de nombres `/gemelo`).
+- **Hardware en el lazo**: firmware del ESP32 con zenoh-pico y la API de `api-rpo.md`, con las válvulas de Dársena en vez de las reales.
+- **«Mismo script en simulación y en el robot real»**: `acoplar.py` ya funciona sin cambios en la mesa, en Hill y en la órbita de verdad; falta probarlo en la mesa real.
+
+Lo aprendido:
+- **Reproducir el ensayo de identificación entero no sirve para validar**: el robot tiene las válvulas de cada par desiguales y la rueda compensaba ese par; al reproducir sus órdenes en una simulación con válvulas iguales, el caza gira y se aparta. Por eso la validación es aparte: un pulso y deriva libre con la rueda parada.
+- **Con la cámara cenital se identifica empuje/masa, no los dos por separado**: para la masa hace falta pesar el caza (fácil) o medir la fuerza.
 
 ## Orden y criterios comunes
 Orden: 6 → 7 → 8 → 9 → 10 → 11. El 6 es la base de todos; el 7 y el 8 son los más cercanos al simulador RPO del trabajo.

@@ -62,6 +62,18 @@ La misma API, y además:
 | `/caza/magnetopar` | `geometry_msgs/Vector3` | Dipolo de los magnetopares en el cuerpo [A·m²], saturado a ±0,2. Par = m × B (unos 6 µN·m como mucho: para desaturar la rueda poco a poco) |
 | `/darsena/fallo` | `std_msgs/String` | Fallo programado en tiempo simulado (en cualquier escena): `en 30 valvula 2 abierta`, `valvula 2 cerrada`, `rueda parada`, `imu sesgo z 0.01`, `sensor gnss perdido` (`imu`, `star_tracker`, `sol`, `magnetometro`, `gnss`, `camara`, `tof`), `limpiar` |
 
+## Ensayos para el gemelo
+Para ajustar la simulación al robot real (`npm run gemelo -- identificacion.json validacion.json`, ver `src/gemelo/`), la mesa graba dos ensayos en JSON:
+
+```json
+{ "fuente": "robot",
+  "ordenes": [{ "t": 1.0, "mascara": 12, "rueda": 0.001 }],
+  "poses":   [{ "t": 1.033, "x": -0.012, "y": 0.004, "th": 0.02 }] }
+```
+`ordenes` son las que se mandaron (`/caza/valvulas` y `/caza/rueda`, con su instante) y `poses`, las de `/caza/pose_cenital` (instante de captura, x, y y rumbo). Basta un `ros2 bag record` de esos topics durante el ensayo.
+- **Identificación**: 1 s quieto; luego, tres veces, pulsos de 0,3 s de cada par (+x: válvulas 2 y 3; −x: 0 y 1; +y: 6 y 7; −y: 4 y 5), cada uno seguido de 1,5 s de deriva libre, con la rueda sujetando el rumbo.
+- **Validación**: desde una esquina (lejos del objetivo), un pulso de 0,1 s de +x y 10 s de deriva libre con la rueda parada.
+
 ## Ejemplos
 - `ejemplos/rpo/acoplar.py`: guiado en dos fases (punto de espera a 12 cm y aproximación final a 2 cm/s) con válvulas todo/nada y la rueda para el rumbo. Funciona sin cambios en la mesa, en la órbita de Hill y en `orbita_real`.
 - `ejemplos/rpo/acoplar_fdir.py` (`ejecutar.cmd acople-fallo`): el mismo guiado con una válvula que se queda abierta. Detecta el fallo con el acelerómetro, aísla la válvula con el giróscopo, deja abierta la válvula pareja que anula su fuerza y su par, y sigue con un reparto de válvulas sin par. Si el propelente baja de la reserva, aborta.
