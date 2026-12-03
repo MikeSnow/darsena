@@ -7,15 +7,28 @@ Quiere resolver lo que suele fallar con Gazebo:
 - **Sensores realistas**: cada sensor tiene un modelo de error explícito, configurable y reproducible con una semilla. Hay IMU (ruido blanco, sesgo que deriva, sesgo inicial), GPS (error correlado de Gauss-Markov y latencia), fuerza/par en la muñeca (deriva del cero, ruido y saturación), tacto en los dedos (ruido proporcional y umbral), lidar (ruido, ecos perdidos, cuantización), cámara de marcadores (intrínsecos, distorsión de Brown-Conrady, rolling shutter, latencia) y odometría (error de escala y deslizamiento).
 - **Instalación**: para simular basta un navegador. El puente ROS es opcional y se instala con un solo script en WSL.
 - **Estabilidad y repetibilidad**: la física avanza con paso fijo en un Web Worker y es determinista bit a bit. Se puede grabar, repetir y comprobar con huellas que la repetición es exacta.
+- **Tiempo real medido**: cada paso de física se da en su instante (no a lotes) y el panel muestra el factor de tiempo real y el jitter. En modo lockstep la simulación espera al controlador de ROS en cada periodo y el resultado es repetible bit a bit con ROS en el lazo.
 
 ## Uso
+En este ordenador, doble clic en **`darsena.cmd`**: compila la web, la sirve en http://localhost:5190 con aislamiento de origen cruzado (COOP/COEP) y abre el navegador. Desde la página se ve el estado del puente ROS y se puede arrancar. La versión de GitHub Pages y la de Próxima funcionan igual, pero sin aislamiento (el bucle espera con temporizadores, con más jitter).
+
 ```
 npm install
-npm run dev        # http://localhost:5175
-npm test           # física frente a soluciones analíticas, estadística de sensores, CDR y repetición
+npm run local      # lo mismo que darsena.cmd (--puerto, --sin-navegador)
+npm run dev        # desarrollo, http://localhost:5175 (también aislada)
+npm test           # física frente a soluciones analíticas, estadística de sensores, CDR, repetición y bucle de tiempo real
 npm run bench      # rendimiento de la física en Node
-npm run headless   # la misma simulación sin navegador, conectada a ROS 2 (--escena, --semilla, --velocidad, --duracion)
+npm run bench:paso # coste de cada paso (física + sensores) por escena
+npm run headless   # la misma simulación sin navegador, conectada a ROS 2
 ```
+`npm run headless -- --escena brazo --modo real|lockstep|rapido [--periodo 0.001] [--dt 0.001] [--js-hz 1000] [--velocidad 1] [--duracion 60] [--informe f.json] [--sin-ros] [--eco]`
+
+**Reloj** (selector «Reloj» en la página, `--modo` sin interfaz):
+- **Tiempo real**: un paso en cada instante de pared. Windows solo despierta un hilo dormido cada ~15,6 ms, así que el último tramo se espera cediendo el turno sin dormir: preciso, pero ocupa un núcleo. El modo **eco** duerme siempre (menos CPU, más jitter).
+- **Lockstep**: cada periodo de control la simulación espera un mando de ROS (`/cmd_vel`, `/joint_commands`, `/caza/valvulas` o `/caza/rueda`). Va tan rápido como el controlador, y dos ejecuciones dan la misma huella. Si un mando tarda, se reenvían los mensajes de esa frontera con el mismo sello.
+- **Lo más rápido posible**: sin esperar a nada, para pruebas.
+
+Para lazos rápidos con ROS usa el modo sin interfaz (Node): su jitter es de centésimas de ms. En el navegador la física va a 1,00× igual, pero el planificador del Worker mete parones de varios ms (ver [hito 6](docs/hitos.md)).
 Escenas: robot diferencial, coche Ackermann 1:10, cuadricóptero, brazo de 6 GDL con pinza (cargado desde URDF), laboratorio RPO (mesa de aire y órbita con Hill) y cuadrúpedo. Se conduce con <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o las flechas; el dron, además, con <kbd>R</kbd>/<kbd>F</kbd> (subir y bajar) y <kbd>Q</kbd>/<kbd>E</kbd> (de lado).
 
 ## Puente ROS 2 (opcional)
@@ -33,7 +46,12 @@ Dársena publica `/clock`, `/imu`, `/scan`, `/gps/fix`, `/odom`, `/tf`, `/camera
 
 **Un solo comando desde Windows** por ejemplo. Arranca el puente si hace falta, Dársena sin interfaz con la escena adecuada y la parte ROS:
 ```
-ejemplos\ejecutar.cmd latencia | imu | nav2 | nav2-ackermann | brazo | acople | acople-orbita
+ejemplos\ejecutar.cmd latencia | imu | nav2 | nav2-ackermann | brazo | acople | acople-orbita | control | lazo-1khz | lockstep
+```
+`control`, `lazo-1khz` y `lockstep` necesitan ros2_control y el controlador de 1 kHz (una vez):
+```
+wsl -d Ubuntu-24.04 -u root -- env SOLO=control-apt bash puente/instalar_wsl.sh
+wsl -d Ubuntu-24.04 -- env SOLO=control bash puente/instalar_wsl.sh
 ```
 
 Ejemplos por separado (en WSL, con `source /opt/ros/jazzy/setup.bash` y `export RMW_IMPLEMENTATION=rmw_zenoh_cpp`):
@@ -42,6 +60,8 @@ Ejemplos por separado (en WSL, con `source /opt/ros/jazzy/setup.bash` y `export 
 - `ros2 launch ejemplos/brazo/moveit.launch.py` + `python3 ejemplos/brazo/coger.py`: MoveIt 2 coge el cubo de la mesa (escena «brazo»).
 - `python3 ejemplos/rpo/acoplar.py`: acoplamiento con válvulas todo/nada y rueda de reacción, en la mesa de aire o en órbita (API en [`docs/api-rpo.md`](docs/api-rpo.md), la misma que la del robot real del subproyecto 04-robot-rpo).
 - `python3 ejemplos/eco.py` + `npm run e2e`: mide la latencia del puente. Resultado de referencia: ≈ 0,9 ms por sentido.
+- `ros2 launch ejemplos/control/control.launch.py` + `python3 ejemplos/control/mover.py`: ros2_control a 500 Hz con `topic_based_ros2_control` y un `joint_trajectory_controller` (escena «brazo», `--js-hz 500`).
+- `ros2 run darsena_lazo lazo`: controlador en C++ que responde a cada `/joint_states` con un `/joint_commands` del mismo sello; Dársena mide la latencia del lazo (escena «brazo», `--dt 0.001 --js-hz 1000`). Hay una versión en Python (`ejemplos/lazo/lazo_1khz.py`), didáctica: rclpy no aguanta bien 1 kHz.
 
 Dársena también publica `/camera/image_raw` y `/camera/camera_info`: una cámara de 320×240 con distorsión y ruido.
 
@@ -51,7 +71,9 @@ Dársena es un submódulo de [Próxima](https://github.com/MikeSnow/proxima-acad
 ## Estructura
 - `src/core/`: simulador (`sim.ts`), sensores, ruido, escenas MJCF, grabación y repetición.
 - `src/ros/`: CDR, mensajes ROS 2, convenciones de `rmw_zenoh` y puente.
-- `src/worker.ts` (física en segundo plano) y `src/main.ts` (vista Three.js).
+- `src/tiempo/`: bucle de tiempo real paso a paso, lockstep, jitter y latencia del lazo.
+- `src/worker.ts` (física en segundo plano), `src/camara.worker.ts` (cámara renderizada, aparte para no frenar la física) y `src/main.ts` (vista Three.js).
+- `src/local/servidor.ts`: servidor local con aislamiento y API del puente (`darsena.cmd`).
 - `puente/`: instalación y arranque del puente en WSL. `ejemplos/`: nodos ROS 2.
 - `docs/hitos.md`: plan y resultados de cada hito.
 

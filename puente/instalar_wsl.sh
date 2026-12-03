@@ -6,11 +6,34 @@
 #   ROS 2 (como root, sin contraseña):  wsl -d Ubuntu-24.04 -u root -- env SOLO=ros bash puente/instalar_wsl.sh
 #   Zenoh (como tu usuario):            wsl -d Ubuntu-24.04 -- env SOLO=zenoh bash puente/instalar_wsl.sh
 # Sin SOLO hace las dos (y entonces sudo pide la contraseña).
+# ros2_control (hito 6), aparte:
+#   paquetes (como root):                 wsl -d Ubuntu-24.04 -u root -- env SOLO=control-apt bash puente/instalar_wsl.sh
+#   topic_based_ros2_control (tu usuario): wsl -d Ubuntu-24.04 -- env SOLO=control bash puente/instalar_wsl.sh
 set -euo pipefail
 SOLO="${SOLO:-todo}"
 SUDO=sudo
 [ "$(id -u)" = 0 ] && SUDO=""
 ZENOH_VERSION="${ZENOH_VERSION:-1.10.2}"   # debe coincidir con la versión de @eclipse-zenoh/zenoh-ts (package.json)
+if [ "$SOLO" = control-apt ]; then
+  echo "· ros2_control, ros2_controllers y compilador (para topic_based_ros2_control)"
+  $SUDO apt-get -o DPkg::Lock::Timeout=900 install -y -q ros-jazzy-ros2-control ros-jazzy-ros2-controllers build-essential cmake python3-colcon-common-extensions git
+  exit 0
+fi
+if [ "$SOLO" = control ]; then
+  echo "· topic_based_ros2_control (PickNik) y el controlador de 1 kHz de Dársena en ~/darsena_ws"
+  REPO="$(cd "$(dirname "$0")/.." && pwd)"
+  set +u
+  source /opt/ros/jazzy/setup.bash
+  set -u
+  mkdir -p "$HOME/darsena_ws/src"
+  cd "$HOME/darsena_ws/src"
+  [ -d topic_based_ros2_control ] || git clone -q --depth 1 https://github.com/PickNikRobotics/topic_based_ros2_control.git
+  ln -sfn "$REPO/ejemplos/lazo/darsena_lazo" darsena_lazo
+  cd "$HOME/darsena_ws"
+  colcon build --packages-select topic_based_ros2_control darsena_lazo --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+  echo "Listo: source ~/darsena_ws/install/setup.bash"
+  exit 0
+fi
 if [ "$SOLO" != zenoh ]; then
 
 echo "· repositorios de ROS 2"

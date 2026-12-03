@@ -221,6 +221,7 @@ export function quadrupedBench() {
   <option timestep="0.002" integrator="implicitfast"/>
   <worldbody><geom type="plane" size="10 10 0.1"/>
     <body name="tronco" pos="0 0 0.5"><freejoint/><geom type="box" size="0.3 0.15 0.05" mass="5"/>
+      <site name="camara" pos="0.31 0 0.03"/>
       ${leg('fl', 0.3, 0.15)}${leg('fr', 0.3, -0.15)}${leg('bl', -0.3, 0.15)}${leg('br', -0.3, -0.15)}
     </body>${boxes}
   </worldbody><actuator>${acts}</actuator></mujoco>`;

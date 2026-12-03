@@ -119,7 +119,7 @@ Planteado el 2026-12-03. Dársena pasa a ser ante todo un **entorno local** en e
 
 **Punto de partida.** La física no es el cuello de botella (26 000 pasos/s). Sí lo es el bucle: el Worker avanza a lotes cada 16 ms (`src/worker.ts`, `setInterval`) y el modo sin interfaz cada 5 ms (`src/headless.ts`). Un `/cmd_vel` espera hasta 16 ms y los sensores salen a ráfagas.
 
-## Hito 6 · Entorno local y tiempo real
+## Hito 6 · Entorno local y tiempo real: superado (salvo el jitter en el navegador)
 - **`darsena.cmd` / `npm run local`**: servidor local (Vite en desarrollo, `vite preview` en uso diario) con cabeceras COOP/COEP. Abre el navegador, arranca el puente si hace falta y muestra en una página de estado qué está en marcha (simulación, zenohd, nodos ROS).
 - **MuJoCo multihilo** (`@mujoco/mujoco/mt`) cuando la página está aislada. Si no, se usa la versión de un hilo, igual que en Pages o Próxima.
 - **Bucle nuevo**: paso a paso con `Atomics.wait` sobre un `SharedArrayBuffer` (con `MessageChannel` como respaldo), en lugar de lotes por `setInterval`. Los mandos de ROS se aplican en el paso siguiente a su llegada y cada sensor se publica en su instante.
@@ -133,7 +133,42 @@ Planteado el 2026-12-03. Dársena pasa a ser ante todo un **entorno local** en e
 | Jitter del paso de física (p99) | < 1 ms en local |
 | Lazo cerrado con ROS (`ejemplos\ejecutar.cmd lazo-1khz`) | 1 kHz durante 60 s sin mensajes perdidos; latencia de mando p99 < 3 ms |
 | Lockstep con un nodo ROS | dos ejecuciones dan la misma huella bit a bit |
-| Multihilo frente a un hilo, escena pesada | mejora medida y documentada en `npm run bench` |
+| Multihilo frente a un hilo, escena pesada | mejora medida y documentada en `npm run bench:hilos` |
+
+### Resultado: superado en el modo sin interfaz; en el navegador, RTF sí y jitter no
+
+Hecho:
+- **`darsena.cmd`** (`npm run local`, `src/local/servidor.ts`): compila y sirve la web en http://localhost:5190 con COOP/COEP y abre el navegador. La página muestra si el puente está en marcha, qué nodos ROS hay y un botón para arrancar el puente. Solo atiende a este ordenador.
+- **Bucle paso a paso** (`src/tiempo/bucle.ts`), común al Worker y a Node. Duerme en grueso con `Atomics.wait` cuando sobra tiempo y termina cediendo el turno, para no depender de la granularidad del temporizador de Windows (~15,6 ms medidos, también con `Atomics.wait`). Entre paso y paso atiende los mensajes: un mando se aplica en el paso siguiente, no en el siguiente lote.
+- **Tres modos de reloj** (y eco): selector en la página y `--modo` sin interfaz.
+- **Lockstep** (`SimRunner.setLockstep`): cada periodo espera un mando de ROS (`/cmd_vel`, `/joint_commands`, `/caza/valvulas`, `/caza/rueda`). Cuenta como mucho uno por frontera, ignora los mandos con sello atrasado y, si el mando tarda más de 1 s, reenvía lo publicado en esa frontera con el mismo sello (al principio Dársena aún no conoce el hash del tipo y el primer mensaje no sale). `--espera-max` para no quedarse colgado.
+- **ros2_control**: Dársena acepta `/joint_commands` (`sensor_msgs/JointState`, como `topic_based_ros2_control`). Ejemplo `control`: controller_manager a 500 Hz con `joint_trajectory_controller`. El lazo de actitud del caza con ros2_control pasa al hito 7, con la dinámica de actitud.
+- **Panel**: RTF, jitter p50/p99/máx., resincronizaciones, modo de espera y si la página está aislada.
+- **Cámara renderizada en su propio Worker** (`src/camara.worker.ts`): el render y `readPixels` ya no paran la física. La imagen lleva el sello del instante en que se tomó la pose.
+- **Lidar con `mj_multiRay`**: un barrido de 360 haces pasa de ~2 ms a ~0,2 ms, con distancias idénticas (y el mismo orden de llamadas al Rng: las grabaciones no cambian).
+- `--dt` para cambiar el paso (1 ms para publicar a 1 kHz), `--sin-ros`, `--informe` (JSON con huella, bucle y lazo) y `npm run bench:paso` (coste de cada paso por escena).
+
+| Prueba | Resultado |
+|---|---|
+| RTF, Node, diferencial con lidar, 30 s | 1,000 |
+| RTF, Edge, diferencial con cámara y lidar, 60 s | 1,000 (0,9997 en la primera versión) |
+| RTF, Edge, cuadrúpedo con cámara, 10 min (ventana visible) | **0,99998** de media ✓ · jitter p99 3,8 ms, máx. 6,8 ms · 0 resincronizaciones |
+| Jitter del paso, Node (sin interfaz) | p50 0,01 ms · **p99 0,06–0,13 ms** · máx. 2,2–2,6 ms ✓ |
+| Jitter del paso, Edge, pestaña visible | p50 0,01 ms · **p99 4,1 ms** · máx. 15 ms ✗ |
+| Jitter del paso, Edge, antes de sacar la cámara del Worker | p99 23 ms · máx. 61 ms |
+| `ejecutar.cmd lazo-1khz`: brazo, `--dt 0.001 --js-hz 1000`, controlador C++ | 62 002 mandos en 62 s · **0 perdidos** · latencia p50 0,62 ms, **p99 1,16 ms**, máx. 3,6 ms ✓ |
+| El mismo lazo con el controlador en Python (rclpy) | p50 1,24 ms · p99 13 ms. Python con Python dentro de WSL, sin Dársena: p99 10 ms (el límite es rclpy) |
+| `ejecutar.cmd lockstep`: 5 s a 1 kHz, dos veces, controlador C++ en el lazo | huella `f625a3b6` las dos veces ✓ · 5 s simulados en 4 s de pared · espera al controlador p99 1,3 ms |
+| `ejecutar.cmd control`: ros2_control a 500 Hz, dos trayectorias de 3 s | las dos con código 0 y las 6 articulaciones en su objetivo ✓ |
+| Multihilo (`npm run bench:hilos`, 200–400 cajas, 800–1600 contactos) | **no compensa**: el pool de 2–8 hilos va ~30× más lento en Node (35–51 Hz frente a 1561 Hz), y en un Worker del navegador se bloquea. Se queda la versión de un hilo |
+| Tests (`tests/tiempo.test.ts`, reloj de pared falso) | paso a su hora (< 0,01 ms) y 1,00×; duerme en grueso con periodos largos; resincroniza tras un bloqueo; un mando se aplica en el paso siguiente; lockstep con retardos aleatorios del controlador da la misma huella (y sin lockstep, distinta); reenvío de frontera, mandos atrasados y duplicados; latencia y pérdidas del lazo |
+
+Lo aprendido:
+- **El navegador no da jitter submilisegundo en Windows.** Ni sin cámara ni sin vista (p99 7,4 ms con la ventana tapada): el planificador del Worker mete parones de varios ms. La física va igual a 1,00×, pero los lazos rápidos con ROS deben ir en el modo sin interfaz. Es lo que hace `ejecutar.cmd`.
+- **Las medidas del navegador se toman sin depurador.** Con la extensión del navegador conectada, el WASM no pasa al compilador optimizado y todo va unas 4 veces más lento. Por eso la página manda sus medidas al servidor local (`?medir=tiempo-real&duracion=60` → `bench/.informes.jsonl`).
+- **Zenoh agrupa mensajes**: Dársena publica con `express: true`.
+- **rclpy no sirve para 1 kHz.** Los controladores rápidos de ejemplo van en C++.
+- En el hito 0, «1,00×» era una media: por dentro el bucle iba a lotes de 16 ms.
 
 ## Hito 7 · Espacio de verdad
 - **Propagador orbital no lineal** (RK4/RK45 en tiempo de simulación) con J2, resistencia atmosférica (atmósfera exponencial), presión de radiación solar y eclipse (cilíndrico y cónico). Movimiento relativo por diferencia de dos órbitas, frente a CW, para ver dónde falla la aproximación lineal.

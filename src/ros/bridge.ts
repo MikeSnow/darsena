@@ -81,7 +81,8 @@ export class RosBridge {
     const job = this.queue.then(async () => {
       if (!this.session) return false;
       await this.announce('MP', topic, type, hash);
-      await this.session.put(dataKey(this.domain, topic, type, hash), payload, { attachment: attachment(seq, stampNs, this.gid) });
+      // express: sin agrupar mensajes (por defecto Zenoh los junta y eso añade latencia en los lazos rápidos)
+      await this.session.put(dataKey(this.domain, topic, type, hash), payload, { attachment: attachment(seq, stampNs, this.gid), express: true });
       this.stats.sent++;
       return true;
     });

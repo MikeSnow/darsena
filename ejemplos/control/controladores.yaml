@@ -1,0 +1,17 @@
+# Controladores de ros2_control para el brazo de Dársena (hito 6).
+controller_manager:
+  ros__parameters:
+    update_rate: 500  # Hz: el mismo periodo que /joint_states de Dársena (--js-hz 500)
+    use_sim_time: true
+    brazo_controller:
+      type: joint_trajectory_controller/JointTrajectoryController
+
+brazo_controller:
+  ros__parameters:
+    joints: [art_1, art_2, art_3, art_4, art_5, art_6]
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]
+    allow_nonzero_velocity_at_trajectory_end: false
+    constraints:
+      goal_time: 2.0
+      stopped_velocity_tolerance: 0.05

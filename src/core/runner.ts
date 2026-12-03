@@ -43,6 +43,15 @@ export class SimRunner {
   readonly jointNames: string[];
   readonly follower = new TrajectoryFollower();
   private nextJointState = 0;
+  /** Periodo de /joint_states (s): 100 Hz por defecto; hasta 1 kHz para lazos de ros2_control. */
+  jointStatePeriod = 0.01;
+  /**
+   * Lockstep: cada `periodo` s simulados la simulación espera un mando (de ROS) antes de seguir. El
+   * controlador responde una vez por periodo a los sensores, así que el resultado no depende de lo que tarde.
+   */
+  private lock: { periodo: number; siguiente: number; mandos: number } | null = null;
+  /** Mensajes publicados en la frontera de control actual (lockstep), por si hay que reenviarlos. */
+  private frontera: { topic: string; type: string; payload: Uint8Array; t: number }[] = [];
   /** Registro CSV de medidas junto a su verdad (para practicar estimación fuera de línea), o null si no se graba. */
   private registro: string[] | null = null
 
@@ -83,6 +92,7 @@ export class SimRunner {
   followTrajectory(names: string[], points: TrajectoryPoint[]) {
     const known = names.filter((n) => this.sim.actuators.has(n));
     if (!known.length) return;
+    this.mandoRos();
     this.follower.start(names, points, this.sim.time, (n) => (this.sim.joints.has(n) ? this.sim.joint(n).q : 0));
   }
 
@@ -128,9 +138,66 @@ export class SimRunner {
     this.registro.push([Number(t.toFixed(4)), sensor, ...pad(medida), ...pad(verdad)].join(','));
   }
 
+  /** Activa (periodo en s) o desactiva (null) el lockstep. El primer periodo no espera: aún no hay sensores. */
+  setLockstep(periodo: number | null) {
+    this.lock = periodo ? { periodo, siguiente: this.sim.time + periodo, mandos: 0 } : null;
+  }
+
+  /** En lockstep: false si el periodo de control actual ya ha llegado y aún falta su mando. */
+  puedeAvanzar(): boolean {
+    const l = this.lock;
+    if (!l || this.sim.time + 1e-12 < l.siguiente) return true;
+    if (l.mandos === 0) return false;
+    l.mandos--;
+    this.frontera = [];
+    l.siguiente += l.periodo;
+    return true;
+  }
+
+  /**
+   * Cuenta un mando recibido de ROS (para el lockstep). Como mucho uno por frontera: un duplicado (respuesta a
+   * un reenvío) no debe dejar pasar la frontera siguiente sin su propio mando.
+   */
+  private mandoRos() {
+    if (this.lock) this.lock.mandos = 1;
+  }
+
+  /**
+   * En lockstep, reenvía lo publicado en la frontera actual (mismo sello). Sirve cuando un mensaje no salió (al
+   * principio, Dársena aún no conoce el hash del tipo) o se perdió: sin él el controlador no responde nunca.
+   */
+  reenviarFrontera(): number {
+    if (!this.ros) return 0;
+    for (const m of this.frontera) void this.ros.publish(m.topic, m.type, m.payload, ns(m.t));
+    return this.frontera.length;
+  }
+
+  /** ¿Es un mando atrasado (con sello anterior a la frontera que se espera)? Entonces se ignora del todo. */
+  private atrasado(stamp?: number) {
+    const l = this.lock;
+    return !!l && stamp !== undefined && stamp < l.siguiente - l.periodo / 2;
+  }
+
+  /**
+   * Mandos articulares desde ROS (/joint_commands, sensor_msgs/JointState, como topic_based_ros2_control):
+   * posición si viene; si no, velocidad integrada sobre la consigna actual. Cancela la trayectoria en curso.
+   */
+  setJointCommands(names: string[], position: number[], velocity: number[] = [], stamp?: number) {
+    if (this.atrasado(stamp)) return;
+    this.follower.stop();
+    const s = this.sim;
+    names.forEach((n, i) => {
+      if (!s.actuators.has(n)) return;
+      if (i < position.length && Number.isFinite(position[i])) s.setCtrl(n, position[i]);
+      else if (i < velocity.length && Number.isFinite(velocity[i])) s.setCtrl(n, s.ctrl[s.actuators.get(n)!] + velocity[i] * (this.lock?.periodo ?? s.dt));
+    });
+    this.mandoRos();
+  }
+
   /** Válvulas del caza desde ROS (/caza/valvulas): una máscara de bits, con watchdog. */
   setRosValves(mask: number) {
     this.lab?.ordenar(mask, true);
+    this.mandoRos();
   }
 
   /** Mando desde ROS (/cmd_vel): caduca si deja de llegar. */
@@ -138,10 +205,18 @@ export class SimRunner {
     this.cmd = c;
     this.cmdFromRos = true;
     this.lastCmd = this.sim.time;
+    this.mandoRos();
+  }
+
+  /** Rueda de reacción del caza desde ROS (/caza/rueda). */
+  setRosWheel(v: number) {
+    if (this.lab) this.lab.rueda = v;
+    this.mandoRos();
   }
 
   private publish(topic: string, type: string, payload: Uint8Array, t: number) {
     if (this.ros) void this.ros.publish(topic, type, payload, ns(t));
+    if (this.lock && this.sim.time + 1e-12 >= this.lock.siguiente) this.frontera.push({ topic, type, payload, t });
   }
 
   /** Avanza n pasos de física, con sensores y publicación. */
@@ -209,7 +284,7 @@ export class SimRunner {
           else this.publish(o.topic, TYPES.Bool, encodeBool(!!o.acoplado), o.stamp);
         }
       if (this.jointNames.length && s.time + 1e-12 >= this.nextJointState) {
-        this.nextJointState += 0.01; // 100 Hz
+        this.nextJointState += this.jointStatePeriod;
         const js = this.jointNames.map((n) => s.joint(n));
         this.publish('/joint_states', TYPES.JointState, encodeJointState({ stamp: toTime(s.time), names: this.jointNames, position: js.map((j) => j.q), velocity: js.map((j) => j.v), effort: [] }), s.time);
       }

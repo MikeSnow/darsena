@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>darsena_lazo</name>
+  <version>0.1.0</version>
+  <description>Controlador de 1 kHz para medir el lazo cerrado con Dársena (hito 6)</description>
+  <maintainer email="noreply@example.com">Dársena</maintainer>
+  <license>Apache-2.0</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rclcpp</depend>
+  <depend>sensor_msgs</depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

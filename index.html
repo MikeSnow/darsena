@@ -44,13 +44,32 @@
       <div class="stat"><span>paso de física</span><span id="dt">—</span></div>
       <div class="stat"><span>física</span><span id="hz">—</span></div>
       <div class="stat"><span>tiempo real</span><span id="rtf">—</span></div>
+      <label>Reloj
+        <select id="reloj">
+          <option value="real">Tiempo real (paso a paso)</option>
+          <option value="lockstep">Lockstep: espera a ROS</option>
+          <option value="rapido">Lo más rápido posible</option>
+          <option value="eco">Tiempo real, modo eco (menos CPU)</option>
+        </select>
+      </label>
       <label>Velocidad <input id="velocidad" type="range" min="0.1" max="20" step="0.1" value="1" /></label>
+      <div class="stat"><span>jitter p50 / p99</span><span id="jitter">—</span></div>
+      <div class="stat"><span>jitter máx.</span><span id="jitter-max">—</span></div>
+      <div class="stat"><span>resincronizaciones</span><span id="resinc">—</span></div>
+      <div class="stat"><span>espera</span><span id="espera">—</span></div>
+      <div class="stat"><span>aislamiento (COOP/COEP)</span><span id="aislado">—</span></div>
+      <p class="nota" id="lockstep-nota" hidden>En lockstep la simulación espera, cada periodo de control (2 ms), un mando de ROS: /cmd_vel, /joint_commands, /caza/valvulas o /caza/rueda.</p>
       <button id="bench-btn">Medir rendimiento (20 000 pasos)</button>
       <div class="stat"><span>prueba</span><span id="bench">—</span></div>
       <h2>Datos</h2>
       <button id="grabar-btn">● Grabar datos (CSV)</button>
       <p class="nota">Cada medida (IMU, GPS, odometría, cámara cenital) junto a su verdad: para practicar estimación en Python.</p>
       <h2>ROS 2 (opcional)</h2>
+      <div id="local" hidden>
+        <div class="stat"><span>puente (zenohd)</span><span id="local-puente">—</span></div>
+        <div class="stat"><span>nodos ROS</span><span id="local-nodos">—</span></div>
+        <button id="local-puente-btn">Arrancar el puente en WSL</button>
+      </div>
       <input id="ros-url" value="ws://localhost:10000" />
       <button id="ros-btn">Conectar con zenohd</button>
       <p class="nota" id="ros">sin conectar</p>
