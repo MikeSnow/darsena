@@ -329,7 +329,11 @@ if (medir) {
   setTimeout(() => {
     // RTF medio de toda la ventana (el del panel es el del último segundo)
     const rtfMedio = ((ultimoFrame?.time ?? 0) - inicio.t) / ((performance.now() - inicio.pared) / 1000);
-    informar({ medida: medir, sin: new URLSearchParams(location.search).get('sin'), escena: selEscena.value, segundos: s, oculta: document.hidden, aislado: crossOriginIsolated, t: ultimoFrame?.time, rtf: ultimoFrame?.rtf, rtfMedio, reloj: ultimoFrame?.reloj, rgbd: ultimaRgbd ? { hz: ultimaRgbd.hz, error: ultimaRgbd.error, ms: ultimaRgbd.ms, desglose: ultimaRgbd.desglose } : null, navegador: navigator.userAgent });
+    // GPU que usa WebGL (en un portátil con dos, el navegador puede elegir la integrada)
+    const gl = new OffscreenCanvas(4, 4).getContext('webgl2', { powerPreference: 'high-performance' });
+    const info = gl?.getExtension('WEBGL_debug_renderer_info');
+    const gpu = gl && info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : null;
+    informar({ medida: medir, gpu, sin: new URLSearchParams(location.search).get('sin'), escena: selEscena.value, segundos: s, oculta: document.hidden, aislado: crossOriginIsolated, t: ultimoFrame?.time, rtf: ultimoFrame?.rtf, rtfMedio, reloj: ultimoFrame?.reloj, rgbd: ultimaRgbd ? { hz: ultimaRgbd.hz, error: ultimaRgbd.error, ms: ultimaRgbd.ms, desglose: ultimaRgbd.desglose } : null, navegador: navigator.userAgent });
     // medida hecha: en pausa, para no seguir ocupando un núcleo si la pestaña se queda abierta
     send({ t: 'speed', speed: 1, paused: true });
     $('rtf').textContent = 'medida enviada; simulación en pausa';

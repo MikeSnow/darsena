@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>darsena_hardware</name>
+  <version>0.1.0</version>
+  <description>Hardware de ros2_control para Dársena: la simulación aparece como un sistema de ros2_control, como el driver de un robot real.</description>
+  <maintainer email="darsena@example.invalid">Dársena</maintainer>
+  <license>MIT</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>hardware_interface</depend>
+  <depend>pluginlib</depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_lifecycle</depend>
+  <depend>sensor_msgs</depend>
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

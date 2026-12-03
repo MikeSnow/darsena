@@ -1,15 +1,17 @@
-# ros2_control del UR5e con Robotiq en Dársena (hito 13): los mismos nombres de controlador que el driver real de
-# UR (scaled_joint_trajectory_controller; aquí un joint_trajectory_controller, que tiene la misma acción) y el
-# GripperActionController de la pinza, como el driver de Robotiq. Así la configuración de MoveIt de UR
-# (ur_moveit_config) vale sin cambios.
+# ros2_control del UR5e con Robotiq (hitos 13 y 16): los mismos ficheros con Dársena (darsena_hardware) y con el
+# robot o el URSim (ur_robot_driver). Los mismos nombres de controlador que el driver real de UR
+# (scaled_joint_trajectory_controller; aquí un joint_trajectory_controller, que tiene la misma acción) y el
+# GripperActionController de la pinza, como el driver de Robotiq: la configuración de MoveIt de UR
+# (ur_moveit_config) vale sin cambios. use_sim_time lo pone el launch (sí con Dársena, no con el robot).
 controller_manager:
   ros__parameters:
     update_rate: 500
-    use_sim_time: true
     scaled_joint_trajectory_controller:
       type: joint_trajectory_controller/JointTrajectoryController
     robotiq_gripper_controller:
       type: position_controllers/GripperActionController
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
 
 scaled_joint_trajectory_controller:
   ros__parameters:

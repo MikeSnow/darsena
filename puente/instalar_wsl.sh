@@ -22,12 +22,12 @@ if [ "$SOLO" = control-apt ]; then
 fi
 if [ "$SOLO" = ejemplos-apt ]; then
   # hito 13: descripciones oficiales de UR (URDF, MoveIt), de la pinza Robotiq y del TurtleBot3
-  echo "· ur_description, ur_moveit_config, robotiq_description y turtlebot3_description"
-  $SUDO apt-get -o DPkg::Lock::Timeout=900 install -y -q ros-jazzy-ur-description ros-jazzy-ur-moveit-config ros-jazzy-robotiq-description ros-jazzy-turtlebot3-description
+  echo "· ur_description, ur_moveit_config, ur_robot_driver, robotiq_description y turtlebot3_description"
+  $SUDO apt-get -o DPkg::Lock::Timeout=900 install -y -q ros-jazzy-ur-description ros-jazzy-ur-moveit-config ros-jazzy-robotiq-description ros-jazzy-turtlebot3-description ros-jazzy-ur-robot-driver
   exit 0
 fi
 if [ "$SOLO" = control ]; then
-  echo "· topic_based_ros2_control (PickNik) y el controlador de 1 kHz de Dársena en ~/darsena_ws"
+  echo "· topic_based_ros2_control (PickNik), darsena_hardware y el controlador de 1 kHz de Dársena en ~/darsena_ws"
   REPO="$(cd "$(dirname "$0")/.." && pwd)"
   set +u
   source /opt/ros/jazzy/setup.bash
@@ -36,8 +36,9 @@ if [ "$SOLO" = control ]; then
   cd "$HOME/darsena_ws/src"
   [ -d topic_based_ros2_control ] || git clone -q --depth 1 https://github.com/PickNikRobotics/topic_based_ros2_control.git
   ln -sfn "$REPO/ejemplos/lazo/darsena_lazo" darsena_lazo
+  ln -sfn "$REPO/ros2/darsena_hardware" darsena_hardware
   cd "$HOME/darsena_ws"
-  colcon build --packages-select topic_based_ros2_control darsena_lazo --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+  colcon build --packages-select topic_based_ros2_control darsena_lazo darsena_hardware --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
   echo "Listo: source ~/darsena_ws/install/setup.bash"
   exit 0
 fi

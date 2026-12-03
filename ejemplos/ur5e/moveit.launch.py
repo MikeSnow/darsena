@@ -1,11 +1,12 @@
-"""UR5e con Robotiq en Dársena (hito 13): ros2_control (topic_based_ros2_control, 500 Hz), MoveIt 2 con la
-configuración oficial de ur_moveit_config (SRDF, cinemática, límites, OMPL y Pilz) y robot_state_publisher.
+"""UR5e con Robotiq (hitos 13 y 16): ros2_control, MoveIt 2 con la configuración oficial de ur_moveit_config (SRDF,
+cinemática, límites, OMPL y Pilz) y robot_state_publisher. Un solo argumento cambia de la simulación al robot:
 
-  source ~/darsena_ws/install/setup.bash     # topic_based_ros2_control
-  ros2 launch ejemplos/ur5e/moveit.launch.py
+  ros2 launch ejemplos/ur5e/moveit.launch.py                                # entorno:=sim (Dársena)
+  ros2 launch ejemplos/ur5e/moveit.launch.py entorno:=real robot_ip:=…      # el UR (o el URSim) con ur_robot_driver
 
-Con el robot real se cambia el bloque de ros2_control (ur_robot_driver y el driver de la pinza) y nada más: los
-nombres de los controladores, de las articulaciones y de las acciones son los mismos.
+En sim el ros2_control es darsena_hardware (Dársena publica /joint_states); en real, el de ur_robot_driver y el de la
+pinza, y un joint_state_broadcaster. Los controladores (controladores.yaml), la configuración de MoveIt y los
+scripts (pick_place.py) son los mismos.
 """
 import os
 
@@ -13,12 +14,12 @@ import xacro
 import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 UR_MOVEIT = get_package_share_directory('ur_moveit_config')
-BRAZO = ['shoulder_pan_joint', 'shoulder_lift_joint', 'elbow_joint', 'wrist_1_joint', 'wrist_2_joint', 'wrist_3_joint']
-PINZA = 'robotiq_85_left_knuckle_joint'
 
 
 def yaml_de(ruta):
@@ -26,19 +27,9 @@ def yaml_de(ruta):
         return yaml.safe_load(f)
 
 
-def descripcion():
-    urdf = xacro.process_file(os.path.join(AQUI, 'ur5e_robotiq.urdf.xacro')).toxml()
-    juntas = ''.join(
-        f'<joint name="{j}"><command_interface name="position"/>'
-        f'<state_interface name="position"/><state_interface name="velocity"/></joint>' for j in BRAZO + [PINZA])
-    bloque = (
-        '<ros2_control name="darsena" type="system"><hardware>'
-        '<plugin>topic_based_ros2_control/TopicBasedSystem</plugin>'
-        '<param name="joint_commands_topic">/joint_commands</param>'
-        '<param name="joint_states_topic">/joint_states</param>'
-        '<param name="trigger_joint_command_threshold">-1</param>'
-        f'</hardware>{juntas}</ros2_control>')
-    return urdf.replace('</robot>', bloque + '</robot>')
+def descripcion(entorno, robot_ip, pinza_simulada):
+    return xacro.process_file(os.path.join(AQUI, 'ur5e_robotiq.urdf.xacro'), mappings={
+        'entorno': entorno, 'robot_ip': robot_ip, 'pinza_simulada': pinza_simulada}).toxml()
 
 
 def semantica(urdf):
@@ -52,9 +43,12 @@ def semantica(urdf):
     return srdf.replace('</robot>', extra + '</robot>')
 
 
-def generate_launch_description():
-    urdf = descripcion()
-    rd = {'robot_description': urdf, 'use_sim_time': True}
+def nodos(contexto):
+    entorno = LaunchConfiguration('entorno').perform(contexto)
+    if entorno not in ('sim', 'real'):
+        raise RuntimeError(f'entorno:={entorno}: sim o real')
+    urdf = descripcion(entorno, LaunchConfiguration('robot_ip').perform(contexto), LaunchConfiguration('pinza_simulada').perform(contexto))
+    rd = {'robot_description': urdf, 'use_sim_time': entorno == 'sim'}
     ompl = yaml_de(os.path.join(UR_MOVEIT, 'config', 'ompl_planning.yaml'))
     pilz = yaml_de(os.path.join(UR_MOVEIT, 'config', 'pilz_industrial_motion_planner_planning.yaml'))
     mg = {
@@ -70,12 +64,24 @@ def generate_launch_description():
         'moveit_manage_controllers': False,
         'publish_robot_description_semantic': True,
     }
-    return LaunchDescription([
+    sim = entorno == 'sim'
+    controladores = ['scaled_joint_trajectory_controller', 'robotiq_gripper_controller'] + ([] if sim else ['joint_state_broadcaster'])
+    return [
         Node(package='robot_state_publisher', executable='robot_state_publisher', output='screen', parameters=[rd]),
+        # en sim, /joint_states los publica Dársena (el broadcaster del controller_manager no debe pisarlos)
         Node(package='controller_manager', executable='ros2_control_node', output='screen',
-             parameters=[os.path.join(AQUI, 'controladores.yaml')],
-             remappings=[('/joint_states', '/control/joint_states')]),
+             parameters=[os.path.join(AQUI, 'controladores.yaml'), {'use_sim_time': sim}],
+             remappings=[('/joint_states', '/control/joint_states')] if sim else []),
         Node(package='controller_manager', executable='spawner', output='screen',
-             arguments=['scaled_joint_trajectory_controller', 'robotiq_gripper_controller', '--controller-manager', '/controller_manager']),
+             arguments=controladores + ['--controller-manager', '/controller_manager']),
         Node(package='moveit_ros_move_group', executable='move_group', output='screen', parameters=[mg]),
+    ]
+
+
+def generate_launch_description():
+    return LaunchDescription([
+        DeclareLaunchArgument('entorno', default_value='sim', description='sim (Dársena) o real (ur_robot_driver)'),
+        DeclareLaunchArgument('robot_ip', default_value='127.0.0.1', description='IP del UR (o del URSim) en entorno:=real'),
+        DeclareLaunchArgument('pinza_simulada', default_value='true', description='en real: pinza simulada (el URSim no la tiene)'),
+        OpaqueFunction(function=nodos),
     ])

@@ -11,6 +11,7 @@ import { SensoresMontados, type Montaje } from '../sensores/montaje';
 import { LabCubesat, type MedidaCubesat } from './espacio/cubesat';
 import { LabServicio } from './espacio/servicio';
 import { AutopilotoCrazyflie } from './dron';
+import { HardwareImperfecto } from './imperfecciones';
 import { lidar3dDesdeParametros, topicDe, type FichaSensor } from '../sensores/catalogo';
 import vlp16 from '../../sensores/vlp16.json';
 const VLP16_FICHA = vlp16 as unknown as FichaSensor;
@@ -237,6 +238,7 @@ export class SimRunner {
     if (montajes.length) runner.montados = new SensoresMontados(sim, montajes, rng.fork('catalogo'));
     if (sim.bodies.has('cubesat')) runner.cubesat = new LabCubesat(sim, rng.fork('cubesat'));
     if (sim.bodies.has('cf2')) runner.dron = new AutopilotoCrazyflie(sim);
+    if (c.imperfecciones) runner.hardware = new HardwareImperfecto(c.imperfecciones, rng.fork('hardware'));
     if (sim.bodies.has('servicio') && sim.bodies.has('cliente')) runner.servicio = new LabServicio(sim, rng.fork('servicio'));
     return runner;
   }
@@ -302,6 +304,9 @@ export class SimRunner {
   }
 
   /** ¿Es un mando atrasado (con sello anterior a la frontera que se espera)? Entonces se ignora del todo. */
+  /** Imperfecciones del hardware real en los mandos de ROS (escenario «imperfecciones»), o null. */
+  hardware: HardwareImperfecto | null = null;
+
   private atrasado(stamp?: number) {
     const l = this.lock;
     return !!l && stamp !== undefined && stamp < l.siguiente - l.periodo / 2;
@@ -315,6 +320,12 @@ export class SimRunner {
     if (this.atrasado(stamp)) return;
     this.follower.stop();
     const s = this.sim;
+    if (this.hardware) {
+      // por el bus imperfecto: llegará (o no) más tarde, y pasará por los actuadores en cada paso
+      this.hardware.enviar(s.time, names, position);
+      this.mandoRos();
+      return;
+    }
     names.forEach((j, i) => {
       // alias (p. ej. la articulación de la pinza Robotiq con el nombre de su driver): consigna escalada
       const a = this.construida.alias?.[j];
@@ -438,6 +449,15 @@ export class SimRunner {
       this.vehicle?.apply(s, this.cmd);
       for (const f of this.fallos.actualizar(s.time)) if (f.tipo === 'sesgo_imu') this.imu?.saltoSesgo(f.eje, f.valor);
       for (const l of this.labs) l.aplicar();
+      if (this.hardware)
+        for (const [j, q] of this.hardware.paso(s.time, s.dt, (n) => (s.joints.has(this.construida.alias?.[n]?.articulacion ?? n) ? s.joint(this.construida.alias?.[n]?.articulacion ?? n).q : 0))) {
+          const a = this.construida.alias?.[j];
+          if (a) s.setCtrl(a.actuador, q * a.escala);
+          else {
+            const n = this.actuador(j);
+            if (n) s.setCtrl(n, q);
+          }
+        }
       const targets = this.follower.sample(s.time);
       if (targets)
         for (const [j, q] of targets) {

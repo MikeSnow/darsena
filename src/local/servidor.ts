@@ -1,7 +1,7 @@
 // Dársena local: sirve la web compilada (dist/) con aislamiento de origen cruzado (COOP/COEP), que GitHub Pages
 // no permite y que hace falta para SharedArrayBuffer, Atomics.wait (el bucle preciso) y MuJoCo multihilo.
 // Además, una pequeña API para ver y arrancar el puente ROS desde la página.
-//   npm run local [-- --puerto 5190 --sin-navegador]
+//   npm run local [-- --puerto 5190 --sin-navegador --gpu-integrada]
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
 import { appendFile, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import '../modelos/lectorNode';
@@ -221,4 +221,15 @@ try {
 const dir = `http://localhost:${PUERTO}/`;
 console.log(`Dársena local en ${dir} (aislada: SharedArrayBuffer y bucle preciso)`);
 console.log('Ctrl+C para parar. El puente ROS se puede arrancar desde la página.');
-if (!process.argv.includes('--sin-navegador') && process.platform === 'win32') spawn('cmd', ['/c', 'start', '', dir], { detached: true, stdio: 'ignore' }).unref();
+// En Windows, Edge con la GPU dedicada (en un portátil con dos, el navegador suele quedarse con la integrada: la
+// RGB-D va a 9 Hz en una Intel UHD y a 30 Hz en una RTX 4070) y un perfil propio de Dársena (las opciones de
+// arranque solo valen para una instancia nueva: así no depende de que el navegador del usuario ya esté abierto).
+// Sin Edge, el navegador por defecto. --gpu-integrada: sin forzar la dedicada.
+if (!process.argv.includes('--sin-navegador') && process.platform === 'win32') {
+  const perfil = join(process.env.LOCALAPPDATA ?? process.env.TEMP ?? '.', 'Darsena', 'navegador');
+  const args = [`--user-data-dir=${perfil}`, '--no-first-run', '--new-window', dir];
+  if (!process.argv.includes('--gpu-integrada')) args.unshift('--force_high_performance_gpu');
+  const edge = spawn('msedge', args, { detached: true, stdio: 'ignore', shell: true });
+  edge.on('error', () => spawn('cmd', ['/c', 'start', '', dir], { detached: true, stdio: 'ignore' }).unref());
+  edge.unref();
+}

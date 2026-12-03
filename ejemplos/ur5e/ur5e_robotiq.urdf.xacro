@@ -1,8 +1,16 @@
 <?xml version="1.0"?>
 <!-- UR5e con pinza Robotiq 2F-85: las descripciones oficiales (ur_description y robotiq_description), la pinza en
-     tool0. Sin ros2_control: el bloque lo pone moveit.launch.py (topic_based_ros2_control contra Dársena; con el
-     robot real, el de ur_robot_driver y el del driver de la pinza). -->
+     tool0, y el ros2_control del entorno (hito 16):
+       entorno:=sim   darsena_hardware (Dársena como sistema de ros2_control), también para la pinza
+       entorno:=real  el de ur_robot_driver (robot_ip, headless_mode) y el de la pinza (real o simulada, por si es
+                      el URSim, que no la tiene)
+     Los nombres de articulaciones, interfaces y controladores son los mismos en los dos. -->
 <robot xmlns:xacro="http://wiki.ros.org/xacro" name="ur">
+  <xacro:arg name="entorno" default="sim"/>
+  <xacro:arg name="robot_ip" default="127.0.0.1"/>
+  <xacro:arg name="headless_mode" default="true"/>
+  <xacro:arg name="pinza_simulada" default="true"/>
+  <xacro:property name="entorno" value="$(arg entorno)"/>
   <xacro:include filename="$(find ur_description)/urdf/ur_macro.xacro"/>
   <xacro:include filename="$(find robotiq_description)/urdf/robotiq_2f_85_macro.urdf.xacro"/>
   <link name="world"/>
@@ -13,7 +21,43 @@
     visual_parameters_file="$(find ur_description)/config/ur5e/visual_parameters.yaml">
     <origin xyz="0 0 0" rpy="0 0 0"/>
   </xacro:ur_robot>
-  <xacro:robotiq_gripper name="RobotiqGripperHardwareInterface" prefix="" parent="tool0" include_ros2_control="false">
+  <xacro:robotiq_gripper name="RobotiqGripperHardwareInterface" prefix="" parent="tool0"
+    include_ros2_control="${entorno == 'real'}" use_fake_hardware="$(arg pinza_simulada)">
     <origin xyz="0 0 0" rpy="0 0 0"/>
   </xacro:robotiq_gripper>
+
+  <xacro:if value="${entorno == 'sim'}">
+    <ros2_control name="darsena" type="system">
+      <hardware>
+        <plugin>darsena_hardware/SistemaDarsena</plugin>
+        <param name="joint_commands_topic">/joint_commands</param>
+        <param name="joint_states_topic">/joint_states</param>
+      </hardware>
+      <xacro:macro name="articulacion" params="nombre">
+        <joint name="${nombre}">
+          <command_interface name="position"/>
+          <state_interface name="position"/><state_interface name="velocity"/><state_interface name="effort"/>
+        </joint>
+      </xacro:macro>
+      <xacro:articulacion nombre="shoulder_pan_joint"/>
+      <xacro:articulacion nombre="shoulder_lift_joint"/>
+      <xacro:articulacion nombre="elbow_joint"/>
+      <xacro:articulacion nombre="wrist_1_joint"/>
+      <xacro:articulacion nombre="wrist_2_joint"/>
+      <xacro:articulacion nombre="wrist_3_joint"/>
+      <xacro:articulacion nombre="robotiq_85_left_knuckle_joint"/>
+    </ros2_control>
+  </xacro:if>
+
+  <xacro:if value="${entorno == 'real'}">
+    <xacro:include filename="$(find ur_robot_driver)/urdf/ur.ros2_control.xacro"/>
+    <xacro:ur_ros2_control name="ur" tf_prefix=""
+      kinematics_parameters_file="$(find ur_description)/config/ur5e/default_kinematics.yaml"
+      robot_ip="$(arg robot_ip)" headless_mode="$(arg headless_mode)"
+      script_filename="$(find ur_client_library)/resources/external_control.urscript"
+      input_recipe_filename="$(find ur_robot_driver)/resources/rtde_input_recipe.txt"
+      output_recipe_filename="$(find ur_robot_driver)/resources/rtde_output_recipe.txt"
+      ur_type="ur5e"
+      initial_positions="${dict(shoulder_pan_joint=0.0,shoulder_lift_joint=-1.5708,elbow_joint=1.5708,wrist_1_joint=-1.5708,wrist_2_joint=-1.5708,wrist_3_joint=0.0)}"/>
+  </xacro:if>
 </robot>

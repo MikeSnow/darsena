@@ -1,12 +1,12 @@
 @echo off
 rem Un solo comando desde Windows para cada ejemplo ROS 2 de Darsena:
-rem   ejemplos\ejecutar.cmd latencia | imu | nav2 | nav2-ackermann | brazo | brazo-mallas | acople | acople-orbita | acople-real | acople-fallo | dos-cazas | control | ur5e | sensores | nav2-recarga | cubesat | servicio | ur5e-pick | crazyflie | go2 | turtlebot3 | estacion | inspeccion | lazo-1khz | lockstep
+rem   ejemplos\ejecutar.cmd latencia | imu | nav2 | nav2-ackermann | brazo | brazo-mallas | acople | acople-orbita | acople-real | acople-fallo | dos-cazas | control | ur5e | sensores | nav2-recarga | cubesat | servicio | ur5e-pick | ur5e-mover | crazyflie | go2 | turtlebot3 | estacion | inspeccion | paridad | lazo-1khz | lockstep
 rem Arranca el puente (si no esta en marcha), Darsena sin interfaz con la escena adecuada y la parte ROS en WSL.
 setlocal
 cd /d "%~dp0.."
 set EJEMPLO=%1
 if "%EJEMPLO%"=="" (
-  echo uso: ejemplos\ejecutar.cmd latencia ^| imu ^| nav2 ^| nav2-ackermann ^| brazo ^| brazo-mallas ^| acople ^| acople-orbita ^| acople-real ^| acople-fallo ^| dos-cazas ^| control ^| ur5e ^| sensores ^| nav2-recarga ^| cubesat ^| servicio ^| ur5e-pick ^| crazyflie ^| go2 ^| turtlebot3 ^| estacion ^| inspeccion ^| lazo-1khz ^| lockstep
+  echo uso: ejemplos\ejecutar.cmd latencia ^| imu ^| nav2 ^| nav2-ackermann ^| brazo ^| brazo-mallas ^| acople ^| acople-orbita ^| acople-real ^| acople-fallo ^| dos-cazas ^| control ^| ur5e ^| sensores ^| nav2-recarga ^| cubesat ^| servicio ^| ur5e-pick ^| ur5e-mover ^| crazyflie ^| go2 ^| turtlebot3 ^| estacion ^| inspeccion ^| paridad ^| lazo-1khz ^| lockstep
   exit /b 2
 )
 set ESCENA=diferencial
@@ -35,6 +35,7 @@ if "%EJEMPLO%"=="ur5e" set EXTRA=--duracion 900 --js-hz 500
 if "%EJEMPLO%"=="ur5e" call npm run modelo -- descargar ur5e
 rem hito 15: mastil con sensores del catalogo (OS1-64, BMI088, ZED-F9P) y su contrato ROS
 if "%EJEMPLO%"=="sensores" set ESCENA=modelo:mastil_sensores
+if "%EJEMPLO%"=="paridad" set ESCENA=modelo:mastil_sensores
 rem hito 14: recarga en caliente con Nav2 en marcha (sobre una copia del escenario de la habitacion)
 if "%EJEMPLO%"=="nav2-recarga" copy /y escenarios\escena-diferencial.json bench\.recarga-nav2.json >nul
 if "%EJEMPLO%"=="nav2-recarga" set EXTRA=--duracion 900 --escenario bench\.recarga-nav2.json
@@ -46,6 +47,8 @@ if "%EJEMPLO%"=="inspeccion" set EXTRA=--duracion 6300 --modo lockstep --periodo
 rem hito 13: UR5e con Robotiq y MoveIt 2, pick and place de 10 piezas
 if "%EJEMPLO%"=="ur5e-pick" call npm run modelo -- descargar ur5e robotiq_2f85
 if "%EJEMPLO%"=="ur5e-pick" set EXTRA=--duracion 1800 --js-hz 500 --escenario escenarios\ur5e-pick-place.json
+if "%EJEMPLO%"=="ur5e-mover" call npm run modelo -- descargar ur5e robotiq_2f85
+if "%EJEMPLO%"=="ur5e-mover" set EXTRA=--duracion 900 --js-hz 500 --escenario escenarios\ur5e-pick-place.json
 rem hito 13: Crazyflie con el autopiloto de su firmware, por puntos de paso
 if "%EJEMPLO%"=="crazyflie" call npm run modelo -- descargar crazyflie
 if "%EJEMPLO%"=="crazyflie" set EXTRA=--duracion 900 --escenario escenarios\crazyflie-puntos.json
