@@ -105,3 +105,99 @@ Problemas resueltos por el camino:
 - **Tests automáticos**: física frente a soluciones analíticas, estadística del ruido de cada sensor (IMU, GPS, lidar, cámara en píxeles, odometría, fuerza/par), repetibilidad bit a bit, latencia del puente (`npm run e2e`) y cada vehículo, brazo y laboratorio frente a su modelo.
 - **Documentación en español; repos sin datos personales**: correo noreply y el hook `pre-commit`.
 - **Atalaya**: comprobación diaria (tests, tipos y web, rendimiento ≥ 500 Hz) y release manual con la web en GitHub Pages, con los workflows públicos de `atalaya-ci`.
+
+---
+
+# Goal 2 · Dársena local en tiempo real y espacio de verdad (hitos 6–11)
+
+Planteado el 2026-12-03. Dársena pasa a ser ante todo un **entorno local** en este ordenador: un servidor propio con aislamiento de origen cruzado (COOP/COEP), MuJoCo multihilo, el puente ROS y las herramientas de un solo comando. La web de GitHub Pages y la pestaña de Próxima siguen funcionando en modo de un hilo (se detecta con `crossOriginIsolated`), pero dejan de ser la referencia.
+
+**Qué significa «tiempo real» aquí.** Ni Windows ni el navegador son un sistema de tiempo real estricto. Lo que se garantiza y se mide es:
+1. **Ritmo**: factor de tiempo real (RTF) de 1,00× sostenido con sensores pesados.
+2. **Jitter**: cada paso y cada mensaje sale a su hora, con el jitter medido (p50/p99).
+3. **Sincronía**: un modo lockstep en el que la simulación espera al controlador de ROS, repetible bit a bit.
+
+**Punto de partida.** La física no es el cuello de botella (26 000 pasos/s). Sí lo es el bucle: el Worker avanza a lotes cada 16 ms (`src/worker.ts`, `setInterval`) y el modo sin interfaz cada 5 ms (`src/headless.ts`). Un `/cmd_vel` espera hasta 16 ms y los sensores salen a ráfagas.
+
+## Hito 6 · Entorno local y tiempo real
+- **`darsena.cmd` / `npm run local`**: servidor local (Vite en desarrollo, `vite preview` en uso diario) con cabeceras COOP/COEP. Abre el navegador, arranca el puente si hace falta y muestra en una página de estado qué está en marcha (simulación, zenohd, nodos ROS).
+- **MuJoCo multihilo** (`@mujoco/mujoco/mt`) cuando la página está aislada. Si no, se usa la versión de un hilo, igual que en Pages o Próxima.
+- **Bucle nuevo**: paso a paso con `Atomics.wait` sobre un `SharedArrayBuffer` (con `MessageChannel` como respaldo), en lugar de lotes por `setInterval`. Los mandos de ROS se aplican en el paso siguiente a su llegada y cada sensor se publica en su instante.
+- **Tres modos de reloj**: tiempo real, lockstep con ROS (espera el mando del controlador en cada periodo de control) y lo más rápido posible.
+- **ros2_control** con `topic_based_ros2_control`, con ejemplo de lazo de posición del brazo y de actitud del caza.
+- **Panel de tiempo real**: RTF, jitter de paso y de publicación (p50/p99/máx.), pasos atrasados y latencia del puente.
+
+| Criterio | Objetivo |
+|---|---|
+| RTF con el cuadrúpedo y la cámara activa | 1,00 ± 1 % durante 10 min |
+| Jitter del paso de física (p99) | < 1 ms en local |
+| Lazo cerrado con ROS (`ejemplos\ejecutar.cmd lazo-1khz`) | 1 kHz durante 60 s sin mensajes perdidos; latencia de mando p99 < 3 ms |
+| Lockstep con un nodo ROS | dos ejecuciones dan la misma huella bit a bit |
+| Multihilo frente a un hilo, escena pesada | mejora medida y documentada en `npm run bench` |
+
+## Hito 7 · Espacio de verdad
+- **Propagador orbital no lineal** (RK4/RK45 en tiempo de simulación) con J2, resistencia atmosférica (atmósfera exponencial), presión de radiación solar y eclipse (cilíndrico y cónico). Movimiento relativo por diferencia de dos órbitas, frente a CW, para ver dónde falla la aproximación lineal.
+- **Dinámica de actitud** con ruedas de reacción (saturación y desaturación), magnetopares y pares de gradiente de gravedad.
+- **Propelente**: la masa y la inercia cambian al gastarlo; se registran Δv y consumo.
+- **Sensores espaciales**: star tracker (catálogo reducido, ruido por eje y pérdida por deslumbramiento solar), sensor solar, magnetómetro (dipolo inclinado) y GNSS orbital. Cada uno lleva su modelo de error y un test estadístico.
+- **Cámara de navegación relativa** con iluminación real: sol, sombra y eclipse sobre el objetivo.
+- **Inyección de fallos** programable: válvula atascada abierta o cerrada, salto en el sesgo de la IMU, rueda que se para, pérdida de sensor.
+
+| Criterio | Objetivo |
+|---|---|
+| Propagador con solo dos cuerpos frente a Kepler | < 1 m tras 10 órbitas |
+| Deriva del nodo por J2 | coincide con la fórmula analítica (±1 %) |
+| Movimiento relativo no lineal frente a CW a 100 m | diferencia < 1 cm en una órbita; crece con la distancia como se espera |
+| Ejemplo `acople-orbita` con propelente y fallo de válvula | el guiado lo detecta y acopla, o aborta de forma segura |
+
+## Hito 8 · RL y Monte Carlo
+- **Interfaz Gymnasium** en Python (`darsena_gym`) sobre N simulaciones sin interfaz en paralelo (procesos de Node o `worker_threads`) conectadas por Zenoh. `reset(seed)` y `step(action)` en lockstep.
+- **Aleatorización de dominio** declarada por escena: masa, inercia, empuje de válvulas, ruido, rozamiento del aire y retardo.
+- **Campañas Monte Carlo**: `npm run montecarlo -- --escena orbita_rpo --n 500` genera un informe HTML local con dispersiones (error final, Δv, tiempo) y los casos que fallan, todos reproducibles con su semilla.
+- **Ejemplo de RL de acople** (PPO con Stable-Baselines3) en la mesa de aire, base del sim-to-real de 04-robot-rpo.
+
+| Criterio | Objetivo |
+|---|---|
+| Pasos/s agregados con 8 entornos en paralelo | ≥ 8× uno solo, menos un 20 % |
+| Misma semilla | misma trayectoria bit a bit |
+| PPO en la mesa de aire | acopla en ≥ 90 % de 100 episodios aleatorizados |
+
+## Hito 9 · Sensores por GPU
+- **Cámara RGB-D** de 640×480 a 30 Hz, con mapa de profundidad y ruido de profundidad dependiente de la distancia.
+- **Lidar 3D** de 16 canales a 10 Hz (`PointCloud2`).
+- **Segmentación** con etiquetas por objeto, para generar datos sintéticos etiquetados.
+- Con WebGPU en el Worker y WebGL2 como respaldo, sin romper el RTF del hito 6. Cada sensor lleva su modelo de error y un test estadístico.
+
+| Criterio | Objetivo |
+|---|---|
+| RGB-D a 30 Hz y lidar 3D a 10 Hz a la vez, diferencial | RTF 1,00 y tasas exactas en tiempo simulado |
+| Profundidad frente a la geometría | error medio < 1 cm a 2 m sin ruido |
+| Nodo ROS (`depth_image_proc`, RViz) | recibe y dibuja nube de puntos y profundidad |
+
+## Hito 10 · Escenarios y ecosistema
+- **Varios robots** en la misma escena, cada uno con su espacio de nombres ROS: dos cazas, caza con objetivo activo, enjambre de diferenciales.
+- **Mallas STL/glTF** en URDF y MJCF, e importación de mundos SDF sencillos.
+- **Escenarios declarativos** (JSON): escena, semilla, fallos, duración y criterio de éxito. `npm run escenario` los ejecuta y la comprobación diaria de Atalaya también.
+- **Grabación MCAP** para abrirla en Foxglove, además del CSV con la verdad.
+
+| Criterio | Objetivo |
+|---|---|
+| Dos cazas acoplándose a la vez en órbita | ambos acoplan; topics separados por espacio de nombres |
+| Brazo con mallas STL | se carga, colisiona y MoveIt lo planifica |
+| Batería de escenarios en la comprobación diaria | todos en verde |
+| MCAP | Foxglove lo abre con todos los topics |
+
+## Hito 11 · Gemelo y hardware en el lazo (cuando exista el robot de 04-robot-rpo)
+- **Modo espejo**: el estado del robot real (ArUco de la webcam, IMU) llega por Zenoh y se dibuja junto al simulado, con el error entre ambos.
+- **Hardware en el lazo**: el firmware del ESP32 habla con Dársena con zenoh-pico y la misma `docs/api-rpo.md`. Las válvulas reales se sustituyen por las simuladas.
+- **Ajuste de parámetros**: estimar empuje, masa y arrastre del aire a partir de grabaciones reales y volcarlos en la escena.
+
+| Criterio | Objetivo |
+|---|---|
+| Mismo script en simulación y en el robot real | acopla en ambos sin cambios |
+| Error de la simulación ajustada frente a lo real | documentado tras 10 s de deriva libre |
+
+## Orden y criterios comunes
+Orden: 6 → 7 → 8 → 9 → 10 → 11. El 6 es la base de todos; el 7 y el 8 son los más cercanos al simulador RPO del trabajo.
+- Cada hito sigue las reglas de este repo: física determinista, modelo de error y test estadístico por sensor, un ejemplo ROS 2 con `ejemplos\ejecutar.cmd`, rama y PR con la CI en verde.
+- La comprobación diaria de Atalaya añade el RTF y el jitter del hito 6 a sus métricas.
