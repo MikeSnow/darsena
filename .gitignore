@@ -4,3 +4,4 @@ dist/
 .venv/
 __pycache__/
 bench/.e2e.mjs
+bench/.headless.mjs

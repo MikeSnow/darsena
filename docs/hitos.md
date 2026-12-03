@@ -40,5 +40,27 @@ Problemas resueltos por el camino:
 - Cámara renderizada en el Worker (`OffscreenCanvas` + Three.js): 320×240 con distorsión de Brown-Conrady y ruido aplicados en un shader, a 10 Hz de tiempo simulado. Sigue a 9,8 Hz aunque la pestaña no esté visible. Se publica en `/camera/image_raw` y `/camera/camera_info` (`plumb_bob`).
 - Ejemplo ROS 2 (`ejemplos/sesgo_imu.py`) probado de extremo a extremo.
 
-## Hitos 2–5
-Pendientes. El robot diferencial con lidar, odometría y GPS ya existe como base del hito 2.
+## Hito 2 · Robots móviles y drones: en curso
+
+### Robot diferencial con Nav2: superado
+Montaje:
+- Simulación sin interfaz: `npm run headless`.
+- `ejemplos/nav2/lanzar.sh`: `slam_toolbox` en modo online async más `navigation_launch.py` de Nav2 Jazzy con sus parámetros por defecto (MPPI, NavFn).
+- `ejemplos/nav2/ir_a.py`: manda un objetivo con `nav2_simple_commander`.
+
+| Objetivo (marco `map`) | Resultado de Nav2 | Posición real (verdad de la simulación) |
+|---|---|---|
+| (2,0; −1,0) | SUCCEEDED en 6,6 s | (1,87; −0,81): a 23 cm (tolerancia por defecto, 25 cm) |
+| (2,2; 1,5), detrás de la columna | SUCCEEDED en 11,4 s | (2,30; 1,37): a 16 cm |
+
+Problemas resueltos:
+- `collision_monitor` necesita el marco `base_footprint` (REP-105); sin él, bloquea todos los mandos. Dársena lo publica.
+- Saltos atrás de `/clock`: los envíos asíncronos al puente podían adelantarse entre sí, y ROS vaciaba el búfer de transformadas miles de veces. Ahora el puente los envía en cola y en orden: 0 saltos.
+- El puente acepta `/cmd_vel` como `Twist` o como `TwistStamped`.
+
+Falta:
+- Ackermann y cuadricóptero.
+- GPS publicado en ROS (el sensor ya existe).
+
+## Hitos 3–5
+Pendientes.

@@ -2,7 +2,7 @@
 // (plugin remote-api) y habla directamente con los nodos ROS 2, sin DDS ni multicast.
 import { Config, Session } from '@eclipse-zenoh/zenoh-ts';
 import { attachment, dataKey, livelinessKey, parseLiveliness, TypeHashes } from './rmwZenoh';
-import { decodeTwist, TYPES } from './msgs';
+import { decodeTwist, decodeTwistStamped, TYPES } from './msgs';
 
 export interface BridgeOptions {
   /** URL del plugin remote-api de zenohd (p. ej. ws://localhost:10000). */
@@ -32,6 +32,7 @@ export class RosBridge {
   private pending = new Set<string>();
   private tokens = new Map<string, unknown>();
   private entity = 1;
+  private queue: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly o: BridgeOptions) {
     this.hashes = new TypeHashes(o.hashes);
@@ -63,29 +64,48 @@ export class RosBridge {
     this.tokens.set(id, await this.session.liveliness().declareToken(key));
   }
 
-  /** Publica un mensaje ya serializado en CDR. Si el hash del tipo aún no se conoce, lo apunta y no envía. */
-  async publish(topic: string, type: string, payload: Uint8Array, stampNs: bigint) {
-    if (!this.session) return false;
+  /**
+   * Publica un mensaje ya serializado en CDR. Si el hash del tipo aún no se conoce, lo apunta y no envía.
+   * Los envíos van en cola y salen en el mismo orden en que se pidieron: si dos /clock se adelantaran
+   * entre sí, ROS vería saltos atrás en el tiempo y vaciaría su búfer de transformadas.
+   */
+  publish(topic: string, type: string, payload: Uint8Array, stampNs: bigint): Promise<boolean> {
+    if (!this.session) return Promise.resolve(false);
     const hash = this.hashes.get(type);
     if (!hash) {
       this.pending.add(type);
-      return false;
+      return Promise.resolve(false);
     }
     this.pending.delete(type);
-    await this.announce('MP', topic, type, hash);
-    await this.session.put(dataKey(this.domain, topic, type, hash), payload, { attachment: attachment(this.seq++, stampNs, this.gid) });
-    this.stats.sent++;
-    return true;
+    const seq = this.seq++;
+    const job = this.queue.then(async () => {
+      if (!this.session) return false;
+      await this.announce('MP', topic, type, hash);
+      await this.session.put(dataKey(this.domain, topic, type, hash), payload, { attachment: attachment(seq, stampNs, this.gid) });
+      this.stats.sent++;
+      return true;
+    });
+    this.queue = job.catch(() => false);
+    return job;
   }
 
-  /** Suscripción a geometry_msgs/Twist (p. ej. /cmd_vel). Acepta cualquier hash del tipo. */
+  /**
+   * Suscripción a la velocidad (p. ej. /cmd_vel), sea geometry_msgs/Twist o TwistStamped
+   * (Nav2 usa una u otra según la versión y `enable_stamped_cmd_vel`). Acepta cualquier hash del tipo.
+   */
   async onTwist(topic: string, cb: (t: ReturnType<typeof decodeTwist>) => void) {
     if (!this.session) return;
-    const key = `${this.domain}/${topic.replace(/^\/+/, '')}/${TYPES.Twist}/*`;
-    await this.session.declareSubscriber(key, {
+    const base = `${this.domain}/${topic.replace(/^\/+/, '')}`;
+    await this.session.declareSubscriber(`${base}/${TYPES.Twist}/*`, {
       handler: (s) => {
         this.stats.received++;
         cb(decodeTwist(s.payload().toBytes()));
+      },
+    });
+    await this.session.declareSubscriber(`${base}/${TYPES.TwistStamped}/*`, {
+      handler: (s) => {
+        this.stats.received++;
+        cb(decodeTwistStamped(s.payload().toBytes()));
       },
     });
     const hash = this.hashes.get(TYPES.Twist);
