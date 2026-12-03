@@ -26,7 +26,7 @@ permissions:
 
 jobs:
   release:
-    uses: MikeSnow/atalaya-ci/.github/workflows/release.yml@main
+    uses: MikeSnow/atalaya-ci/.github/workflows/release.yml@v1
     with:
       bump: ${{ inputs.bump }}
       notes: ${{ inputs.notes }}
