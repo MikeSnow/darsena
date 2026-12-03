@@ -48,6 +48,7 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
       return mesh;
     });
     $('dt').textContent = `${(m.dt * 1000).toFixed(1)} ms`;
+    encuadrar(selEscena.value);
   } else if (m.t === 'frame') {
     const M = new THREE.Matrix4();
     meshes.forEach((mesh, i) => {
@@ -165,6 +166,21 @@ renderer.setAnimationLoop(() => {
   controls.update();
   renderer.render(scene, camera);
 });
+
+/** Vista inicial adaptada al tamaño de cada escena (la mesa de aire mide 60 cm; la nave del dron, 10 m). */
+function encuadrar(escena: string) {
+  const vistas: Record<string, [number[], number[]]> = {
+    mesa_rpo: [[-0.55, -0.75, 0.8], [0, 0, 0]],
+    orbita_rpo: [[-2.5, -5.5, 3], [0, -1.5, 0]],
+    brazo: [[1.3, -1.1, 1.2], [0.3, 0, 0.55]],
+    dron: [[-4, -6, 4], [0, 0, 1]],
+    ackermann: [[-4, -5, 4], [0, 0, 0.2]],
+  };
+  const [pos, obj] = vistas[escena] ?? [[-3, -4, 3.5], [0, 0, 0.2]];
+  camera.position.set(pos[0], pos[1], pos[2]);
+  controls.target.set(obj[0], obj[1], obj[2]);
+  controls.update();
+}
 
 // escena inicial desde la URL (?escena=mesa_rpo): así Próxima abre directamente la escena de cada proyecto
 const inicial = new URLSearchParams(location.search).get('escena') ?? 'diferencial';

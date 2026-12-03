@@ -98,7 +98,7 @@ export function mesaRpo(dt = 0.002) {
     <geom name="borde_s" type="box" pos="0 -0.31 0.02" size="0.32 0.01 0.02" rgba="0.3 0.3 0.3 1"/>
     <geom name="borde_e" type="box" pos="0.31 0 0.02" size="0.01 0.3 0.02" rgba="0.3 0.3 0.3 1"/>
     <geom name="borde_o" type="box" pos="-0.31 0 0.02" size="0.01 0.3 0.02" rgba="0.3 0.3 0.3 1"/>
-    <site name="camara" pos="0 0 1.2" zaxis="0 0 1"/>
+    <site name="camara" pos="0 0 1.2" xyaxes="0 0 -1 0 1 0"/>
     ${cazaXml('mesa')}
     ${objetivoXml('mesa')}
   </worldbody>
@@ -126,7 +126,7 @@ export function orbitaRpo(dt = 0.02) {
   <option timestep="${dt}" integrator="RK4" gravity="0 0 0"><flag contact="enable"/></option>
   <worldbody>
     <light pos="0 0 10" dir="0 0 -1"/>
-    <site name="camara" pos="0 0 6" zaxis="0 0 1"/>
+    <site name="camara" pos="0 0 6" xyaxes="0 0 -1 0 1 0"/>
     ${cazaXml('orbita')}
     ${objetivoXml('orbita')}
   </worldbody>
