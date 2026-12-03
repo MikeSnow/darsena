@@ -11,6 +11,7 @@ import { SensoresMontados, type Montaje } from '../sensores/montaje';
 import { LabCubesat, type MedidaCubesat } from './espacio/cubesat';
 import { LabServicio } from './espacio/servicio';
 import { AutopilotoCrazyflie } from './dron';
+import { EstimadorCrazyflie } from './estimador';
 import { HardwareImperfecto } from './imperfecciones';
 import { ajustarContactos } from './contactos';
 import { Vigilante } from './vigilante';
@@ -241,7 +242,11 @@ export class SimRunner {
     if (sim.sites.has('lidar3d')) runner.lidar3d = new Lidar3D({ site: 'lidar3d', body: 'robot', ...lidar3dDesdeParametros(VLP16_FICHA.parametros) }, rng.fork('lidar3d'));
     if (montajes.length) runner.montados = new SensoresMontados(sim, montajes, rng.fork('catalogo'));
     if (sim.bodies.has('cubesat')) runner.cubesat = new LabCubesat(sim, rng.fork('cubesat'));
-    if (sim.bodies.has('cf2')) runner.dron = new AutopilotoCrazyflie(sim);
+    if (sim.bodies.has('cf2')) {
+      runner.dron = new AutopilotoCrazyflie(sim);
+      // estimador de a bordo (IMU y Lighthouse), como el firmware: el autopiloto vuela con lo que estima
+      runner.dron.estimador = new EstimadorCrazyflie(sim, 'cf2', rng.fork('dron'));
+    }
     if (c.contactos) ajustarContactos(sim, c.contactos);
     if (c.imperfecciones) runner.hardware = new HardwareImperfecto(c.imperfecciones, rng.fork('hardware'));
     if (sim.bodies.has('servicio') && sim.bodies.has('cliente')) runner.servicio = new LabServicio(sim, rng.fork('servicio'));
@@ -546,6 +551,7 @@ export class SimRunner {
       this.servicio?.aplicar();
       this.dron?.aplicar();
       s.step();
+      this.dron?.estimador?.paso();
       if (this.dron && s.time + 1e-9 >= this.siguienteDron) {
         // pose y odometría a 100 Hz, como las del Crazyflie con crazyswarm2 (marco «world»)
         this.siguienteDron = s.time + 0.01;
