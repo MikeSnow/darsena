@@ -20,8 +20,8 @@ import rclpy
 from control_msgs.action import GripperCommand
 from geometry_msgs.msg import Pose
 from moveit_msgs.action import MoveGroup
-from moveit_msgs.msg import BoundingVolume, CollisionObject, Constraints, JointConstraint, MotionPlanRequest, OrientationConstraint, PlanningScene, PositionConstraint
-from moveit_msgs.srv import GetPositionIK
+from moveit_msgs.msg import AttachedCollisionObject, BoundingVolume, CollisionObject, Constraints, JointConstraint, MotionPlanRequest, OrientationConstraint, PlanningScene, PlanningSceneComponents, PositionConstraint
+from moveit_msgs.srv import GetPlanningScene, GetPositionIK
 from sensor_msgs.msg import JointState
 from rclpy.action import ActionClient
 from rclpy.node import Node
@@ -37,6 +37,9 @@ BASE = (-0.45, 0.0, 0.75)
 # los dedos de la 2F-85 cierran a 0,123 m de tool0 (los del URDF de robotiq_description son algo más largos):
 # se agarra 1 cm más arriba, por la mitad superior de la pieza; la herramienta mira hacia abajo (180° en x)
 TCP = 0.135
+# eslabones de la pinza (robotiq_description): pueden tocar la pieza adjunta
+PINZA = ['robotiq_85_base_link', 'robotiq_85_left_knuckle_link', 'robotiq_85_right_knuckle_link', 'robotiq_85_left_finger_link', 'robotiq_85_right_finger_link',
+         'robotiq_85_left_inner_knuckle_link', 'robotiq_85_right_inner_knuckle_link', 'robotiq_85_left_finger_tip_link', 'robotiq_85_right_finger_tip_link']
 ABAJO = (1.0, 0.0, 0.0, 0.0)
 CERRADA, ABIERTA = 0.8, 0.0
 
@@ -55,6 +58,7 @@ class PickPlace(Node):
         self.en_caja = 0
         self.create_subscription(UInt16, '/darsena/zona/caja', lambda m: setattr(self, 'en_caja', m.data), 10)
         self.ik = self.create_client(GetPositionIK, '/compute_ik')
+        self.consulta_escena = self.create_client(GetPlanningScene, '/get_planning_scene')
         self.estado = None
         self.create_subscription(JointState, '/joint_states', lambda m: setattr(self, 'estado', m), 10)
 
@@ -102,7 +106,13 @@ class PickPlace(Node):
 
     def ir_ptp(self, xyz):
         q = self.resolver_ik(xyz)
-        return q is not None and self.ir_articular(q)
+        if q is None:
+            self.get_logger().warn(f'sin IK para {[round(v, 3) for v in xyz]} desde {[round(v, 2) for v in self.estado.position]}')
+            return False
+        if not self.ir_articular(q):
+            self.get_logger().warn(f'PTP a {[round(v, 2) for v in q.values()]}: no se ejecuta')
+            return False
+        return True
 
     def caja_colision(self, nombre, centro, tam):
         o = CollisionObject()
@@ -113,6 +123,43 @@ class PickPlace(Node):
         p.orientation.w = 1.0
         o.primitives, o.primitive_poses, o.operation = [SolidPrimitive(type=SolidPrimitive.BOX, dimensions=[2 * t for t in tam])], [p], CollisionObject.ADD
         return o
+
+    def adjuntar(self, nombre, centro, tam):
+        """La pieza cogida, adjunta a la pinza en la escena de planificación: MoveIt la lleva con el brazo y evita que
+        choque (con la mesa, la caja o el propio brazo); los eslabones de la pinza pueden tocarla."""
+        a = AttachedCollisionObject()
+        a.link_name = 'tool0'
+        a.object = self.caja_colision(nombre, centro, tam)
+        a.touch_links = PINZA
+        ps = PlanningScene(is_diff=True)
+        ps.robot_state.is_diff = True
+        ps.robot_state.attached_collision_objects = [a]
+        self.escena.publish(ps)
+
+    def soltar_adjunto(self, nombre):
+        a = AttachedCollisionObject()
+        a.link_name = 'tool0'
+        a.object.id = nombre
+        a.object.operation = CollisionObject.REMOVE
+        quitar = CollisionObject()
+        quitar.id = nombre
+        quitar.operation = CollisionObject.REMOVE
+        ps = PlanningScene(is_diff=True)
+        ps.robot_state.is_diff = True
+        ps.robot_state.attached_collision_objects = [a]
+        ps.world.collision_objects = [quitar]
+        self.escena.publish(ps)
+
+    def adjuntos(self):
+        """Objetos adjuntos al robot en la escena de planificación de MoveIt (consultada)."""
+        req = GetPlanningScene.Request()
+        req.components.components = PlanningSceneComponents.ROBOT_STATE_ATTACHED_OBJECTS
+        for _ in range(20):
+            f = self.consulta_escena.call_async(req)
+            rclpy.spin_until_future_complete(self, f, timeout_sec=2)
+            if f.result() is not None:
+                return [x.object.id for x in f.result().scene.robot_state.attached_collision_objects]
+        return None
 
     def poner_escena(self, e):
         # la mesa, 1 cm más baja en la escena de planificación: margen para las puntas de los dedos al agarrar
@@ -201,6 +248,7 @@ def main():
     n.poner_escena(e)
     t0 = time.monotonic()
     ok = True
+    adjuntos_vistos = []
     for i, p in enumerate(piezas):
         x, y, z = en_base(p['pos'])
         # cada pieza en su hueco de una rejilla de 5 × 2 dentro de la caja (si se
@@ -213,10 +261,13 @@ def main():
             ('encima', lambda: n.ir_ptp((x, y, z + TCP + 0.12))),
             ('bajar', lambda: n.ir((x, y, z + TCP), 'pilz_industrial_motion_planner', 'LIN', 1)),
             ('cerrar', lambda: n.pinza_a(CERRADA)),
+            ('adjuntar', lambda: n.adjuntar(p['nombre'], p['pos'], p['tamano'])),
+            ('comprobar el adjunto', lambda: adjuntos_vistos.append(n.adjuntos())),
             ('subir', lambda: n.ir((x, y, z + TCP + 0.12), 'pilz_industrial_motion_planner', 'LIN', 1)),
             ('a la caja', lambda: n.ir_ptp(en_base((hx, hy, caja[2] + TCP + 0.16)))),
             ('bajar a su hueco', lambda: n.ir(en_base((hx, hy, caja[2] + TCP + 0.09)), 'pilz_industrial_motion_planner', 'LIN', 1)),
             ('soltar', lambda: n.pinza_a(ABIERTA)),
+            ('quitar el adjunto', lambda: n.soltar_adjunto(p['nombre'])),
             ('salir de la caja', lambda: n.ir(en_base((hx, hy, caja[2] + TCP + 0.16)), 'pilz_industrial_motion_planner', 'LIN', 1)),
         ]
         for intento in range(3):
@@ -225,6 +276,7 @@ def main():
                 break
             print(f'  pieza {i + 1}: falla «{fallo}» (intento {intento + 1}); otra vez desde arriba', flush=True)
             n.pinza_a(ABIERTA)
+            n.soltar_adjunto(p['nombre'])
             n.ir_ptp((x, y, z + TCP + 0.2))
         else:
             ok = False
@@ -233,7 +285,11 @@ def main():
     t = time.monotonic()
     while time.monotonic() - t < 2:
         rclpy.spin_once(n, timeout_sec=0.1)
-    ok = ok and n.en_caja >= len(piezas)
+    # la pieza cogida estaba adjunta a la pinza en la escena de MoveIt mientras se movía con ella, y al final no queda ninguna
+    con_adjunto = sum(1 for i, a_ in enumerate(adjuntos_vistos) if a_ is not None and len(a_) == 1)
+    al_final = n.adjuntos()
+    print(f'· escena de planificación: la pieza adjunta a la pinza en {con_adjunto} de {len(adjuntos_vistos)} agarres; al final, {len(al_final) if al_final is not None else "?"} adjuntas', flush=True)
+    ok = ok and n.en_caja >= len(piezas) and con_adjunto == len(adjuntos_vistos) and al_final == []
     print(f"{'✓' if ok else '✗'} pick and place: {n.en_caja} de {len(piezas)} piezas en la caja en {time.monotonic() - t0:.0f} s", flush=True)
     rclpy.shutdown()
     sys.exit(0 if ok else 1)

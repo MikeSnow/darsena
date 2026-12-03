@@ -471,7 +471,7 @@ Catálogo en [`ejemplos.md`](ejemplos.md): nueve ejemplos con escenario, `ejecut
 | Prueba | Resultado |
 |---|---|
 | Cada ejemplo con `ejecutar.cmd <ejemplo>` | los nueve terminan con éxito de un solo comando ✓ |
-| UR5e: pick and place con MoveIt | 10 de 10 piezas en la caja, dos rondas seguidas (~50 s cada una) ✓ |
+| UR5e: pick and place con MoveIt | 10 de 10 piezas en la caja, dos rondas seguidas (~50 s cada una) ✓; desde el hito 17, con la pieza adjunta a la pinza en la escena de planificación (`AttachedCollisionObject`): adjunta en 10 de 10 agarres y ninguna al final, 10 de 10 en la caja en tres rondas ✓ |
 | CubeSat: detumbling desde 10°/s | 0,017°/s a las 2 órbitas solo con magnetopares, con el giróscopo real (sesgo de ±0,5°/s, estimado por TRIAD); por ROS, frenado en t = 6854 s y +z al Sol a 0,24° ✓ |
 | Brazo en órbita | capturado en t = 44,7 s; momento angular del conjunto conservado al 0,0031 % (test) y 0,0008 % (ROS); el centro de masas no se mueve al mover el brazo ✓ |
 
@@ -506,7 +506,6 @@ Lo aprendido:
 Pendiente:
 - La versión del Go2 es una marcha en lazo abierto (va a la mitad de la velocidad pedida), no una política entrenada.
 - El dron usa el estado verdadero, no el estimador de su firmware.
-- La pinza en MoveIt solo cuenta para colisiones: no se adjunta la pieza a la planificación.
 
 ## Hito 14 · Gestor de escenarios: hecho
 - **Escenario v2** (JSON):
@@ -694,7 +693,7 @@ Lo aprendido:
 ### Resultado
 Hecho:
 - **Arranque**: `Sim.fromXml` escribe los ficheros en el sistema de ficheros de Emscripten, que es mucho más rápido que el VFS de MuJoCo con mallas grandes. Además guarda el modelo compilado (MJB) por su huella SHA-256, en `modelos/.cache/compilados/` en Node y en Cache Storage en el navegador.
-- **Contactos por tipo** (`src/core/contactos.ts`, campo `contactos` de la ficha): hay tres perfiles, `agarre`, `ruedas` y `patas`, con `solref`, `solimp`, fricción, `condim` y prioridad. La ficha del UR5e con la Robotiq usa el de agarre en las almohadillas, el mecanismo de los dedos y la palma.
+- **Contactos por tipo** (`src/core/contactos.ts`, campo `contactos` de la ficha): hay tres perfiles, `agarre`, `ruedas` y `patas`, con `solref`, `solimp`, fricción, `condim` y prioridad. La ficha del UR5e con la Robotiq usa el de agarre en las almohadillas y la palma, con fricción de goma (μ = 1), porque con prioridad manda la fricción de la pinza. Al principio iba también en el mecanismo de los dedos: retenía alguna pieza al soltarla, y el pick and place bajó a 9 de 10.
 - **Tope delantero del robot diferencial**: los cabeceos de hasta 12° hacían que el lidar viera el suelo, y Nav2 fallaba 1 de cada 3 veces.
 - **Vigilante** (`src/core/vigilante.ts`): avisa en `/darsena/avisos` (y en la consola), con los cuerpos y el instante, de tres cosas:
   - penetraciones de más de 5 mm;
