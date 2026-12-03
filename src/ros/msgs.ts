@@ -21,6 +21,7 @@ export const TYPES = {
   PointStamped: 'geometry_msgs::msg::dds_::PointStamped_',
   Image: 'sensor_msgs::msg::dds_::Image_',
   CameraInfo: 'sensor_msgs::msg::dds_::CameraInfo_',
+  NavSatFix: 'sensor_msgs::msg::dds_::NavSatFix_',
 } as const;
 export type TypeName = (typeof TYPES)[keyof typeof TYPES];
 
@@ -78,6 +79,16 @@ export function encodePointStamped(m: { stamp: Time; frame: string; p: ArrayLike
   const w = new CdrWriter(64);
   header(w, m.stamp, m.frame);
   return w.f64s(m.p).bytes();
+}
+
+/** sensor_msgs/NavSatFix: fijo GPS (estado STATUS_FIX, servicio GPS) con covarianza diagonal conocida. */
+export function encodeNavSatFix(m: { stamp: Time; frame: string; lat: number; lon: number; alt: number; varH: number; varV: number }) {
+  const w = new CdrWriter(160);
+  header(w, m.stamp, m.frame);
+  w.i8(0).u16(1); // status: STATUS_FIX = 0, service: SERVICE_GPS = 1
+  w.f64(m.lat).f64(m.lon).f64(m.alt);
+  w.f64s([m.varH, 0, 0, 0, m.varH, 0, 0, 0, m.varV]).u8(2); // COVARIANCE_TYPE_DIAGONAL_KNOWN
+  return w.bytes();
 }
 
 /** sensor_msgs/Image en rgb8 (fila 0 arriba). */

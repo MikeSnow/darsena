@@ -19,7 +19,7 @@ const runner = await SimRunner.create(scene, seed);
 const ros = new RosBridge({ url, node: 'darsena' });
 await ros.connect();
 runner.ros = ros;
-await ros.onTwist('/cmd_vel', (t) => runner.setRosTwist(t.linear[0], t.angular[2]));
+await ros.onTwist('/cmd_vel', (t) => runner.setRosCommand({ v: [t.linear[0], t.linear[1], t.linear[2]], w: t.angular[2] }));
 console.log(`Dársena sin interfaz · escena ${scene} · semilla ${seed} · ${url} · ×${speed}`);
 
 // paso fijo al ritmo del reloj de pared × velocidad (con tope para no bloquear el proceso)
@@ -40,7 +40,7 @@ const timer = setInterval(() => {
     lastLog = runner.sim.time;
     const p = runner.sim.bodies.has('robot') ? runner.sim.bodyPose('robot').p : null;
     const st = ros.status();
-    console.log(`t = ${runner.sim.time.toFixed(1)} s${p ? ` · robot (${p[0].toFixed(2)}, ${p[1].toFixed(2)})` : ''} · enviados ${st.sent} · recibidos ${st.received}${st.pending.length ? ` · sin hash: ${st.pending.map((x) => x.split('::')[3]).join(', ')}` : ''}`);
+    console.log(`t = ${runner.sim.time.toFixed(1)} s${p ? ` · robot (${p[0].toFixed(2)}, ${p[1].toFixed(2)}, ${p[2].toFixed(2)})` : ''} · enviados ${st.sent} · recibidos ${st.received}${st.pending.length ? ` · sin hash: ${st.pending.map((x) => x.split('::')[3]).join(', ')}` : ''}`);
   }
   if (runner.sim.time >= duration) {
     clearInterval(timer);

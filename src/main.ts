@@ -101,12 +101,15 @@ window.addEventListener('keydown', (e: KeyboardEvent) => keys.add(e.key.toLowerC
 window.addEventListener('keyup', (e: KeyboardEvent) => keys.delete(e.key.toLowerCase()));
 let lastTwist = '';
 function teleop() {
-  const f = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
-  const t = (keys.has('a') || keys.has('arrowleft') ? 1 : 0) - (keys.has('d') || keys.has('arrowright') ? 1 : 0);
-  const tw = { v: 0.4 * f, w: 1.5 * t };
-  const k = JSON.stringify(tw);
-  if (k !== lastTwist) {
-    lastTwist = k;
+  const k = (...ks: string[]) => (ks.some((x) => keys.has(x)) ? 1 : 0);
+  const f = k('w', 'arrowup') - k('s', 'arrowdown');
+  const t = k('a', 'arrowleft') - k('d', 'arrowright');
+  const up = k('r', 'pageup') - k('f', 'pagedown'); // dron: subir y bajar
+  const side = k('q') - k('e'); // dron: de lado
+  const tw = { v: [0.6 * f, 0.6 * side, 0.6 * up] as [number, number, number], w: 1.5 * t };
+  const key = JSON.stringify(tw);
+  if (key !== lastTwist) {
+    lastTwist = key;
     send({ t: 'twist', ...tw });
   }
 }

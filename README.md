@@ -16,7 +16,7 @@ npm test           # física frente a soluciones analíticas, estadística de se
 npm run bench      # rendimiento de la física en Node
 npm run headless   # la misma simulación sin navegador, conectada a ROS 2 (--escena, --semilla, --velocidad, --duracion)
 ```
-Para conducir el robot diferencial: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o las flechas.
+Escenas: robot diferencial, coche Ackermann 1:10, cuadricóptero y cuadrúpedo. Se conduce con <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o las flechas; el dron, además, con <kbd>R</kbd>/<kbd>F</kbd> (subir y bajar) y <kbd>Q</kbd>/<kbd>E</kbd> (de lado).
 
 ## Puente ROS 2 (opcional)
 1. Una sola vez, en WSL. No hace falta la contraseña de `sudo`: la primera parte entra como root.
@@ -27,13 +27,13 @@ Para conducir el robot diferencial: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</
 2. Arrancar el puente: doble clic en `puente\arrancar.cmd`.
 3. En Dársena, pulsa «Conectar con zenohd».
 
-Dársena publica `/clock`, `/imu`, `/scan`, `/odom` y `/tf`, y escucha `/cmd_vel`.
+Dársena publica `/clock`, `/imu`, `/scan`, `/gps/fix`, `/odom`, `/tf` y `/camera/*`, y escucha `/cmd_vel` (`Twist` o `TwistStamped`). En el dron, `/cmd_vel` lleva vx, vy, vz y la velocidad de guiñada.
 
 `rmw_zenoh` solo entrega un mensaje si su clave lleva el hash exacto del tipo (RIHS01). Dársena aprende esos hashes de los tokens de presencia de los nodos ROS. Por eso un topic empieza a publicarse cuando hay al menos un nodo ROS que lo usa: por ejemplo, cualquier nodo con `use_sim_time` hace que se publique `/clock`. El panel indica qué tipos siguen esperando su hash.
 
 Ejemplos (en WSL, con `source /opt/ros/jazzy/setup.bash` y `export RMW_IMPLEMENTATION=rmw_zenoh_cpp`):
 - `python3 ejemplos/sesgo_imu.py`: estima el sesgo y el ruido del giróscopo simulado.
-- `bash ejemplos/nav2/lanzar.sh` + `python3 ejemplos/nav2/ir_a.py 2.0 -1.0`: Nav2 con SLAM sobre el robot diferencial.
+- `bash ejemplos/nav2/lanzar.sh [diferencial|ackermann]` + `python3 ejemplos/nav2/ir_a.py 2.0 -1.0`: Nav2 con SLAM. El coche usa Smac Hybrid-A\* y Regulated Pure Pursuit.
 - `python3 ejemplos/eco.py` + `npm run e2e`: mide la latencia del puente. Resultado de referencia: ≈ 0,9 ms por sentido.
 
 Dársena también publica `/camera/image_raw` y `/camera/camera_info`: una cámara de 320×240 con distorsión y ruido.

@@ -12,7 +12,7 @@ export type { GeomInfo };
 export type ToWorker =
   | { t: 'load'; scene: string; seed: number }
   | { t: 'ctrl'; values: Record<string, number> }
-  | { t: 'twist'; v: number; w: number }
+  | { t: 'twist'; v: [number, number, number]; w: number }
   | { t: 'speed'; speed: number; paused: boolean }
   | { t: 'bench'; steps: number }
   | { t: 'ros'; url: string | null };
@@ -35,6 +35,8 @@ let physHz = 0;
 let rtf = 0;
 let hzWindow = performance.now();
 let simWindow = 0;
+let lastTickWall = performance.now();
+let simDebt = 0;
 const post = (m: FromWorker, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(m, transfer);
 
 async function load(scene: string, seed: number) {
@@ -80,8 +82,14 @@ function tick() {
   if (!runner || paused) return;
   const r = runner;
   const s = r.sim;
-  // pasos fijos: tantos como toque por tiempo real × velocidad (con tope para no bloquear)
-  const target = Math.min(2000, Math.round((0.016 * speed) / s.dt));
+  // pasos fijos: tantos como pida el tiempo real transcurrido × velocidad (con tope para no bloquear;
+  // si el tick tarda más de lo previsto, el siguiente recupera en vez de quedarse atrás)
+  const nowWall = performance.now();
+  const elapsed = Math.min(0.25, (nowWall - lastTickWall) / 1000);
+  lastTickWall = nowWall;
+  simDebt += elapsed * speed;
+  const target = Math.min(4000, Math.floor(simDebt / s.dt));
+  simDebt -= target * s.dt;
   for (let k = 0; k < target; k++) {
     r.step(1);
     if (camRig && s.time + 1e-12 >= camRig.next) {
@@ -113,8 +121,11 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
   try {
     if (m.t === 'load') await load(m.scene, m.seed);
     else if (m.t === 'ctrl') for (const [k, v] of Object.entries(m.values)) runner?.sim.setCtrl(k, v);
-    else if (m.t === 'twist') runner?.setTwist(m.v, m.w);
-    else if (m.t === 'speed') ({ speed, paused } = m);
+    else if (m.t === 'twist') runner?.setCommand({ v: m.v, w: m.w });
+    else if (m.t === 'speed') {
+      ({ speed, paused } = m);
+      simDebt = 0;
+    }
     else if (m.t === 'bench' && runner) {
       const sim = runner.sim;
       const snap = sim.snapshot();
@@ -134,7 +145,7 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
         await b.connect();
         ros = b;
         if (runner) runner.ros = b;
-        await b.onTwist('/cmd_vel', (tw) => runner?.setRosTwist(tw.linear[0], tw.angular[2]));
+        await b.onTwist('/cmd_vel', (tw) => runner?.setRosCommand({ v: [tw.linear[0], tw.linear[1], tw.linear[2]], w: tw.angular[2] }));
       }
     }
   } catch (err) {

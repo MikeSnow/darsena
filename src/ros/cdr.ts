@@ -29,6 +29,18 @@ export class CdrWriter {
     this.view.setUint8(this.pos++, v);
     return this;
   }
+  i8(v: number) {
+    this.ensure(1);
+    this.view.setInt8(this.pos++, v);
+    return this;
+  }
+  u16(v: number) {
+    this.align(2);
+    this.ensure(2);
+    this.view.setUint16(this.pos, v, true);
+    this.pos += 2;
+    return this;
+  }
   i32(v: number) {
     this.align(4);
     this.ensure(4);

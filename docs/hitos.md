@@ -40,27 +40,25 @@ Problemas resueltos por el camino:
 - Cámara renderizada en el Worker (`OffscreenCanvas` + Three.js): 320×240 con distorsión de Brown-Conrady y ruido aplicados en un shader, a 10 Hz de tiempo simulado. Sigue a 9,8 Hz aunque la pestaña no esté visible. Se publica en `/camera/image_raw` y `/camera/camera_info` (`plumb_bob`).
 - Ejemplo ROS 2 (`ejemplos/sesgo_imu.py`) probado de extremo a extremo.
 
-## Hito 2 · Robots móviles y drones: en curso
+## Hito 2 · Robots móviles y drones: superado
+Tres vehículos (`src/core/vehicles.ts`). Cada uno convierte `/cmd_vel` en mandos de actuadores y tiene su propia odometría:
+- **Diferencial**: odometría de ruedas con error de escala y deslizamiento.
+- **Ackermann a escala 1:10** (batalla 0,32 m): geometría de Ackermann exacta en las dos manguetas, diferencial trasero y odometría de bicicleta.
+- **Cuadricóptero en X** (1,25 kg): control en cascada como el modo offboard de velocidad de PX4. Lazo PI de velocidad, PD de actitud y reparto a 4 motores; `/cmd_vel` lleva vx, vy, vz y la velocidad de guiñada.
 
-### Robot diferencial con Nav2: superado
-Montaje:
-- Simulación sin interfaz: `npm run headless`.
-- `ejemplos/nav2/lanzar.sh`: `slam_toolbox` en modo online async más `navigation_launch.py` de Nav2 Jazzy con sus parámetros por defecto (MPPI, NavFn).
-- `ejemplos/nav2/ir_a.py`: manda un objetivo con `nav2_simple_commander`.
+Sensores en ROS: `/scan`, `/imu`, `/gps/fix` (`NavSatFix` con error correlado y latencia), `/odom`, `/tf` con `base_footprint` y los marcos de los sensores, y `/camera/*`.
 
-| Objetivo (marco `map`) | Resultado de Nav2 | Posición real (verdad de la simulación) |
-|---|---|---|
-| (2,0; −1,0) | SUCCEEDED en 6,6 s | (1,87; −0,81): a 23 cm (tolerancia por defecto, 25 cm) |
-| (2,2; 1,5), detrás de la columna | SUCCEEDED en 11,4 s | (2,30; 1,37): a 16 cm |
+| Prueba | Resultado |
+|---|---|
+| Diferencial + Nav2 (MPPI, NavFn) + SLAM: (2,0; −1,0) y (2,2; 1,5) rodeando la columna | SUCCEEDED en 6,6 y 11,4 s; error real de 23 y 16 cm |
+| Ackermann + Nav2 (Smac Hybrid-A\*, Regulated Pure Pursuit) + SLAM: (2,5; −1,5) | SUCCEEDED en 6,0 s; error real de 31 cm (tolerancia de 30 cm medida con su odometría) |
+| Dron desde ROS (`ros2 topic pub /cmd_vel`): subir 4 s a 0,5 m/s, avanzar 4 s a 0,5 m/s y parar | Sube a 1,96 m, avanza 1,9 m y mantiene la posición a 1,87 m |
+| Tests (`tests/vehiculos.test.ts`) | Radio de giro de Ackermann = L / tan δ (±10 %) · el dron mantiene la altura (±2,5 cm) y sigue 1 m/s (±10 %) y 0,5 rad/s de guiñada (±0,1) |
 
-Problemas resueltos:
-- `collision_monitor` necesita el marco `base_footprint` (REP-105); sin él, bloquea todos los mandos. Dársena lo publica.
-- Saltos atrás de `/clock`: los envíos asíncronos al puente podían adelantarse entre sí, y ROS vaciaba el búfer de transformadas miles de veces. Ahora el puente los envía en cola y en orden: 0 saltos.
-- El puente acepta `/cmd_vel` como `Twist` o como `TwistStamped`.
-
-Falta:
-- Ackermann y cuadricóptero.
-- GPS publicado en ROS (el sensor ya existe).
+Ajustes por el camino:
+- El Worker ahora avanza según el tiempo real transcurrido; antes daba un número fijo de pasos por tick y se quedaba en 0,6× cuando un tick tardaba más.
+- El servo de dirección era demasiado blando contra el rozamiento de los neumáticos.
+- La guiñada del dron tenía poco amortiguamiento.
 
 ## Hitos 3–5
 Pendientes.
