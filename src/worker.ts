@@ -66,7 +66,15 @@ const post = (m: FromWorker, transfer: Transferable[] = []) => (self as unknown 
 
 async function load(scene: string, seed: number) {
   runner?.dispose();
-  runner = await SimRunner.create(scene, seed);
+  // durante la carga el bucle en pausa: espera con temporizador y deja pasar las respuestas de red (los modelos de
+  // la biblioteca se leen con fetch; cediendo el turno con MessageChannel sin parar, Chrome no las atiende)
+  const pausadoAntes = bucle.pausado;
+  bucle.pausado = true;
+  try {
+    runner = await SimRunner.create(scene, seed);
+  } finally {
+    bucle.pausado = pausadoAntes;
+  }
   runner.ros = publicador();
   if (bucle.modo === 'lockstep') runner.setLockstep(periodoLockstep);
   bucle.vaciarEstadisticas();
@@ -87,11 +95,16 @@ async function load(scene: string, seed: number) {
       const fn = arr<Int32Array>('mesh_facenum')[id];
       malla = { v: Float32Array.from(arr<Float32Array>('mesh_vert').slice(3 * va, 3 * (va + vn))), f: Uint32Array.from(arr<Int32Array>('mesh_face').slice(3 * fa, 3 * (fa + fn))) };
     }
+    // color: el del material si tiene (los modelos de Menagerie lo ponen ahí); los geoms de colisión (grupo ≥ 3)
+    // no se dibujan: van debajo de las mallas visuales
+    const mat = arr<Int32Array>('geom_matid')[i];
+    const rgba = mat >= 0 ? Array.from(arr<Float32Array>('mat_rgba').slice(4 * mat, 4 * mat + 4)) : Array.from(arr<Float32Array>('geom_rgba').slice(4 * i, 4 * i + 4));
     geoms.push({
       type,
       size: Array.from(arr<Float64Array>('geom_size').slice(3 * i, 3 * i + 3)),
-      rgba: Array.from(arr<Float32Array>('geom_rgba').slice(4 * i, 4 * i + 4)),
+      rgba,
       malla,
+      oculto: arr<Int32Array>('geom_group')[i] >= 3,
     });
   }
   camNext = Infinity;

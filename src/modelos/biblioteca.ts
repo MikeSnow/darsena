@@ -1,0 +1,187 @@
+// Biblioteca de modelos (hito 12). Cada modelo tiene una ficha (modelos/<id>/modelo.json) con su origen, su
+// licencia, su formato y su interfaz ROS; sus ficheros están en el repo si son propios (modelos/<id>/archivos/) o
+// en una caché local si son de terceros (modelos/.cache/<id>/, se descargan con `npm run modelo -- descargar`).
+//
+// Las escenas se componen con <attach> de MuJoCo: cada modelo entra como un <model> con sus ficheros en el sistema
+// de ficheros virtual (en una carpeta propia, así no se pisan) y se coloca con un <frame> y un prefijo. Los MJCF
+// (p. ej. de MuJoCo Menagerie) entran tal cual; URDF y xacro se convierten antes (urdf.ts), SDF con sdf.ts.
+import { parseUrdf, urdfToMjcf } from '../core/urdf';
+import { escribirStl, leerMalla, leerObj, Malla } from '../core/mallas';
+import { sdfAMjcf } from '../core/sdf';
+import { validarUrdf } from './validar';
+
+export type Categoria = 'brazo' | 'pinza' | 'movil' | 'cuadrupedo' | 'aereo' | 'espacio' | 'mesa' | 'objeto';
+
+export interface Ficha {
+  id: string;
+  nombre: string;
+  categoria: Categoria;
+  descripcion?: string;
+  /** De dónde sale: MuJoCo Menagerie (fijado a un commit), un paquete ROS (xacro) o propio (en el repo). */
+  origen: { tipo: 'menagerie'; carpeta: string; commit: string } | { tipo: 'propio' } | { tipo: 'url'; base: string };
+  licencia: string;
+  atribucion: string;
+  formato: 'mjcf' | 'urdf' | 'sdf';
+  /** Fichero principal, relativo a la carpeta de ficheros del modelo. */
+  entrada: string;
+  /** Todos los ficheros del modelo (relativos a su carpeta): los rellena la descarga o `modelo añadir`. */
+  ficheros: string[];
+  /** Cuerpo raíz para <attach> (por defecto, el primero del MJCF). */
+  raiz?: string;
+  /** Pose de la base sobre el suelo [m, rad] cuando se pone solo en una escena. */
+  base?: { pos?: [number, number, number]; rpy?: [number, number, number] };
+  /** Interfaz ROS: articulaciones (en el orden del driver real), efector (site), marco base. */
+  ros?: { articulaciones?: string[]; efector?: string; marcoBase?: string };
+  /** Sensores montados (hito 15): tipo del catálogo y site donde va. */
+  sensores?: { tipo: string; site: string; nombre?: string }[];
+  /** Avisos del validador al añadirlo. */
+  avisos?: string[];
+}
+
+/** Lee un fichero de la biblioteca (ruta relativa a la raíz del repo): disco en Node, fetch en el navegador. */
+export type Lector = (ruta: string) => Promise<Uint8Array>;
+
+let lectorRegistrado: Lector | null = null;
+/** Node registra su lector de disco (lectorNode.ts); en el navegador se usa fetch al servidor local. */
+export function registrarLector(l: Lector) {
+  lectorRegistrado = l;
+}
+export function lector(): Lector {
+  if (lectorRegistrado) return lectorRegistrado;
+  return async (ruta) => {
+    // desde la raíz del servidor (en un Worker, «./» sería la carpeta del script)
+    const r = await fetch(`${globalThis.location?.origin ?? ''}/${ruta}`);
+    if (!r.ok) throw new Error(`no se puede leer ${ruta} (${r.status}): ¿está descargado el modelo? (npm run modelo -- descargar)`);
+    return new Uint8Array(await r.arrayBuffer());
+  };
+}
+
+const texto = (b: Uint8Array) => new TextDecoder().decode(b);
+
+export const carpetaModelo = (f: Pick<Ficha, 'id' | 'origen'>) => (f.origen.tipo === 'propio' ? `modelos/${f.id}/archivos` : `modelos/.cache/${f.id}`);
+
+export async function leerFicha(id: string, l: Lector = lector()): Promise<Ficha> {
+  return JSON.parse(texto(await l(`modelos/${id}/modelo.json`))) as Ficha;
+}
+
+/** Un modelo listo para adjuntar: su MJCF (ruta en el VFS), sus ficheros y el cuerpo raíz. */
+export interface ModeloCargado {
+  ficha: Ficha;
+  /** Ruta del MJCF en el VFS (dentro de la carpeta del modelo). */
+  mjcf: string;
+  raiz: string;
+  archivos: Map<string, Uint8Array>;
+}
+
+const MALLA = /\.(stl|obj|glb)$/i;
+
+export async function cargarModelo(id: string, l: Lector = lector()): Promise<ModeloCargado> {
+  const ficha = await leerFicha(id, l);
+  const dir = carpetaModelo(ficha);
+  const archivos = new Map<string, Uint8Array>();
+  for (const f of ficha.ficheros) archivos.set(`${id}/${f}`, await l(`${dir}/${f}`));
+  if (ficha.formato === 'mjcf') {
+    let xml = texto(archivos.get(`${id}/${ficha.entrada}`)!);
+    // brazos: compensación de gravedad en todos sus cuerpos, como hacen los controladores reales (UR, Franka…); sin
+    // ella un servo de posición se queda unas centésimas por debajo de la consigna. Tiene que ir en el MJCF: MuJoCo
+    // decide al compilar si la calcula.
+    if (ficha.categoria === 'brazo') xml = xml.replace(/<body\b(?![^>]*gravcomp)/g, '<body gravcomp="1"');
+    // OBJ → STL en memoria: MuJoCo duplica los vértices del OBJ por cada coordenada de textura (el UR5e pasa de 64 000
+    // a 358 000) y la compilación tarda 6 veces más; los modelos colorean por material, no usan texturas
+    if (!/<texture\b/.test(xml))
+      for (const f of ficha.ficheros.filter((x) => /\.obj$/i.test(x))) {
+        const stl = f.replace(/\.obj$/i, '.stl');
+        archivos.set(`${id}/${stl}`, escribirStl(leerObj(archivos.get(`${id}/${f}`)!)));
+        archivos.delete(`${id}/${f}`);
+        const nombre = f.split('/').pop()!;
+        xml = xml.split(`"${nombre}"`).join(`"${nombre.replace(/\.obj$/i, '.stl')}"`);
+      }
+    archivos.set(`${id}/${ficha.entrada}`, new TextEncoder().encode(xml));
+    const raiz = ficha.raiz ?? /<worldbody>[\s\S]*?<body[^>]*name="([^"]+)"/.exec(xml)?.[1];
+    if (!raiz) throw new Error(`${id}: no se encuentra el cuerpo raíz (pon «raiz» en la ficha)`);
+    return { ficha, mjcf: `${id}/${ficha.entrada}`, raiz, archivos };
+  }
+  // URDF (ya expandido si venía de xacro) o SDF: a MJCF, con las mallas en línea
+  const mallas: Record<string, Malla> = {};
+  for (const f of ficha.ficheros) if (MALLA.test(f)) mallas[f] = leerMalla(f, archivos.get(`${id}/${f}`)!);
+  const fuente = texto(archivos.get(`${id}/${ficha.entrada}`)!);
+  let xml: string;
+  let raiz: string;
+  if (ficha.formato === 'urdf') {
+    const v = validarUrdf(fuente);
+    const r = parseUrdf(v.urdf);
+    const m = urdfToMjcf(r, { mallas, gravComp: true });
+    xml = `<mujoco model="${id}">
+  <compiler angle="radian"/>
+  ${m.assets ? `<asset>${m.assets}</asset>` : ''}
+  <worldbody>
+${m.bodies}
+  </worldbody>
+  <actuator>${m.actuators}</actuator>
+  ${m.equality ? `<equality>${m.equality}</equality>` : ''}
+</mujoco>`;
+    raiz = r.root;
+  } else {
+    const m = sdfAMjcf(fuente, mallas);
+    xml = `<mujoco model="${id}">${m.assets ? `<asset>${m.assets}</asset>` : ''}<worldbody><body name="${id}">${m.worldbody}</body></worldbody></mujoco>`;
+    raiz = id;
+  }
+  const ruta = `${id}/${id}.mjcf.xml`;
+  archivos.set(ruta, new TextEncoder().encode(xml));
+  return { ficha, mjcf: ruta, raiz, archivos };
+}
+
+export interface Colocacion {
+  id: string;
+  pos?: [number, number, number];
+  rpy?: [number, number, number];
+  /** Prefijo de los nombres de este ejemplar ('' para el primero si solo hay uno). */
+  prefijo?: string;
+}
+
+const f6 = (x: number) => +x.toFixed(6);
+
+/**
+ * Escena con modelos de la biblioteca colocados. `mundo` es el MJCF del entorno (suelo, luces, objetos) que va
+ * dentro de <worldbody>; `opciones`, el <option> (gravedad, integrador, paso).
+ */
+export async function escenaConModelos(
+  colocados: Colocacion[],
+  mundo: string,
+  opciones = '<option timestep="0.002" integrator="implicitfast"/>',
+  l: Lector = lector(),
+): Promise<{ xml: string; archivos: Map<string, Uint8Array>; modelos: ModeloCargado[] }> {
+  const archivos = new Map<string, Uint8Array>();
+  const cargados = new Map<string, ModeloCargado>();
+  for (const c of colocados)
+    if (!cargados.has(c.id)) {
+      const m = await cargarModelo(c.id, l);
+      cargados.set(c.id, m);
+      for (const [k, v] of m.archivos) archivos.set(k, v);
+    }
+  const assets = [...cargados.values()].map((m) => `<model name="m_${m.ficha.id}" file="${m.mjcf}"/>`).join('\n    ');
+  const frames = colocados
+    .map((c) => {
+      const m = cargados.get(c.id)!;
+      const pos = c.pos ?? m.ficha.base?.pos ?? [0, 0, 0];
+      const rpy = c.rpy ?? m.ficha.base?.rpy ?? [0, 0, 0];
+      return `<frame pos="${pos.map(f6).join(' ')}" euler="${rpy.map(f6).join(' ')}"><attach model="m_${c.id}" body="${m.raiz}" prefix="${c.prefijo ?? ''}"/></frame>`;
+    })
+    .join('\n    ');
+  const xml = `<mujoco model="escena">
+  <compiler angle="radian"/>
+  ${opciones}
+  <asset>
+    ${assets}
+  </asset>
+  <worldbody>
+    ${mundo}
+    ${frames}
+  </worldbody>
+</mujoco>`;
+  return { xml, archivos, modelos: [...cargados.values()] };
+}
+
+/** Suelo e iluminación de una escena terrestre básica (para probar un modelo solo). */
+export const MUNDO_TERRESTRE = `<light pos="0 0 4" dir="0 0 -1" directional="true"/>
+    <geom name="suelo" type="plane" size="10 10 0.1" rgba="0.2 0.22 0.26 1"/>`;

@@ -17,5 +17,5 @@ export default defineConfig({
   server: { port: 5175, headers: AISLAMIENTO },
   preview: { headers: AISLAMIENTO },
   // algunas pruebas simulan media órbita o minutos de física: en la CI tardan más que los 5 s por defecto
-  test: { testTimeout: 60000 },
+  test: { testTimeout: 60000, setupFiles: ['./src/modelos/lectorNode.ts'] },
 });

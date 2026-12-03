@@ -9,6 +9,7 @@ import { urdfConMallas } from './mallas';
 import { TrajectoryFollower } from './trajectory';
 import { mesaRpo, orbitaDos, orbitaReal, orbitaRpo, RpoLab, RpoSalida, valvulasPara } from './rpo';
 import { Fallos } from './fallos';
+import { escenaConModelos, MUNDO_TERRESTRE } from '../modelos/biblioteca';
 import { Command, STOP, Vehicle, vehicleFor } from './vehicles';
 import { encodePointCloud2, encodeMagneticField, encodeQuaternionStamped, encodeVector3Stamped, encodeFloat32, encodeWrenchStamped, encodeBool, encodePoseStamped, encodeRange, encodeClock, encodeJointState, TrajectoryPoint, encodeImu, encodeLaserScan, encodeNavSatFix, encodeOdometry, encodeTf, Tf, toTime, TYPES } from '../ros/msgs';
 
@@ -130,19 +131,40 @@ export class SimRunner {
     }
     this.staticFrames = frames;
     // 2 = slide, 3 = hinge (las libres y las esféricas no van en JointState); solo en escenas con brazo
-    this.jointNames = sim.actuators.has('art_1') ? [...sim.joints].filter(([, j]) => j.type >= 2).map(([n]) => n) : [];
+    // brazos (el propio y los de la biblioteca de modelos): las articulaciones con actuador, en /joint_states
+    this.jointNames = sim.actuators.has('art_1') ? [...sim.joints].filter(([, j]) => j.type >= 2).map(([n]) => n) : scene.startsWith('modelo:') ? [...sim.actuadorDe.keys()] : [];
+  }
+
+  /** Actuador de una articulación (por su nombre, o el de un actuador con el mismo nombre), o null. */
+  actuador(n: string): string | null {
+    return this.sim.actuators.has(n) ? n : (this.sim.actuadorDe.get(n) ?? null);
   }
 
   /** Trayectoria articular recibida (por ROS o desde la interfaz): empieza ya, en tiempo simulado. */
   followTrajectory(names: string[], points: TrajectoryPoint[]) {
-    const known = names.filter((n) => this.sim.actuators.has(n));
+    const known = names.filter((n) => this.actuador(n));
     if (!known.length) return;
     this.mandoRos();
     this.follower.start(names, points, this.sim.time, (n) => (this.sim.joints.has(n) ? this.sim.joint(n).q : 0));
   }
 
   static async create(scene: string, seed = 1): Promise<SimRunner> {
-    const sim = await Sim.fromXml(SCENES[scene]());
+    let sim: Sim;
+    if (scene.startsWith('modelo:')) {
+      // un modelo de la biblioteca, solo sobre el suelo (hito 12)
+      const e = await escenaConModelos([{ id: scene.slice(7) }], MUNDO_TERRESTRE);
+      sim = await Sim.fromXml(e.xml, e.archivos);
+      // postura inicial: el primer keyframe del modelo (en Menagerie, «home»), posiciones y consignas
+      const m = sim.model as unknown as { nkey: number; nq: number; nu: number; key_qpos: Float64Array; key_ctrl: Float64Array };
+      if (m.nkey > 0) {
+        sim.qpos.set(m.key_qpos.subarray(0, m.nq));
+        sim.ctrl.set(m.key_ctrl.subarray(0, m.nu));
+        sim.forward();
+      }
+    } else {
+      if (!SCENES[scene]) throw new Error(`escena desconocida: ${scene}`);
+      sim = await Sim.fromXml(SCENES[scene]());
+    }
     const rng = new Rng(seed);
     const imu = sim.sensors.has('giro') ? new Imu({ gyro: 'giro', accel: 'acel', rate: 200, ...MEMS_IMU }, rng) : null;
     const lidar = sim.sites.has('lidar')
@@ -244,8 +266,9 @@ export class SimRunner {
     if (this.atrasado(stamp)) return;
     this.follower.stop();
     const s = this.sim;
-    names.forEach((n, i) => {
-      if (!s.actuators.has(n)) return;
+    names.forEach((j, i) => {
+      const n = this.actuador(j);
+      if (!n) return;
       if (i < position.length && Number.isFinite(position[i])) s.setCtrl(n, position[i]);
       else if (i < velocity.length && Number.isFinite(velocity[i])) s.setCtrl(n, s.ctrl[s.actuators.get(n)!] + velocity[i] * (this.lock?.periodo ?? s.dt));
     });
@@ -303,7 +326,11 @@ export class SimRunner {
       for (const f of this.fallos.actualizar(s.time)) if (f.tipo === 'sesgo_imu') this.imu?.saltoSesgo(f.eje, f.valor);
       for (const l of this.labs) l.aplicar();
       const targets = this.follower.sample(s.time);
-      if (targets) for (const [n, q] of targets) if (s.actuators.has(n)) s.setCtrl(n, q);
+      if (targets)
+        for (const [j, q] of targets) {
+          const n = this.actuador(j);
+          if (n) s.setCtrl(n, q);
+        }
       s.step();
       const im = this.imu?.poll(s);
       if (im) {

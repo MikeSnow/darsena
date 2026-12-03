@@ -1,0 +1,52 @@
+{
+  "id": "ur5e",
+  "nombre": "Universal Robots UR5e",
+  "categoria": "brazo",
+  "descripcion": "Brazo colaborativo de 6 GDL, 5 kg de carga y 850 mm de alcance. MJCF de MuJoCo Menagerie a partir de la descripción oficial de ROS de Universal Robots.",
+  "origen": {
+    "tipo": "menagerie",
+    "carpeta": "universal_robots_ur5e",
+    "commit": "79a68d43c43bf2a2b281495be4c0fe7759506db2"
+  },
+  "licencia": "BSD-3-Clause",
+  "atribucion": "Copyright 2018 ROS Industrial Consortium. MJCF de MuJoCo Menagerie (Google DeepMind).",
+  "formato": "mjcf",
+  "entrada": "ur5e.xml",
+  "ficheros": [
+    "assets/base_0.obj",
+    "assets/base_1.obj",
+    "assets/forearm_0.obj",
+    "assets/forearm_1.obj",
+    "assets/forearm_2.obj",
+    "assets/forearm_3.obj",
+    "assets/shoulder_0.obj",
+    "assets/shoulder_1.obj",
+    "assets/shoulder_2.obj",
+    "assets/upperarm_0.obj",
+    "assets/upperarm_1.obj",
+    "assets/upperarm_2.obj",
+    "assets/upperarm_3.obj",
+    "assets/wrist1_0.obj",
+    "assets/wrist1_1.obj",
+    "assets/wrist1_2.obj",
+    "assets/wrist2_0.obj",
+    "assets/wrist2_1.obj",
+    "assets/wrist2_2.obj",
+    "assets/wrist3.obj",
+    "scene.xml",
+    "ur5e.xml"
+  ],
+  "raiz": "base",
+  "ros": {
+    "articulaciones": [
+      "shoulder_pan_joint",
+      "shoulder_lift_joint",
+      "elbow_joint",
+      "wrist_1_joint",
+      "wrist_2_joint",
+      "wrist_3_joint"
+    ],
+    "efector": "attachment_site",
+    "marcoBase": "base"
+  }
+}

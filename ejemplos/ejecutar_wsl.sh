@@ -2,7 +2,7 @@
 # Parte ROS de cada ejemplo (la llama ejecutar.cmd desde Windows). Espera al puente y a Dársena y lanza el ejemplo.
 set -eo pipefail
 cd "$(dirname "$0")/.."
-EJEMPLO="${1:?uso: ejecutar_wsl.sh <imu|eco|nav2|nav2-ackermann|brazo|brazo-mallas|acople|acople-orbita|acople-real|acople-fallo|dos-cazas|control|lazo-1khz>}"
+EJEMPLO="${1:?uso: ejecutar_wsl.sh <imu|eco|nav2|nav2-ackermann|brazo|brazo-mallas|acople|acople-orbita|acople-real|acople-fallo|dos-cazas|control|ur5e|lazo-1khz>}"
 set +u
 source /opt/ros/jazzy/setup.bash
 set -u
@@ -49,7 +49,9 @@ case "$EJEMPLO" in
     echo "b: $(tail -1 /tmp/darsena_b.log)"
     ;;
   acople-fallo) python3 ejemplos/rpo/acoplar_fdir.py "en 12 valvula 5 abierta" || RES=$? ;;
-  control)
+  control | ur5e)
+    # ur5e: el mismo ros2_control con el UR5e de la biblioteca (hito 12), con los nombres de articulación de UR
+    [ "$EJEMPLO" = ur5e ] && export DARSENA_MODELO=ur5e
     # topic_based_ros2_control se compila aparte (puente/instalar_wsl.sh, SOLO=control)
     set +u
     source "$HOME/darsena_ws/install/setup.bash"
