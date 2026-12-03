@@ -41,6 +41,18 @@ export function livelinessKey(o: { domain: number; zid: string; nodeId: number; 
   return `${head}/${mangle(o.topic!)}/${o.type}/${o.hash}/${o.qos ?? '::,10:,:,:,,'}`;
 }
 
+/**
+ * QoS de cada topic en la presencia de rmw_zenoh: «fiabilidad:durabilidad:historia,profundidad:…» (vacío = por
+ * defecto). La de datos de sensor de ROS (rclcpp::SensorDataQoS) es best effort (2), volátil y profundidad 5.
+ */
+export const QOS = { reliable: '::,10:,:,:,,', sensor_data: '2:2:1,5:,:,:,,' } as const;
+const qosPorTopic = new Map<string, string>();
+/** Los sensores del catálogo anuncian la QoS de su driver real (hito 15). */
+export function registrarQos(topic: string, perfil: keyof typeof QOS) {
+  qosPorTopic.set(topic, QOS[perfil]);
+}
+export const qosDe = (topic: string) => qosPorTopic.get(topic);
+
 /** Registro de hashes de tipo aprendidos (tipo DDS → hash RIHS01). */
 export class TypeHashes {
   private map = new Map<string, string>();

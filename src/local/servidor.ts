@@ -120,8 +120,9 @@ const atender = async (req: IncomingMessage, res: ServerResponse) => {
       return;
     }
     if (ruta.startsWith('/api/')) return await api(req, res, ruta);
-    // la biblioteca de modelos (fichas y ficheros, también los de la caché) se sirve desde el repo
-    const raiz = ruta.startsWith('/modelos/') ? resolve('.') : RAIZ;
+    // la biblioteca de modelos (fichas y ficheros, también los de la caché), el catálogo de sensores y los
+    // contratos de los drivers se sirven desde el repo
+    const raiz = /^\/(modelos|sensores|contratos)\//.test(ruta) ? resolve('.') : RAIZ;
     let fichero = normalize(join(raiz, ruta));
     if (!fichero.startsWith(raiz)) {
       res.writeHead(403).end();

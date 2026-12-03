@@ -1,0 +1,18 @@
+{
+  "id": "mastil_sensores",
+  "nombre": "Mástil de sensores (OS1-64, BMI088, ZED-F9P RTK)",
+  "categoria": "objeto",
+  "descripcion": "Trípode fijo con sensores del catálogo, para comprobar su contrato ROS y su estadística.",
+  "origen": { "tipo": "propio" },
+  "licencia": "MIT",
+  "atribucion": "Dársena",
+  "formato": "mjcf",
+  "entrada": "mastil.xml",
+  "ficheros": ["mastil.xml"],
+  "raiz": "mastil",
+  "sensores": [
+    { "tipo": "os1_64", "site": "os1" },
+    { "tipo": "bmi088", "site": "imu" },
+    { "tipo": "zed_f9p_rtk", "site": "antena" }
+  ]
+}

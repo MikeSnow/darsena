@@ -5,6 +5,8 @@
 //   segmentación  id del geom de MuJoCo + 1 en cada píxel (0 = nada), para datos sintéticos etiquetados.
 // Las tres salen del mismo instante y la misma pose.
 import * as THREE from 'three';
+import d435 from '../../sensores/d435.json';
+import { rgbdDesdeParametros, type FichaSensor } from '../sensores/catalogo';
 
 export interface ModeloRgbd {
   width: number;
@@ -16,8 +18,11 @@ export interface ModeloRgbd {
   near: number;
   far: number;
 }
-/** 640×480 con ~69° de campo horizontal, como el color de una D435. */
-export const RGBD: ModeloRgbd = { width: 640, height: 480, fx: 462, fy: 462, cx: 320, cy: 240, near: 0.05, far: 20 };
+/** La cámara RGB-D de las escenas es una D435 del catálogo (sensores/d435.json): intrínsecos y ruido de su ficha. */
+export const FICHA_RGBD = d435 as unknown as FichaSensor;
+const parametrosRgbd = rgbdDesdeParametros(FICHA_RGBD.parametros);
+export const RGBD: ModeloRgbd = { ...parametrosRgbd.intr, near: 0.05, far: 20 };
+export const PROFUNDIDAD_RGBD = parametrosRgbd.prof;
 
 const PROF_VERT = /* glsl */ `varying float vZ; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vZ = -mv.z; gl_Position = projectionMatrix * mv; }`;
 const PROF_FRAG = /* glsl */ `precision highp float; varying float vZ; void main() { gl_FragColor = vec4(vZ, 0.0, 0.0, 1.0); }`;

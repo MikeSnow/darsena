@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { SimRunner } from '../src/core/runner';
 import { Rng } from '../src/core/rng';
 import { D435, RuidoProfundidad, ruidoProfundidad, sigmaProfundidad } from '../src/core/profundidad';
-import { VLP16 } from '../src/core/sensors';
 import { CdrReader } from '../src/ros/cdr';
 import { encodePointCloud2 } from '../src/ros/msgs';
 
@@ -56,7 +55,7 @@ describe('cámara de profundidad (versión rápida con tablas)', () => {
 });
 
 describe('lidar 3D', () => {
-  it('una vuelta cada 0,1 s con 16 canales × 360 columnas; ve las paredes y el suelo donde están', async () => {
+  it('una vuelta cada 0,1 s con los 16 canales × 1800 columnas de la VLP-16; ve las paredes y el suelo donde están', async () => {
     const r = await SimRunner.create('diferencial_3d', 1);
     let nube: { stamp: number; xyz: Float32Array } | null = null;
     for (let k = 0; k < 60 && !nube; k++) {
@@ -65,11 +64,11 @@ describe('lidar 3D', () => {
     }
     expect(nube).not.toBeNull();
     expect(nube!.stamp).toBe(0);
-    expect(nube!.xyz.length).toBe(3 * 16 * VLP16.columnas);
+    expect(nube!.xyz.length).toBe(3 * 16 * r.lidar3d!.spec.columnas);
     const pts: number[][] = [];
     for (let i = 0; i < nube!.xyz.length / 3; i++) if (Number.isFinite(nube!.xyz[3 * i])) pts.push([nube!.xyz[3 * i], nube!.xyz[3 * i + 1], nube!.xyz[3 * i + 2]]);
     // las paredes miden 0,5 m y el lidar está a 0,2 m: los canales que suben pasan por encima a unos metros
-    expect(pts.length / (16 * VLP16.columnas)).toBeGreaterThan(0.6);
+    expect(pts.length / (16 * r.lidar3d!.spec.columnas)).toBeGreaterThan(0.6);
     // pared este (cara interior en x = 3,0): los puntos casi horizontales hacia +x
     const lidar = r.sim.sitePos('lidar3d');
     // (más allá de 2,5 m: el canal de −5° ya toca el suelo a 0,2/tan 5° = 2,3 m)

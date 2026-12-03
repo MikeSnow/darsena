@@ -1,0 +1,36 @@
+{
+  "id": "rplidar_a2",
+  "tipo": "lidar2d",
+  "fabricante": "Slamtec",
+  "modelo": "RPLIDAR A2M8",
+  "fuente": [
+    "Hoja de datos RPLIDAR A2 (LD208)"
+  ],
+  "estimados": [
+    "huecos",
+    "ros"
+  ],
+  "parametros": {
+    "hz": 10,
+    "muestras_por_vuelta": 800,
+    "alcance_min_m": 0.15,
+    "alcance_max_m": 12,
+    "precision_relativa": 0.01,
+    "resolucion_m": 0.0005,
+    "huecos": 0.01
+  },
+  "ros": {
+    "driver": "rplidar_ros (rama ros2; topic y marco por defecto sin comprobar en su launch)",
+    "contrato": "rplidar_ros-a2",
+    "topics": [
+      {
+        "rol": "scan",
+        "nombre": "/scan",
+        "tipo": "sensor_msgs/msg/LaserScan",
+        "frame_id": "laser",
+        "hz": 10,
+        "qos": "sensor_data"
+      }
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "driver": "rplidar_ros (rama ros2), rplidar_a2m8_launch.py",
+  "fuente": [
+    "Sin comprobar: valores habituales del driver (topic scan, marco laser)"
+  ],
+  "topics": [
+    {
+      "nombre": "/scan",
+      "tipo": "sensor_msgs/msg/LaserScan",
+      "frame_id": "laser"
+    }
+  ]
+}

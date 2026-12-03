@@ -1,0 +1,21 @@
+<!-- Mástil de sensores (hito 15): un trípode fijo con un lidar OS1-64, una IMU BMI088 y una antena GNSS ZED-F9P,
+     y unas cajas alrededor para que el lidar tenga algo que ver. Los sensores los pone la ficha (modelo.json). -->
+<mujoco model="mastil_sensores">
+  <worldbody>
+    <body name="mastil">
+      <geom name="pie" type="cylinder" size="0.25 0.02" pos="0 0 0.02" rgba="0.3 0.3 0.32 1"/>
+      <geom name="poste" type="cylinder" size="0.025 0.6" pos="0 0 0.62" rgba="0.6 0.6 0.62 1"/>
+      <geom name="os1_cuerpo" type="cylinder" size="0.043 0.037" pos="0 0 1.26" rgba="0.15 0.15 0.17 1" contype="0" conaffinity="0"/>
+      <site name="os1" pos="0 0 1.27"/>
+      <site name="imu" pos="0 0 1.0"/>
+      <site name="antena" pos="0 0 1.35"/>
+      <geom name="antena" type="cylinder" size="0.03 0.01" pos="0 0 1.35" rgba="0.9 0.9 0.9 1" contype="0" conaffinity="0"/>
+      <!-- el entorno va en otro cuerpo: el lidar no ve el cuerpo en el que está montado -->
+      <body name="entorno">
+      <geom name="caja1" type="box" size="0.5 0.5 0.5" pos="4 0 0.5" rgba="0.7 0.4 0.2 1"/>
+      <geom name="caja2" type="box" size="0.3 1.5 1" pos="-3 2 1" rgba="0.3 0.5 0.7 1"/>
+      <geom name="caja3" type="box" size="1 0.2 0.8" pos="0 -5 0.8" rgba="0.4 0.6 0.3 1"/>
+      </body>
+    </body>
+  </worldbody>
+</mujoco>

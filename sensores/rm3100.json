@@ -1,0 +1,30 @@
+{
+  "id": "rm3100",
+  "tipo": "magnetometro",
+  "fabricante": "PNI Sensor",
+  "modelo": "RM3100",
+  "fuente": [
+    "Hoja de datos RM3100: 15 nT de ruido a 200 cuentas por ciclo, 13 nT de resolución"
+  ],
+  "estimados": [
+    "sesgo_nt"
+  ],
+  "parametros": {
+    "hz": 10,
+    "ruido_nt": 15,
+    "resolucion_nt": 13,
+    "sesgo_nt": 300
+  },
+  "ros": {
+    "driver": "propio",
+    "topics": [
+      {
+        "rol": "campo",
+        "nombre": "/mag",
+        "tipo": "sensor_msgs/msg/MagneticField",
+        "frame_id": "mag_link",
+        "hz": 10
+      }
+    ]
+  }
+}

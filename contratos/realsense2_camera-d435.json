@@ -1,0 +1,67 @@
+{
+  "driver": "realsense2_camera 4.x (ros2 launch realsense2_camera rs_launch.py, parámetros por defecto)",
+  "fuente": [
+    "Lista de topics: README de realsense-ros (salida de ros2 topic list con los valores por defecto)",
+    "Tipos, frame_id y codificaciones: código del driver (color RGB8 → rgb8; profundidad Z16 → 16UC1 en mm; marcos <cámara>_<flujo>_optical_frame)",
+    "Sin grabación de una D435 real todavía: cuando la haya, se sustituye por la salida de ejemplos/contrato/capturar.py"
+  ],
+  "topics": [
+    {
+      "nombre": "/camera/camera/color/image_raw",
+      "tipo": "sensor_msgs/msg/Image",
+      "frame_id": "camera_color_optical_frame",
+      "encoding": "rgb8"
+    },
+    {
+      "nombre": "/camera/camera/color/camera_info",
+      "tipo": "sensor_msgs/msg/CameraInfo",
+      "frame_id": "camera_color_optical_frame"
+    },
+    {
+      "nombre": "/camera/camera/depth/image_rect_raw",
+      "tipo": "sensor_msgs/msg/Image",
+      "frame_id": "camera_depth_optical_frame",
+      "encoding": "16UC1"
+    },
+    {
+      "nombre": "/camera/camera/depth/camera_info",
+      "tipo": "sensor_msgs/msg/CameraInfo",
+      "frame_id": "camera_depth_optical_frame"
+    },
+    {
+      "nombre": "/tf_static",
+      "tipo": "tf2_msgs/msg/TFMessage"
+    },
+    {
+      "nombre": "/camera/camera/color/metadata",
+      "tipo": "realsense2_camera_msgs/msg/Metadata",
+      "obligatorio": false,
+      "motivo": "tipo propio de realsense2_camera_msgs"
+    },
+    {
+      "nombre": "/camera/camera/depth/metadata",
+      "tipo": "realsense2_camera_msgs/msg/Metadata",
+      "obligatorio": false,
+      "motivo": "tipo propio de realsense2_camera_msgs"
+    },
+    {
+      "nombre": "/camera/camera/extrinsics/depth_to_color",
+      "tipo": "realsense2_camera_msgs/msg/Extrinsics",
+      "obligatorio": false,
+      "motivo": "tipo propio de realsense2_camera_msgs"
+    },
+    {
+      "nombre": "/camera/camera/extrinsics/depth_to_depth",
+      "tipo": "realsense2_camera_msgs/msg/Extrinsics",
+      "obligatorio": false,
+      "motivo": "tipo propio de realsense2_camera_msgs"
+    }
+  ],
+  "marcos": [
+    "camera_link",
+    "camera_depth_frame",
+    "camera_depth_optical_frame",
+    "camera_color_frame",
+    "camera_color_optical_frame"
+  ]
+}

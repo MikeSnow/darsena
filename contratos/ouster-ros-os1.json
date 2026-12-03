@@ -1,0 +1,21 @@
+{
+  "driver": "ouster-ros (rama ros2), driver_params.yaml por defecto",
+  "fuente": [
+    "README de ouster-ros: /ouster/points y /ouster/imu",
+    "driver_params.yaml: point_cloud_frame os_lidar, imu_frame os_imu, use_system_default_qos false (QoS de datos de sensor)"
+  ],
+  "topics": [
+    {
+      "nombre": "/ouster/points",
+      "tipo": "sensor_msgs/msg/PointCloud2",
+      "frame_id": "os_lidar",
+      "qos": "sensor_data"
+    },
+    {
+      "nombre": "/ouster/imu",
+      "tipo": "sensor_msgs/msg/Imu",
+      "frame_id": "os_imu",
+      "qos": "sensor_data"
+    }
+  ]
+}

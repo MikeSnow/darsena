@@ -1,0 +1,83 @@
+{
+  "id": "d455",
+  "tipo": "rgbd",
+  "fabricante": "Intel RealSense",
+  "modelo": "D455",
+  "fuente": [
+    "Hoja de datos Intel RealSense D400 (rev. 17)"
+  ],
+  "estimados": [
+    "huecos",
+    "a_m"
+  ],
+  "parametros": {
+    "hz": 30,
+    "ancho": 640,
+    "alto": 480,
+    "hfov_grados": 90,
+    "vfov_grados": 65,
+    "profundidad": {
+      "hfov_grados": 87,
+      "vfov_grados": 58,
+      "z_min_m": 0.52,
+      "z_max_m": 20,
+      "rms_2pct_a_m": 4,
+      "a_m": 0.001,
+      "huecos": 0.01,
+      "resolucion_m": 0.001
+    },
+    "obturador_color": "global"
+  },
+  "no_modelado": [
+    "exposición automática",
+    "IMU interna"
+  ],
+  "ros": {
+    "driver": "realsense2_camera (realsense-ros 4.x, ros2 launch realsense2_camera rs_launch.py)",
+    "contrato": "realsense2_camera-d435",
+    "topics": [
+      {
+        "rol": "color",
+        "nombre": "/camera/camera/color/image_raw",
+        "tipo": "sensor_msgs/msg/Image",
+        "frame_id": "camera_color_optical_frame",
+        "encoding": "rgb8",
+        "hz": 30
+      },
+      {
+        "rol": "info_color",
+        "nombre": "/camera/camera/color/camera_info",
+        "tipo": "sensor_msgs/msg/CameraInfo",
+        "frame_id": "camera_color_optical_frame",
+        "hz": 30
+      },
+      {
+        "rol": "profundidad",
+        "nombre": "/camera/camera/depth/image_rect_raw",
+        "tipo": "sensor_msgs/msg/Image",
+        "frame_id": "camera_depth_optical_frame",
+        "encoding": "16UC1",
+        "hz": 30
+      },
+      {
+        "rol": "info_profundidad",
+        "nombre": "/camera/camera/depth/camera_info",
+        "tipo": "sensor_msgs/msg/CameraInfo",
+        "frame_id": "camera_depth_optical_frame",
+        "hz": 30
+      },
+      {
+        "rol": "tf_static",
+        "nombre": "/tf_static",
+        "tipo": "tf2_msgs/msg/TFMessage"
+      }
+    ],
+    "marcos": [
+      "camera_link",
+      "camera_depth_frame",
+      "camera_depth_optical_frame",
+      "camera_color_frame",
+      "camera_color_optical_frame"
+    ]
+  }
+}

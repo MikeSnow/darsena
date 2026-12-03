@@ -139,8 +139,8 @@ function crearCamara(): Worker {
       const m = DEFAULT_CAMERA;
       const stamp = BigInt(Math.round(f.stamp * 1e9));
       const st = toTime(f.stamp);
-      void ros.publish('/camera/image_raw', TYPES.Image, encodeImage({ stamp: st, frame: 'camera_optical', width: f.width, height: f.height, rgb: f.rgb }), stamp);
-      void ros.publish('/camera/camera_info', TYPES.CameraInfo, encodeCameraInfo({ stamp: st, frame: 'camera_optical', width: f.width, height: f.height, fx: m.fx, fy: m.fy, cx: m.cx, cy: m.cy, dist: m.dist }), stamp);
+      void ros.publish('/camera/image_raw', TYPES.Image, encodeImage({ stamp: st, frame: 'camara_optical', width: f.width, height: f.height, rgb: f.rgb }), stamp);
+      void ros.publish('/camera/camera_info', TYPES.CameraInfo, encodeCameraInfo({ stamp: st, frame: 'camara_optical', width: f.width, height: f.height, fx: m.fx, fy: m.fy, cx: m.cx, cy: m.cy, dist: m.dist }), stamp);
     }
   };
   return w;

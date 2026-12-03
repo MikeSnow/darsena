@@ -1,0 +1,44 @@
+{
+  "id": "vlp16",
+  "tipo": "lidar3d",
+  "fabricante": "Velodyne",
+  "modelo": "VLP-16 (Puck)",
+  "fuente": [
+    "Hoja de datos VLP-16 (63-9229)",
+    "ros-drivers/velodyne (rama ros2): frame_id por defecto «velodyne»"
+  ],
+  "estimados": [
+    "huecos"
+  ],
+  "parametros": {
+    "hz": 10,
+    "canales": 16,
+    "elevacion_min_grados": -15,
+    "elevacion_max_grados": 15,
+    "columnas": 1800,
+    "alcance_min_m": 0.5,
+    "alcance_max_m": 100,
+    "precision_m": 0.015,
+    "resolucion_m": 0.002,
+    "huecos": 0.02
+  },
+  "no_modelado": [
+    "intensidad (reflectividad de los materiales)",
+    "doble retorno"
+  ],
+  "ros": {
+    "driver": "velodyne (velodyne_driver + velodyne_pointcloud)",
+    "contrato": "velodyne-vlp16",
+    "topics": [
+      {
+        "rol": "nube",
+        "nombre": "/velodyne_points",
+        "tipo": "sensor_msgs/msg/PointCloud2",
+        "frame_id": "velodyne",
+        "hz": 10,
+        "qos": "sensor_data"
+      }
+    ]
+  },
+  "notas": "La hoja da «±3 cm de precisión típica»: se toma como 2σ (σ = 1,5 cm)."
+}

@@ -2,7 +2,7 @@
 // interfaz (Node). No depende del DOM ni de Three.js.
 import { Sim } from './sim';
 import { Rng } from './rng';
-import { ForceTorque, Gps, Imu, Lidar, Lidar3D, MEMS_IMU, Touch, VLP16, WRIST_FT } from './sensors';
+import { ForceTorque, Gps, Imu, Lidar, Lidar3D, MEMS_IMU, Touch, WRIST_FT } from './sensors';
 import { ackermannArena, armTable, diffDriveRoom, quadArena, quadrupedBench } from './scenes';
 import { BRAZO_URDF } from './robots/brazo';
 import { urdfConMallas } from './mallas';
@@ -10,6 +10,10 @@ import { TrajectoryFollower } from './trajectory';
 import { mesaRpo, orbitaDos, orbitaReal, orbitaRpo, RpoLab, RpoSalida, valvulasPara } from './rpo';
 import { Fallos } from './fallos';
 import { escenaConModelos, MUNDO_TERRESTRE } from '../modelos/biblioteca';
+import { SensoresMontados, type Montaje } from '../sensores/montaje';
+import { lidar3dDesdeParametros, topicDe, type FichaSensor } from '../sensores/catalogo';
+import vlp16 from '../../sensores/vlp16.json';
+const VLP16_FICHA = vlp16 as unknown as FichaSensor;
 import { Command, STOP, Vehicle, vehicleFor } from './vehicles';
 import { encodePointCloud2, encodeMagneticField, encodeQuaternionStamped, encodeVector3Stamped, encodeFloat32, encodeWrenchStamped, encodeBool, encodePoseStamped, encodeRange, encodeClock, encodeJointState, TrajectoryPoint, encodeImu, encodeLaserScan, encodeNavSatFix, encodeOdometry, encodeTf, Tf, toTime, TYPES } from '../ros/msgs';
 
@@ -69,6 +73,8 @@ export class SimRunner {
   readonly ultimas = new Map<string, RpoSalida>();
   /** IMU de los cazas con prefijo (orbita_dos), cada una con su topic. */
   readonly imusExtra: { imu: Imu; topic: string }[] = [];
+  /** Sensores del catálogo montados en los modelos de la escena (hito 15). */
+  montados: SensoresMontados | null = null;
 
   /** El primer laboratorio RPO (el único salvo en orbita_dos), o null. */
   get lab(): RpoLab | null {
@@ -119,14 +125,13 @@ export class SimRunner {
       frames.push({ child: 'base_footprint', p: [0, 0, -sim.bodyPose('robot').p[2]], q: [0, 0, 0, 1] }); // REP-105
       if (sim.sites.has('lidar')) frames.push({ child: 'laser', p: rel('lidar'), q: [0, 0, 0, 1] });
       if (sim.sites.has('imu')) frames.push({ child: 'imu_link', p: rel('imu'), q: [0, 0, 0, 1] });
-      if (sim.sites.has('lidar3d')) frames.push({ child: 'lidar3d', p: rel('lidar3d'), q: [0, 0, 0, 1] });
-      if (sim.sites.has('rgbd')) {
-        frames.push({ child: 'rgbd_link', p: rel('rgbd'), q: [0, 0, 0, 1] });
-        frames.push({ child: 'rgbd_optical', p: rel('rgbd'), q: [-0.5, 0.5, -0.5, 0.5] }); // z adelante, x derecha, y abajo
-      }
+      if (sim.sites.has('lidar3d')) frames.push({ child: topicDe(VLP16_FICHA, 'nube')!.frame_id!, p: rel('lidar3d'), q: [0, 0, 0, 1] });
+      // la RGB-D es una D435: base_link → camera_link aquí; el resto de sus marcos, en /tf_static (camara.worker)
+      if (sim.sites.has('rgbd')) frames.push({ child: 'camera_link', p: rel('rgbd'), q: [0, 0, 0, 1] });
       if (sim.sites.has('camara')) {
-        frames.push({ child: 'camera_link', p: rel('camara'), q: [0, 0, 0, 1] });
-        frames.push({ child: 'camera_optical', p: rel('camara'), q: [-0.5, 0.5, -0.5, 0.5] }); // z adelante, x derecha, y abajo
+        // cámara de navegación (no es de catálogo): sus marcos no chocan con los de la D435 (camera_link…)
+        frames.push({ child: 'camara_link', p: rel('camara'), q: [0, 0, 0, 1] });
+        frames.push({ child: 'camara_optical', p: rel('camara'), q: [-0.5, 0.5, -0.5, 0.5] }); // z adelante, x derecha, y abajo
       }
     }
     this.staticFrames = frames;
@@ -150,9 +155,11 @@ export class SimRunner {
 
   static async create(scene: string, seed = 1): Promise<SimRunner> {
     let sim: Sim;
+    let montajes: Montaje[] = [];
     if (scene.startsWith('modelo:')) {
       // un modelo de la biblioteca, solo sobre el suelo (hito 12)
       const e = await escenaConModelos([{ id: scene.slice(7) }], MUNDO_TERRESTRE);
+      montajes = e.montajes;
       sim = await Sim.fromXml(e.xml, e.archivos);
       // postura inicial: el primer keyframe del modelo (en Menagerie, «home»), posiciones y consignas
       const m = sim.model as unknown as { nkey: number; nq: number; nu: number; key_qpos: Float64Array; key_ctrl: Float64Array };
@@ -188,7 +195,9 @@ export class SimRunner {
       if (l.prefijo) runner.imusExtra.push({ imu: new Imu({ gyro: l.n('giro'), accel: l.n('acel'), rate: 200, ...MEMS_IMU }, rng.fork(`imu/${l.prefijo}`)), topic: `${l.ns}/caza/imu` });
     // en órbita «de verdad», el giróscopo mide el giro inercial: el del caza en LVLH más el del propio LVLH
     if (imu && lab?.espacio) imu.giroExtra = () => lab.espacio!.giroMarco();
-    if (sim.sites.has('lidar3d')) runner.lidar3d = new Lidar3D({ site: 'lidar3d', body: 'robot', ...VLP16 }, rng.fork('lidar3d'));
+    // el lidar 3D de las escenas es una VLP-16 del catálogo (sensores/vlp16.json): su hoja de datos y su driver
+    if (sim.sites.has('lidar3d')) runner.lidar3d = new Lidar3D({ site: 'lidar3d', body: 'robot', ...lidar3dDesdeParametros(VLP16_FICHA.parametros) }, rng.fork('lidar3d'));
+    if (montajes.length) runner.montados = new SensoresMontados(sim, montajes, rng.fork('catalogo'));
     return runner;
   }
 
@@ -332,6 +341,7 @@ export class SimRunner {
           if (n) s.setCtrl(n, q);
         }
       s.step();
+      this.montados?.poll(s, (topic, dds, payload, t) => this.publish(topic, dds, payload, t));
       const im = this.imu?.poll(s);
       if (im) {
         this.ultimaImu = { stamp: im.stamp, ...im.value };
@@ -364,7 +374,8 @@ export class SimRunner {
       const nube = this.lidar3d?.poll(s);
       if (nube) {
         this.ultimaNube = { stamp: nube.stamp, xyz: nube.value.xyz };
-        this.publish('/lidar3d/points', TYPES.PointCloud2, encodePointCloud2({ stamp: toTime(nube.stamp), frame: 'lidar3d', xyz: nube.value.xyz, canal: nube.value.canal }), nube.stamp);
+        const t = topicDe(VLP16_FICHA, 'nube')!;
+        this.publish(t.nombre, TYPES.PointCloud2, encodePointCloud2({ stamp: toTime(nube.stamp), frame: t.frame_id!, xyz: nube.value.xyz, canal: nube.value.canal }), nube.stamp);
       }
       const gp = this.gps?.poll(s);
       if (gp) {

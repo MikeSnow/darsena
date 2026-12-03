@@ -1,0 +1,36 @@
+{
+  "id": "ati_mini45",
+  "tipo": "fuerza",
+  "fabricante": "ATI Industrial Automation",
+  "modelo": "Mini45 (SI-145-5)",
+  "fuente": [
+    "Ficha de ATI Mini45: rangos ±145 N (Fxy), ±290 N (Fz), ±5 N·m; resolución 1/16 N y 1/752 N·m"
+  ],
+  "estimados": [
+    "hz",
+    "deriva",
+    "ros"
+  ],
+  "parametros": {
+    "hz": 500,
+    "rango_fxy_n": 145,
+    "rango_fz_n": 290,
+    "rango_t_nm": 5,
+    "resolucion_f_n": 0.0625,
+    "resolucion_t_nm": 0.00133,
+    "deriva_f_n_rths": 0.002,
+    "deriva_t_nm_rths": 0.0001
+  },
+  "ros": {
+    "driver": "sin driver oficial de ROS 2 (Net F/T)",
+    "topics": [
+      {
+        "rol": "wrench",
+        "nombre": "/ft_sensor/wrench",
+        "tipo": "geometry_msgs/msg/WrenchStamped",
+        "frame_id": "ft_sensor",
+        "hz": 500
+      }
+    ]
+  }
+}
