@@ -35,3 +35,4 @@ Cada ejemplo tiene su escenario en `escenarios/` (lo corre `npm test`), su parte
 | `autodescripcion` | Genera el contrato ROS del TurtleBot3 en el almacén a partir de sus fichas (`npm run modelo -- describir`) y lo comprueba en vivo | los 5 topics, con su tipo, marco, tasa y QoS |
 | `ursim-conexion` | El UR5e con `entorno:=real` contra el URSim oficial sin encenderlo: driver de UR, controladores y MoveIt planificando (`ursim` lo enciende y lo mueve; lo lanza el usuario) | 502 Hz de estados, 3 controladores activos, 4 de 4 posturas planificadas |
 | `espejo` | El gemelo ajustado de la mesa sigue en vivo al «robot» (Dársena con un mundo aleatorizado) mientras `acoplar.py` lo acopla | 30 Hz, 0,47 cm de error mediano |
+| `ursim` | El mismo UR5e con `entorno:=real` contra el URSim encendido: MoveIt lo mueve por 4 posturas | 4 de 4, error < 1 mrad |

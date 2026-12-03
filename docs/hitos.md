@@ -659,6 +659,7 @@ Hecho:
 | Prueba | Resultado |
 |---|---|
 | UR5e con `entorno:=sim` (`darsena_hardware`) | pick and place 10 de 10 en 4 rondas seguidas; `mover.py`, 4 posturas con OMPL y PTP a < 1 mrad ✓ |
+| El mismo launch y `mover.py --real` contra el URSim oficial, encendido y con los frenos sueltos (`ejecutar.cmd ursim`) | MoveIt mueve el UR5e por las 4 posturas (OMPL y PTP de Pilz): códigos 1 y error de 0,0008, 0,0000, 0,0010 y 0,0000 rad ✓ |
 | El mismo launch con `entorno:=real` contra el URSim oficial (`ejecutar.cmd ursim-conexion`) | `ur_robot_driver` conecta por RTDE: `/joint_states` del URSim a 502 Hz, con su postura de fábrica; `joint_state_broadcaster`, `scaled_joint_trajectory_controller` y `robotiq_gripper_controller` activos; MoveIt planifica las 4 posturas de `mover.py` (OMPL y PTP) ✓ |
 | Comprobador con la D435 y la VLP-16 (en vivo, con tasas) | sin diferencias: la D435 a 28,5 Hz (contrato: 30 ± 20 %), con su tipo, marco y codificación; la VLP-16 a 10,0 Hz ✓ |
 | Captura de la simulación frente a `ouster-ros` y `ublox_dgnss` (`ejecutar.cmd paridad`) | sin diferencias ✓ |
@@ -667,7 +668,7 @@ Hecho:
 
 **URSim**: la imagen oficial es `universalrobots/ursim_e-series` (3,25 GB, en WSL).
 - `ejecutar.cmd ursim-conexion` la arranca sin encender el robot. Lanza el mismo launch con `entorno:=real robot_ip:=127.0.0.1` y ejecuta `mover.py --real --solo-planificar`, que planifica sin ejecutar.
-- Para que el brazo se mueva hay que encenderlo y soltar sus frenos por el dashboard. Claude Code no tiene permiso para hacerlo, así que esa parte se lanza a mano: `ejecutar.cmd ursim` (`ejemplos/ur5e/ursim.sh`).
+- `ejecutar.cmd ursim` lo enciende y suelta sus frenos por el dashboard (espera a IDLE y a RUNNING), lanza el mismo launch y ejecuta `mover.py --real`. El brazo recorre las cuatro posturas.
 
 Esta prueba sacó un fallo del perfil `real`: con la pinza simulada, el `ros2_control` de `robotiq_description` (Jazzy) declara mando en las articulaciones mimic, y el `controller_manager` no arrancaba (*Activated mimic joints cannot have command interfaces*). Ahora la pinza simulada usa un `mock_components/GenericSystem` propio con mando solo en `robotiq_85_left_knuckle_joint`. El `ros2_control` de Robotiq queda solo para la pinza real.
 
