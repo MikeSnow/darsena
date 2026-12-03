@@ -6,3 +6,26 @@ __pycache__/
 bench/.e2e.mjs
 bench/.headless.mjs
 bench/.urdf.mjs
+
+# >>> normas v4: gestionado por MikeSnow/normas (aplicar.py); no lo edites aquí
+# Secretos: nunca en git
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+key.properties
+pass.txt
+secrets/
+# Sistema y editores
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+# Python
+__pycache__/
+*.pyc
+.venv/
+# <<< normas

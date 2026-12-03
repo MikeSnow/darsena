@@ -1,0 +1,54 @@
+# Normas: comprueba el título de cada PR (Conventional Commits) y dice qué versión saldría al fusionarla.
+# Lo instala y actualiza MikeSnow/normas (aplicar.py): no lo edites aquí. Autónomo (no depende de otro repo),
+# así funciona también en repos públicos.
+name: Normas PR
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  titulo:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Título de la PR
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          BODY: ${{ github.event.pull_request.body }}
+        shell: python
+        run: |
+          import os, re, sys
+          title, body = os.environ["TITLE"].strip(), os.environ.get("BODY") or ""
+          labels = {l for l in os.environ.get("LABELS", "").split(",") if l}
+          types = {"feat": "minor", "fix": "patch", "perf": "patch", "data": "patch", "revert": "patch",
+                   "chore": "none", "docs": "none", "ci": "none", "build": "none", "test": "none",
+                   "refactor": "none", "style": "none"}
+          m = re.match(r"^(?P<type>[a-z]+)(\([^)\s][^)]*\))?(?P<bang>!)?: \S.*$", title)
+          problem = None
+          if not m or m["type"] not in types:
+              problem = "no sigue «tipo(alcance): descripción» con un tipo válido: " + ", ".join(types)
+          elif title.endswith("."):
+              problem = "sin punto final"
+          elif len(title) > 72:
+              problem = f"{len(title)} caracteres (máx. 72)"
+          if "sin-version" in labels:
+              bump = "none"
+          elif labels & {"major", "minor", "patch"}:
+              bump = next(b for b in ("major", "minor", "patch") if b in labels)
+          elif m and (m["bang"] or re.search(r"(?m)^BREAKING[ -]CHANGE:", body)):
+              bump = "major"
+          else:
+              bump = types.get(m["type"], "patch") if m else "patch"
+          names = {"major": "major (cambio incompatible)", "minor": "minor (novedad)",
+                   "patch": "patch (arreglo)", "none": "ninguna (mantenimiento)"}
+          out = [f"## PR: {title}", "",
+                 "- Título: " + ("✅ Conventional Commits" if not problem else f"❌ {problem}"),
+                 f"- Versión al fusionar: **{names[bump]}**"]
+          print("\n".join(out))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+              fh.write("\n".join(out) + "\n")
+          sys.exit(1 if problem else 0)
