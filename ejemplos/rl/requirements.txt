@@ -1,0 +1,7 @@
+# Entorno de Python para el RL de Dársena (hito 8). En la raíz del repo:
+#   python -m venv .venv
+#   .venv/Scripts/python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   .venv/Scripts/python -m pip install -r ejemplos/rl/requirements.txt
+gymnasium>=1.0
+stable-baselines3>=2.4
+numpy
