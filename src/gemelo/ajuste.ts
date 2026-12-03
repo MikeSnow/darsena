@@ -14,7 +14,7 @@ const EJE: Record<Par, [number, number]> = { '+x': [1, 0], '-x': [-1, 0], '+y': 
 
 export interface Parametros {
   /** Aceleración que da cada par de válvulas [m/s²] (media de sus pulsos) y su dispersión. */
-  pares: Record<Par, { a: number; sigma: number; n: number }>;
+  pares: Record<Par, { a: number; sigma: number; n: number; tau?: number; sigmaTau?: number }>;
   /** Arrastre del aire por masa [1/s], o null si el ensayo no permite identificarlo. */
   arrastre: { d: number; sigma: number } | null;
 }
@@ -41,9 +41,23 @@ export function pulsos(e: Ensayo): { par: Par; t0: number; t1: number }[] {
   return out;
 }
 
-export function ajustar(e: Ensayo): Parametros {
+/**
+ * Inercia del caza en z con la rueda [kg·m²] (la del modelo nominal, dof_M0 de caza_th): para pasar el giro medido
+ * durante un pulso a par.
+ */
+export const IZ_CAZA = 0.004075;
+
+export function ajustar(e: Ensayo, iz = IZ_CAZA): Parametros {
   const ps = pulsos(e);
   const por: Record<Par, number[]> = { '+x': [], '-x': [], '+y': [], '-y': [] };
+  // par de giro de cada par de válvulas (hito 17): las dos válvulas de un par nunca empujan igual, y su diferencia
+  // gira el caza; el ensayo sujeta el rumbo con la rueda, así que el par de las válvulas es el de la rueda más lo que
+  // aún gire: τ = I·Δω/Δt + par medio de la rueda (la rueda empuja al caza con −par)
+  const pares: Record<Par, number[]> = { '+x': [], '-x': [], '+y': [], '-y': [] };
+  const giro = (qs: Ensayo['poses']) => {
+    const th0 = qs[0].th;
+    return velocidad(qs.map((q) => ({ t: q.t, v: th0 + Math.atan2(Math.sin(q.th - th0), Math.cos(q.th - th0)) })));
+  };
   const decaimientos: number[] = [];
   for (const [k, p] of ps.entries()) {
     const antes = e.poses.filter((q) => q.t > p.t0 - 0.9 && q.t < p.t0 - 0.02);
@@ -58,6 +72,23 @@ export function ajustar(e: Ensayo): Parametros {
     const db = [Math.cos(th) * dv[0] + Math.sin(th) * dv[1], -Math.sin(th) * dv[0] + Math.cos(th) * dv[1]];
     const [ex, ey] = EJE[p.par];
     por[p.par].push((db[0] * ex + db[1] * ey) / (p.t1 - p.t0));
+    // par: el cambio de velocidad de giro (rectas de 0,3 s antes y después) y la rueda durante el pulso
+    const ga = e.poses.filter((q) => q.t > p.t0 - 0.3 && q.t < p.t0 - 0.02);
+    const gd = e.poses.filter((q) => q.t > p.t1 + 0.02 && q.t < p.t1 + 0.3);
+    if (ga.length >= 5 && gd.length >= 5) {
+      // balance de momento angular entre los centros de las dos ventanas: τ·dur = I·(ω_b − ω_a) + ∫ par dt (la rueda
+      // sigue corrigiendo antes y después del pulso, así que su par se integra en todo el intervalo)
+      const ta = (ga[0].t + ga[ga.length - 1].t) / 2;
+      const tb = (gd[0].t + gd[gd.length - 1].t) / 2;
+      let integral = 0;
+      for (let i = 0; i < e.ordenes.length; i++) {
+        const o = e.ordenes[i];
+        const fin = e.ordenes[i + 1]?.t ?? Infinity;
+        const solape = Math.min(fin, tb) - Math.max(o.t, ta);
+        if (solape > 0) integral += o.rueda * solape;
+      }
+      pares[p.par].push((iz * (giro(gd) - giro(ga)) + integral) / (p.t1 - p.t0));
+    }
     // arrastre: la deriva de después, en dos mitades; v(t) = v0·e^(−d·t)
     const sig = ps[k + 1]?.t0 ?? Infinity;
     const deriva = e.poses.filter((q) => q.t > p.t1 + 0.1 && q.t < Math.min(sig, p.t1 + 1.6) - 0.02);
@@ -77,11 +108,16 @@ export function ajustar(e: Ensayo): Parametros {
     const s = n > 1 ? Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / (n - 1)) : NaN;
     return { a: m, sigma: s, n };
   };
-  const pares = Object.fromEntries((Object.keys(por) as Par[]).map((p) => [p, est(por[p])])) as Parametros['pares'];
+  const resultado = Object.fromEntries(
+    (Object.keys(por) as Par[]).map((p) => {
+      const t = est(pares[p]);
+      return [p, { ...est(por[p]), ...(t.n ? { tau: t.a, sigmaTau: t.sigma } : {}) }];
+    }),
+  ) as Parametros['pares'];
   const d = est(decaimientos);
   // con derivas de pocos segundos y un arrastre pequeño, la estimación no vale si su error es del orden del valor
   const arrastre = d.n >= 3 && d.sigma / Math.sqrt(d.n) < Math.abs(d.a) / 2 ? { d: d.a, sigma: d.sigma / Math.sqrt(d.n) } : null;
-  return { pares, arrastre };
+  return { pares: resultado, arrastre };
 }
 
 /** Aplica unos parámetros ajustados a una escena de la mesa recién creada (antes de simular). */
@@ -91,9 +127,30 @@ export function aplicar(r: SimRunner, p: Parametros) {
   const masa = r.lab!.masaCaza;
   const aNominal = (2 * EMPUJE) / masa; // un par: dos válvulas
   const bits: Record<Par, number[]> = { '+x': [2, 3], '-x': [0, 1], '+y': [6, 7], '-y': [4, 5] };
+  // brazo de cada válvula: par en z por newton de empuje, (r − cdm) × dirección, con la geometría del modelo
+  s.forward();
+  const m = s.model as unknown as { actuator_trnid: Int32Array };
+  const d = s.data as unknown as { site_xpos: Float64Array; site_xmat: Float64Array; xipos: Float64Array };
+  const caza = s.bodies.get('caza')!;
+  const brazo = (b: number) => {
+    const sid = m.actuator_trnid[2 * s.actuators.get(`valvula_${b}`)!];
+    const r = [d.site_xpos[3 * sid] - d.xipos[3 * caza], d.site_xpos[3 * sid + 1] - d.xipos[3 * caza + 1]];
+    return r[0] * d.site_xmat[9 * sid + 5] - r[1] * d.site_xmat[9 * sid + 2];
+  };
   for (const par of Object.keys(bits) as Par[]) {
-    if (!(p.pares[par].n > 0)) continue;
-    for (const b of bits[par]) gear[6 * s.actuators.get(`valvula_${b}`)! + 2] = EMPUJE * (p.pares[par].a / aNominal);
+    const x = p.pares[par];
+    if (!(x.n > 0)) continue;
+    const F = 2 * EMPUJE * (x.a / aNominal); // empuje del par [N]
+    const [b1, b2] = bits[par];
+    let g = [F / 2, F / 2];
+    // con el par identificado: g1 + g2 = F y k1·g1 + k2·g2 = τ
+    const [k1, k2] = [brazo(b1), brazo(b2)];
+    if (x.tau !== undefined && Math.abs(k1 - k2) > 1e-6) {
+      const g1 = Math.min(F, Math.max(0, (x.tau - k2 * F) / (k1 - k2)));
+      g = [g1, F - g1];
+    }
+    gear[6 * s.actuators.get(`valvula_${b1}`)! + 2] = g[0];
+    gear[6 * s.actuators.get(`valvula_${b2}`)! + 2] = g[1];
   }
   if (p.arrastre) {
     const dof = s.model.dof_damping as Float64Array;

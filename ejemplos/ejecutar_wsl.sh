@@ -2,7 +2,7 @@
 # Parte ROS de cada ejemplo (la llama ejecutar.cmd desde Windows). Espera al puente y a Dársena y lanza el ejemplo.
 set -eo pipefail
 cd "$(dirname "$0")/.."
-EJEMPLO="${1:?uso: ejecutar_wsl.sh <imu|eco|nav2|nav2-ackermann|brazo|brazo-mallas|acople|acople-orbita|acople-real|acople-fallo|dos-cazas|control|ur5e|sensores|nav2-recarga|cubesat|servicio|ur5e-pick|ur5e-mover|crazyflie|pausa-nav2|pausa-moveit|autodescripcion|go2|turtlebot3|estacion|inspeccion|paridad|lazo-1khz>}"
+EJEMPLO="${1:?uso: ejecutar_wsl.sh <imu|eco|nav2|nav2-ackermann|brazo|brazo-mallas|acople|acople-orbita|acople-real|acople-fallo|dos-cazas|control|ur5e|sensores|nav2-recarga|cubesat|servicio|ur5e-pick|ur5e-mover|crazyflie|pausa-nav2|pausa-moveit|autodescripcion|espejo|go2|turtlebot3|estacion|inspeccion|paridad|lazo-1khz>}"
 set +u
 source /opt/ros/jazzy/setup.bash
 set -u
@@ -112,6 +112,14 @@ case "$EJEMPLO" in
     wait $B || RES=1
     echo "a: $(tail -1 /tmp/darsena_a.log)"
     echo "b: $(tail -1 /tmp/darsena_b.log)"
+    ;;
+  espejo)
+    # hito 17: el gemelo (otro proceso, /gemelo/…) sigue al «robot» mientras acoplar.py lo lleva al objetivo
+    python3 ejemplos/rpo/espejo.py --segundos 40 &
+    ESPEJO=$!
+    sleep 2
+    timeout 40 python3 ejemplos/rpo/acoplar.py || true
+    wait $ESPEJO || RES=$?
     ;;
   acople-fallo) python3 ejemplos/rpo/acoplar_fdir.py "en 12 valvula 5 abierta" || RES=$? ;;
   control | ur5e)

@@ -34,6 +34,7 @@ Recetas:
 | `/caza/imu` | `sensor_msgs/Imu` | 200 Hz | IMU MEMS: ruido blanco, sesgo inicial y paseo del sesgo |
 | `/caza/tof` | `sensor_msgs/Range` | 50 Hz | ToF en el morro (alcance 1,2 m), σ 3 mm; `inf` si no ve nada |
 | `/acople` | `std_msgs/Bool` | al cambiar | `true` cuando la sonda entra en el puerto (< 1,2 cm) con menos de 5 cm/s de velocidad relativa |
+| `/caza/actuadores` | `geometry_msgs/Vector3Stamped` (marco `caza`) | al cambiar y cada 0,1 s | Telemetría de lo **aplicado**: x = máscara efectiva de las válvulas (con fallos), y = par de la rueda [N·m] (con saturación); el sello es el instante en que se aplica. La usa el modo espejo (hito 17): el firmware debe publicarla igual |
 | `/clock` | `rosgraph_msgs/Clock` | 50 Hz | Tiempo de simulación (los nodos usan `use_sim_time`). En órbita salía a 5 Hz hasta el hito 7 |
 
 ## Modo orbital

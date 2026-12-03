@@ -339,6 +339,19 @@ export class RpoLab {
   }
   /** Válvulas que empujaron en el último paso (con fallos y propelente): la verdad, para depurar. */
   mascaraEfectiva = 0;
+  /** Par de la rueda aplicado en el último paso [N·m] (con fallos y saturación). */
+  parRueda = 0;
+  private actuadoresPublicados = { mascara: -1, par: NaN, t: -Infinity };
+  /**
+   * Telemetría de actuadores (hito 17, para el espejo): lo aplicado de verdad y cuándo, si ha cambiado o cada 0,1 s.
+   * Llamar tras aplicar(); devuelve [máscara, par] o null.
+   */
+  actuadoresNuevos(t: number): [number, number] | null {
+    const a = this.actuadoresPublicados;
+    if (this.mascaraEfectiva === a.mascara && this.parRueda === a.par && t - a.t < 0.1 - 1e-9) return null;
+    this.actuadoresPublicados = { mascara: this.mascaraEfectiva, par: this.parRueda, t };
+    return [this.mascaraEfectiva, this.parRueda];
+  }
 
   /**
    * Antes de cada paso: válvulas (con las atascadas y el propelente que quede), rueda (parada o saturada) y, en
@@ -372,6 +385,7 @@ export class RpoLab {
       if ((w >= RUEDA_VEL_MAX && par > 0) || (w <= -RUEDA_VEL_MAX && par < 0)) par = 0;
     }
     s.setCtrl(this.n('rueda'), par);
+    this.parRueda = par;
     if (this.modo === 'orbita') {
       const xp = s.data.xipos as Float64Array; // centro de masas del cuerpo
       const p = [xp[3 * this.cazaId], xp[3 * this.cazaId + 1], xp[3 * this.cazaId + 2]];

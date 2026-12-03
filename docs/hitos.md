@@ -676,7 +676,7 @@ Lo aprendido:
 - **Con los dedos del URDF de ROS más anchos que los de la pinza simulada**, un roce en la escena de planificación deja el brazo en un estado de partida en colisión y MoveIt ya no planifica nada: hace falta un margen en la escena (la mesa y la caja, algo más bajas), como con un robot real.
 - **Soltar las piezas desde arriba en el centro de la caja** las hace rebotar y salir: cada una en su hueco, bajando en línea recta.
 
-## Hito 17 · Lo que suele fallar en Gazebo: hecho (menos el espejo en vivo y el hardware en el lazo)
+## Hito 17 · Lo que suele fallar en Gazebo: hecho (menos el hardware en el lazo, que necesita el robot de 04)
 - **Arranque**: escena con un UR5e y una cámara en < 2 s; ningún plugin que compilar.
 - **Estabilidad de contactos**: ajustes por tipo de contacto (agarre, ruedas, patas) y detección de penetraciones o energía que crece, con aviso.
 - **Puente automático**: sin ficheros de puente; los topics, sus tipos y sus QoS salen de las fichas de modelos y sensores.
@@ -719,7 +719,22 @@ Hecho:
 | `ejecutar.cmd autodescripcion` (en vivo) | los 5 topics obligatorios con su tipo, marco, tasa (50, 100, 30, 30 y 5 Hz) y QoS ✓ |
 | Capas de depuración (test) | la caja de inercia de una caja maciza es la propia caja; las fuerzas normales de una caja y una bola en reposo suman su peso (49,050 N) ✓ |
 
-Pendiente: el modo espejo en vivo y el hardware en el lazo, que necesitan el robot de 04.
+**Modo espejo en vivo** (deuda del hito 11; `src/gemelo/espejo.ts`, `espejoRos.ts`, `ejecutar.cmd espejo`):
+- Un gemelo de la mesa en otro proceso sigue al robot en `/gemelo/caza/pose_cenital` y `/gemelo/error`, sin publicar `/clock` ni pisar nada del robot.
+- Usa la telemetría `/caza/actuadores`, nueva en `api-rpo.md`: lo que el caza aplicó y cuándo. Si no la hay, usa las órdenes. Avanza con los sellos de la cámara del robot.
+- Cada 2 s se reancla a lo medido: posición y rumbo medidos, y la velocidad del gemelo corregida con lo que se apartó en la ventana. También se reancla al acoplar. Así el error mide cómo predice el gemelo.
+- Mientras no exista el robot de 04, el robot es Dársena con un mundo aleatorizado (`--robot-simulado 8`), como en el hito 11.
+- **El ajuste del hito 11 ahora identifica también el par de giro de cada par de válvulas.** Las dos válvulas de un par nunca empujan igual. El ensayo sujeta el rumbo con la rueda, así que el par sale del balance de momento angular: τ·dur = I·Δω + ∫ par de la rueda. `aplicar()` reparte el empuje entre las dos válvulas.
+
+| Prueba | Resultado |
+|---|---|
+| Par de giro identificado frente al verdadero («robots» 7–10, 16 pares) | a ±0,7 mN·m (los verdaderos, hasta 4,1 mN·m) ✓ |
+| Espejo sin ROS (`tests/espejo.test.ts`), 30 s con pulsos y deriva, ventanas de 10 s | nominal 1,1 / 2,4 / 1,6 cm; ajustado 0,3 / 1,1 / 0,5 cm ✓ |
+| `ejecutar.cmd espejo`: `acoplar.py` lleva al «robot» 8 al objetivo con el gemelo ajustado en vivo | `/gemelo/error` a 30,0 Hz; mediana 0,47 cm, p95 2,6 cm (el máximo, 9,2 cm, en el contacto del acople); un solo publicador de `/clock` y de la pose ✓ |
+
+Antes de la telemetría y del par, el mismo ejemplo daba una mediana de 15,5 cm. La rueda da unos 5 rad/s² al caza: 20 ms de error en el instante de una orden, o un par de válvulas sin modelar, son grados de rumbo en pocos segundos, y en lazo cerrado el controlador lo amplifica.
+
+Pendiente: el **hardware en el lazo**. El robot de 04 no existe: el proyecto no ha empezado, el firmware está vacío y no hay ESP32 ni piezas. Cuando exista, el firmware tiene que cumplir `api-rpo.md`, telemetría de actuadores incluida. Con eso, el espejo funciona sin cambios contra la mesa real (`npm run espejo` sin `--robot-simulado`).
 
 Lo aprendido:
 - **La penetración de una pinza casi nunca está en las almohadillas**: estaba en el mecanismo de los dedos, que roza la pieza si entra demasiado, y en la palma, que la empuja hacia arriba al levantarla. Hay que ajustar el contacto de todo lo que puede tocar la pieza, no solo de lo que debería tocarla.
