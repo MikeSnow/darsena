@@ -23,7 +23,8 @@ export interface Montaje {
 /** Origen geográfico de las escenas terrestres (ENU local → latitud/longitud). */
 export const ORIGEN_GEO = { lat: 45.0, lon: 0.0, alt: 100.0 };
 
-const necesitaImu = (f: FichaSensor) => f.tipo === 'imu' || (f.tipo === 'lidar3d' && !!f.parametros.imu);
+// IMU propia, o la interna de un lidar 3D (OS1) o de una cámara (ZED 2)
+const necesitaImu = (f: FichaSensor) => f.tipo === 'imu' || ((f.tipo === 'lidar3d' || f.tipo === 'rgbd') && !!f.parametros.imu);
 
 /** Sensores de MuJoCo que necesitan los montajes (dentro de <sensor>). */
 export function sensoresMjcf(montajes: Montaje[]): string {
@@ -92,7 +93,7 @@ export class SensoresMontados {
             const x = s.poll(sim);
             if (!x) return;
             this.ultimas.set(tn.nombre, { stamp: x.stamp, valor: x.value });
-            pub(tn.nombre, tipoDds(tn.tipo), encodePointCloud2({ stamp: toTime(x.stamp), frame: tn.frame_id ?? '', xyz: x.value.xyz, canal: x.value.canal }), x.stamp);
+            pub(tn.nombre, tipoDds(tn.tipo), encodePointCloud2({ stamp: toTime(x.stamp), frame: tn.frame_id ?? '', xyz: x.value.xyz, canal: x.value.canal, intensidad: x.value.intensidad }), x.stamp);
           });
           if (p.imu) polls.push(imu(imuDesdeParametros(p.imu as Record<string, unknown>), t('imu')));
           break;
@@ -105,7 +106,7 @@ export class SensoresMontados {
             const x = s.poll(sim);
             if (!x) return;
             this.ultimas.set(ts.nombre, { stamp: x.stamp, valor: x.value });
-            pub(ts.nombre, tipoDds(ts.tipo), encodeLaserScan({ stamp: toTime(x.stamp), frame: ts.frame_id ?? '', angleMin: x.value.angleMin, angleInc: x.value.angleInc, ranges: x.value.ranges, rangeMin: spec.rangeMin, rangeMax: spec.rangeMax, scanTime: 1 / spec.rate }), x.stamp);
+            pub(ts.nombre, tipoDds(ts.tipo), encodeLaserScan({ stamp: toTime(x.stamp), frame: ts.frame_id ?? '', angleMin: x.value.angleMin, angleInc: x.value.angleInc, ranges: x.value.ranges, rangeMin: spec.rangeMin, rangeMax: spec.rangeMax, scanTime: 1 / spec.rate, intensidades: x.value.intensidades }), x.stamp);
           });
           break;
         }
@@ -137,8 +138,12 @@ export class SensoresMontados {
           });
           break;
         }
+        case 'rgbd':
+          // la imagen la renderiza el navegador; aquí, solo su IMU interna (ZED 2), si la tiene
+          if (p.imu) polls.push(imu(imuDesdeParametros(p.imu as Record<string, unknown>), t('imu')));
+          break;
         default:
-          // rgbd: la renderiza el navegador; espacio y codificadores: los usa el laboratorio / ros2_control
+          // espacio y codificadores: los usa el laboratorio / ros2_control
           break;
       }
       for (const poll of polls) this.activos.push({ m, poll });

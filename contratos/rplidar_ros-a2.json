@@ -1,13 +1,15 @@
 {
   "driver": "rplidar_ros (rama ros2), rplidar_a2m8_launch.py",
   "fuente": [
-    "Sin comprobar: valores habituales del driver (topic scan, marco laser)"
+    "https://github.com/Slamtec/rplidar_ros (rama ros2): src/rplidar_node.cpp (topic «scan», QoS KeepLast(10) fiable, frame_id «laser_frame» por defecto en el nodo) y launch/rplidar_a2m8_launch.py (frame_id «laser», angle_compensate true)"
   ],
   "topics": [
     {
       "nombre": "/scan",
       "tipo": "sensor_msgs/msg/LaserScan",
-      "frame_id": "laser"
+      "frame_id": "laser",
+      "qos": "reliable",
+      "hz": 10
     }
   ]
 }

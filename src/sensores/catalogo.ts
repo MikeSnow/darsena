@@ -98,6 +98,9 @@ export function lidar3dDesdeParametros(p: Record<string, unknown>): Omit<Lidar3D
     sigma: num(p, 'precision_m'),
     dropout: num(p, 'huecos', 0),
     resolution: num(p, 'resolucion_m', 0),
+    retorno: (p.retorno as 'fuerte' | 'ultimo' | 'doble' | undefined) ?? 'fuerte',
+    divergencia: num(p, 'divergencia_mrad', 3) / 1000,
+    rangoReferencia: num(p, 'rango_referencia_m', 5),
   };
 }
 export function lidar2dDesdeParametros(p: Record<string, unknown>): Omit<LidarSpec, 'site' | 'body'> {

@@ -10,7 +10,8 @@
   "estimados": [
     "precision_m",
     "huecos",
-    "imu"
+    "imu",
+    "rango_referencia_m (escala de la intensidad)"
   ],
   "parametros": {
     "hz": 10,
@@ -39,11 +40,14 @@
         "escala_pct": 0.5,
         "desalineacion_grados": 0.2
       }
-    }
+    },
+    "retorno": "fuerte",
+    "divergencia_mrad": 1.5,
+    "rango_referencia_m": 5
   },
   "no_modelado": [
-    "intensidad, reflectividad y luz ambiente (canales de imagen)",
-    "segundo retorno (/ouster/points2)"
+    "reflectividad calibrada y luz ambiente (canales de imagen)",
+    "segundo retorno en su topic aparte (/ouster/points2): el modelo lo tiene (retorno «doble») pero no lo publica ahí"
   ],
   "notas": "512×10 (modo válido de Ouster) en vez de 1024×10 para no cargar la física: es un parámetro.",
   "ros": {

@@ -11,7 +11,8 @@
     "huecos",
     "a_m",
     "perfil por defecto (848×480 de profundidad y 640×480 de color)",
-    "campo del color a 640×480 (69,4° × 54,9°: el de 1920×1080 es 69° × 42°)"
+    "campo del color a 640×480 (69,4° × 54,9°: el de 1920×1080 es 69° × 42°)",
+    "color: tiempo de línea, pozo y ruido de lectura (del OV2740, no de la hoja de la D435)"
   ],
   "parametros": {
     "hz": 30,
@@ -29,12 +30,20 @@
       "huecos": 0.01,
       "resolucion_m": 0.001
     },
-    "obturador_color": "rolling"
+    "obturador_color": "rolling",
+    "color": {
+      "obturador": "rolling",
+      "tiempo_linea_us": 29,
+      "exposicion_auto": true,
+      "exposicion_max_ms": 33,
+      "ganancia_max": 16,
+      "pozo_electrones": 5000,
+      "ruido_lectura_e": 2.5
+    }
   },
   "no_modelado": [
-    "rolling shutter del color",
-    "exposición automática",
-    "proyector IR y sombras de la línea base (55 mm)"
+    "proyector IR y sombras de la línea base (55 mm)",
+    "IMU (solo en la D435i)"
   ],
   "notas": "La profundidad se publica en milímetros (16UC1, 0 = sin medida), como el driver; el render es único y se registra al color.",
   "ros": {

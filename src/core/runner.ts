@@ -610,13 +610,13 @@ export class SimRunner {
       const sc = this.lidar?.poll(s);
       if (sc) {
         this.lastScan = sc.value.ranges;
-        this.publish('/scan', TYPES.LaserScan, encodeLaserScan({ stamp: toTime(sc.stamp), frame: 'laser', angleMin: sc.value.angleMin, angleInc: sc.value.angleInc, ranges: sc.value.ranges, rangeMin: 0.08, rangeMax: 12, scanTime: 0.1 }), sc.stamp);
+        this.publish('/scan', TYPES.LaserScan, encodeLaserScan({ stamp: toTime(sc.stamp), frame: 'laser', angleMin: sc.value.angleMin, angleInc: sc.value.angleInc, ranges: sc.value.ranges, rangeMin: 0.08, rangeMax: 12, scanTime: 0.1, intensidades: sc.value.intensidades }), sc.stamp);
       }
       const nube = this.lidar3d?.poll(s);
       if (nube) {
         this.ultimaNube = { stamp: nube.stamp, xyz: nube.value.xyz };
         const t = topicDe(VLP16_FICHA, 'nube')!;
-        this.publish(t.nombre, TYPES.PointCloud2, encodePointCloud2({ stamp: toTime(nube.stamp), frame: t.frame_id!, xyz: nube.value.xyz, canal: nube.value.canal }), nube.stamp);
+        this.publish(t.nombre, TYPES.PointCloud2, encodePointCloud2({ stamp: toTime(nube.stamp), frame: t.frame_id!, xyz: nube.value.xyz, canal: nube.value.canal, intensidad: nube.value.intensidad }), nube.stamp);
       }
       const gp = this.gps?.poll(s);
       if (gp) {

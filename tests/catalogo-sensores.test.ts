@@ -40,11 +40,13 @@ function allanDeEje(noise: ConstructorParameters<typeof InertialNoise>[0], semil
 }
 
 describe('catálogo de sensores', () => {
-  for (const id of ['bmi088', 'icm42688'])
+  // también la IMU interna de la ZED 2 (hito 17), en parametros.imu de su ficha
+  for (const id of ['bmi088', 'icm42688', 'zed2'])
     it(`${id}: la varianza de Allan da el ARW y la inestabilidad del sesgo de la hoja de datos (±10 %)`, async () => {
       const f = await leerSensor(id);
-      const p = f.parametros as { giro: Record<string, number>; acel: Record<string, number> };
-      const spec = imuDesdeParametros(f.parametros);
+      const params = (f.tipo === 'imu' ? f.parametros : f.parametros.imu) as Record<string, unknown>;
+      const p = params as { giro: Record<string, number>; acel: Record<string, number> };
+      const spec = imuDesdeParametros(params);
       const g = allanDeEje(spec.gyroNoise, 1);
       const a = allanDeEje(spec.accelNoise, 2);
       const hoja = {
@@ -153,6 +155,26 @@ describe('sensores del catálogo montados en un modelo', () => {
       if (Math.abs(x - 3.5) < 0.05 && Math.abs(y) < 0.5 && z > -1.3 && z < -0.3) caja++;
     }
     expect(caja).toBeGreaterThan(50);
+    r.dispose();
+  });
+
+  it('la ZED 2 en un escenario publica su IMU interna como zed-ros2-wrapper: /zed/zed_node/imu/data en zed_imu_link a 100 Hz', async () => {
+    const { SimRunner } = await import('../src/core/runner');
+    const { leerCabecera } = await import('../src/sensores/contrato');
+    const r = await SimRunner.create({ version: 2, nombre: 'zed', categoria: 'terrestre', mundo: { tipo: 'terrestre' }, sensores: [{ tipo: 'zed2', pos: [0, 0, 1] }] }, 1);
+    const vistos = new Map<string, { frame_id: string; n: number }>();
+    (r as unknown as { ros: unknown }).ros = {
+      publish: (topic: string, _tipo: string, payload: Uint8Array) => {
+        const v = vistos.get(topic);
+        vistos.set(topic, { frame_id: topic === '/clock' ? '' : leerCabecera(payload).frame_id, n: (v?.n ?? 0) + 1 });
+        return Promise.resolve(true);
+      },
+    };
+    r.step(1500); // 3 s
+    const imu = vistos.get('/zed/zed_node/imu/data');
+    expect(imu?.frame_id).toBe('zed_imu_link');
+    expect(imu!.n).toBeGreaterThanOrEqual(299);
+    expect(imu!.n).toBeLessThanOrEqual(301);
     r.dispose();
   });
 

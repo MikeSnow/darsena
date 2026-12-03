@@ -72,6 +72,8 @@ let camEscena = 0;
 /** RGB-D (escena diferencial_3d): siguiente instante, fotos pedidas y semilla del ruido. */
 let rgbdNext = Infinity;
 let rgbdN = 0;
+/** Orientación y tiempo del site de la RGB-D en la foto anterior: su velocidad angular (rolling shutter, desenfoque). */
+let rgbdAnterior: { R: Float64Array; t: number } | null = null;
 let semillaEscena = 1;
 let vistaRgbd: 'color' | 'profundidad' | 'etiquetas' = 'color';
 let medirProfundidad = false;
@@ -219,7 +221,18 @@ function pedirRgbd(r: SimRunner) {
     // profundidad = distancia × componente sobre el eje óptico (1/|d|)
     verdad = { px, z: Array.from(dist, (d, k) => (d > 0 ? d / norm[k] : 0)) };
   }
-  camara?.postMessage({ t: 'rgbd', stamp: s.time + r.relojBase, xpos, xmat, p, R, escena: camEscena, semilla: semillaEscena, n: rgbdN++, verdad, vista: vistaRgbd } as ACamara, [xpos.buffer, xmat.buffer]);
+  // velocidad angular de la cámara: vee(R_antᵀ·R)/Δt en el site (x delante, y izquierda, z arriba), al marco óptico
+  // (x derecha = −y, y abajo = −z, z delante = x)
+  let w = [0, 0, 0];
+  if (rgbdAnterior && s.time > rgbdAnterior.t) {
+    const A = rgbdAnterior.R;
+    const M = (i: number, j: number) => A[i] * R[j] + A[3 + i] * R[3 + j] + A[6 + i] * R[6 + j]; // (Aᵀ·R)[i][j]
+    const dt = s.time - rgbdAnterior.t;
+    const ws = [(M(2, 1) - M(1, 2)) / (2 * dt), (M(0, 2) - M(2, 0)) / (2 * dt), (M(1, 0) - M(0, 1)) / (2 * dt)];
+    w = [-ws[1], -ws[2], ws[0]];
+  }
+  rgbdAnterior = { R: Float64Array.from(R), t: s.time };
+  camara?.postMessage({ t: 'rgbd', stamp: s.time + r.relojBase, xpos, xmat, p, R, w, escena: camEscena, semilla: semillaEscena, n: rgbdN++, verdad, vista: vistaRgbd } as ACamara, [xpos.buffer, xmat.buffer]);
 }
 
 /** Pide una foto al Worker de la cámara con las poses de este instante (se copian: la física sigue). */
