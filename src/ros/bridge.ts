@@ -65,6 +65,29 @@ export class RosBridge {
   }
 
   /**
+   * Servidor de un servicio ROS 2 (hito 17), como lo hace rmw_zenoh: un queryable en
+   * <dominio>/<servicio>/<tipo DDS>/<hash> y su presencia «SS» (para `ros2 service list` y para que los clientes lo
+   * den por disponible). La respuesta lleva en el adjunto el número de secuencia de la petición (así la empareja
+   * el cliente). El hash del tipo de servicio hay que darlo (los clientes aparecen después).
+   */
+  async servicio(nombre: string, tipo: string, hash: string, manejar: (req: Uint8Array) => Uint8Array | Promise<Uint8Array>) {
+    if (!this.session) return;
+    const key = livelinessKey({ domain: this.domain, zid: this.zid, nodeId: 0, entityId: this.entity++, kind: 'SS', node: this.o.node ?? 'darsena', topic: nombre, type: tipo, hash });
+    this.tokens.set(`SS|${nombre}|${tipo}`, await this.session.liveliness().declareToken(key));
+    await this.session.declareQueryable(dataKey(this.domain, nombre, tipo, hash), {
+      complete: true,
+      handler: async (q) => {
+        const req = q.payload()?.toBytes() ?? new Uint8Array(4);
+        const att = q.attachment()?.toBytes();
+        const seq = att && att.length >= 8 ? new DataView(att.buffer, att.byteOffset, att.byteLength).getBigInt64(0, true) : 0n;
+        const resp = await manejar(req);
+        await q.reply(q.keyExpr(), resp, { attachment: attachment(seq, BigInt(Date.now()) * 1_000_000n, this.gid) });
+        await q.finalize();
+      },
+    });
+  }
+
+  /**
    * Publica un mensaje ya serializado en CDR. Si el hash del tipo aún no se conoce, lo apunta y no envía.
    * Los envíos van en cola y salen en el mismo orden en que se pidieron: si dos /clock se adelantaran
    * entre sí, ROS vería saltos atrás en el tiempo y vaciaría su búfer de transformadas.

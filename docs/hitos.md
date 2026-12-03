@@ -672,7 +672,7 @@ Lo aprendido:
 - **Con los dedos del URDF de ROS más anchos que los de la pinza simulada**, un roce en la escena de planificación deja el brazo en un estado de partida en colisión y MoveIt ya no planifica nada: hace falta un margen en la escena (la mesa y la caja, algo más bajas), como con un robot real.
 - **Soltar las piezas desde arriba en el centro de la caja** las hace rebotar y salir: cada una en su hueco, bajando en línea recta.
 
-## Hito 17 · Lo que suele fallar en Gazebo
+## Hito 17 · Lo que suele fallar en Gazebo: hecho (menos el espejo en vivo y el hardware en el lazo)
 - **Arranque**: escena con un UR5e y una cámara en < 2 s; ningún plugin que compilar.
 - **Estabilidad de contactos**: ajustes por tipo de contacto (agarre, ruedas, patas) y detección de penetraciones o energía que crece, con aviso.
 - **Puente automático**: sin ficheros de puente; los topics, sus tipos y sus QoS salen de las fichas de modelos y sensores.
@@ -684,6 +684,42 @@ Lo aprendido:
 | Arranque del escenario UR5e + cámara | < 2 s hasta el primer `/joint_states` |
 | Pinza Robotiq cogiendo una pieza 60 s | sin vibración (< 1 mm) ni penetración visible |
 | Servicios de pausa y paso desde ROS | funcionan con MoveIt y Nav2 en marcha |
+
+### Resultado
+Hecho:
+- **Arranque**: `Sim.fromXml` escribe los ficheros en el sistema de ficheros de Emscripten, que es mucho más rápido que el VFS de MuJoCo con mallas grandes. Además guarda el modelo compilado (MJB) por su huella SHA-256, en `modelos/.cache/compilados/` en Node y en Cache Storage en el navegador.
+- **Contactos por tipo** (`src/core/contactos.ts`, campo `contactos` de la ficha): hay tres perfiles, `agarre`, `ruedas` y `patas`, con `solref`, `solimp`, fricción, `condim` y prioridad. La ficha del UR5e con la Robotiq usa el de agarre en las almohadillas, el mecanismo de los dedos y la palma.
+- **Tope delantero del robot diferencial**: los cabeceos de hasta 12° hacían que el lidar viera el suelo, y Nav2 fallaba 1 de cada 3 veces.
+- **Vigilante** (`src/core/vigilante.ts`): avisa en `/darsena/avisos` (y en la consola) de tres cosas: penetraciones de más de 5 mm, energía cinética que se multiplica por más de 10 en 0,1 s, y estados no finitos. Cada aviso dice los cuerpos y el instante.
+- **Servicios ROS** (`src/ros/servicios.ts`):
+  - `/darsena/pausa` (`std_srvs/SetBool`) y `/darsena/paso` (`std_srvs/Trigger`) son queryables de rmw_zenoh, con los hashes de tipo de Jazzy.
+  - Funcionan en la página y sin interfaz.
+  - El ejemplo `ejemplos/servicios/pausa_paso.py` pausa, avanza 50 pasos y reanuda.
+- **Autodescripción ROS** (`SimRunner.autodescripcion()`, `npm run modelo -- describir <escena>`):
+  - Genera el contrato de lo que publica la escena: topics, tipos, `frame_id`, QoS, tasas, marcos y servicios.
+  - Sale de las fichas de sensores y modelos, sin ficheros de puente.
+  - `comprobar.py` lo comprueba contra el grafo vivo; ahora también mide la tasa de `/clock`.
+- **Capas de depuración** en la página:
+  - Marcos de los cuerpos, centros de masa (de cada cuerpo y del conjunto), cajas de inercia equivalentes, y contactos con su fuerza normal.
+  - Se calculan en el Worker (`src/core/depuracion.ts`) y se dibujan con Three.js (`src/view/depuracion.ts`).
+
+| Prueba | Resultado |
+|---|---|
+| Arranque del UR5e con la Robotiq y su cámara (`headless`) | primer `/joint_states` a 761–1003 ms del arranque del proceso (antes, 2,6 s) ✓ |
+| Robotiq sujetando una pieza de 80 g 60 s tras subirla 16 cm (`tests/agarre.test.ts`) | se mueve 0,029 mm pico a pico y penetra 0,069 mm como mucho ✓; con los contactos por defecto, 7,7 mm de penetración (el mecanismo de los dedos y la palma) |
+| `ejecutar.cmd pausa-nav2` | `/clock` se para; 50 pasos lo avanzan 100,0 ms; al reanudar Nav2 llega a la meta (SUCCEEDED) ✓ |
+| `ejecutar.cmd pausa-moveit` | lo mismo, con MoveIt planificando y moviendo el UR5e en las cuatro posturas ✓ |
+| Nav2 del robot diferencial con el tope delantero | 3 de 3 SUCCEEDED en unos 11 s (antes, 1 de 3 fallaba) ✓ |
+| Vigilante (tests) | sin avisos en las escenas diferencial, brazo y mesa RPO; avisa de una caja hundida en un suelo blando y de un muelle que diverge ✓ |
+| Autodescripción frente a lo publicado (tests: TurtleBot3, Go2, UR5e, diferencial) | sin diferencias de topic, tipo ni marco; tasas a ±10 %; ningún topic de sensor sin describir ✓ |
+| `ejecutar.cmd autodescripcion` (en vivo) | los 5 topics obligatorios con su tipo, marco, tasa (50, 100, 30, 30 y 5 Hz) y QoS ✓ |
+| Capas de depuración (test) | la caja de inercia de una caja maciza es la propia caja; las fuerzas normales de una caja y una bola en reposo suman su peso (49,050 N) ✓ |
+
+Pendiente: el modo espejo en vivo y el hardware en el lazo, que necesitan el robot de 04.
+
+Lo aprendido:
+- **La penetración de una pinza casi nunca está en las almohadillas**: estaba en el mecanismo de los dedos, que roza la pieza si entra demasiado, y en la palma, que la empuja hacia arriba al levantarla. Hay que ajustar el contacto de todo lo que puede tocar la pieza, no solo de lo que debería tocarla.
+- **Un servidor de servicios de rmw_zenoh necesita el hash del tipo antes de que aparezca ningún cliente.** No se puede aprender del grafo, como con los topics: se toma del JSON que instala ROS (`share/std_srvs/srv/*.json`). La respuesta lleva en el adjunto el número de secuencia de la petición.
 
 ## Orden
 12 → 15 → 14 → 13 → 16 → 17: primero la biblioteca y los sensores (los ejemplos se construyen con ellos), luego el gestor y los ejemplos, y al final la paridad y los arreglos.

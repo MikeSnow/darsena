@@ -7,7 +7,7 @@
 //        escenario escenarios/modelo-<id>.json.
 //   npm run modelo -- validar <id>
 import './lectorNode';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, writeFileSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { carpetaModelo, Categoria } from './biblioteca';
 import { validarUrdf } from './validar';
@@ -40,5 +40,15 @@ else if (orden === 'validar') {
   const r = await SimRunner.create(`modelo:${f.id}`, 1);
   console.log(`${f.id}: compila; ${r.sim.joints.size} articulaciones, ${r.sim.actuators.size} actuadores, ${(r.sim.model as unknown as { nmesh: number }).nmesh} mallas`);
   r.dispose();
-} else console.log('órdenes: lista · descargar [id …] · añadir <ruta> [--id] [--categoria] [--licencia] [--atribucion] [--xacro "…"] · validar <id>');
+} else if (orden === 'describir') {
+  // autodescripción ROS de una escena (hito 17): el contrato de lo que publica, generado de las fichas
+  const r = await SimRunner.create(args[1] ?? 'diferencial', 1);
+  const json = JSON.stringify(r.autodescripcion(), null, 2) + String.fromCharCode(10);
+  const salida = opcion('salida');
+  if (salida) {
+    writeFileSync(salida, json);
+    console.log(`${salida}: ${r.autodescripcion().topics.length} topics`);
+  } else process.stdout.write(json);
+  r.dispose();
+} else console.log('órdenes: lista · descargar [id …] · añadir <ruta> [--id] [--categoria] [--licencia] [--atribucion] [--xacro "…"] · validar <id> · describir <escena> [--salida f.json]');
 process.exit(0);

@@ -236,6 +236,8 @@ export interface EscenaConstruida {
   /** Robot móvil diferencial de la biblioteca (el primero) y su cuerpo base. */
   diferencial?: NonNullable<NonNullable<Ficha['movil']>['diferencial']> & { base: string };
   imperfecciones?: Imperfecciones;
+  /** Ajustes de contacto de los modelos (Ficha.contactos), con el prefijo de cada ejemplar. */
+  contactos?: Partial<Record<'agarre' | 'ruedas' | 'patas', string[]>>;
   /** Posturas iniciales de los modelos (Ficha.postura). */
   posturas?: Record<string, number>;
   /** Articulaciones con el nombre del driver real (fichas de los modelos, ver Ficha.alias). */
@@ -287,7 +289,8 @@ export async function construirEscena(def: string | EscenarioV2, l: Lector = lec
     if (sensores) xml = /<sensor>/.test(xml) ? xml.replace(/<sensor>/, `<sensor>${sensores}`) : xml.replace(/<\/mujoco>\s*$/, `<sensor>${sensores}</sensor>\n</mujoco>`);
     const alias = Object.assign({}, ...(c?.modelos ?? []).map((x) => x.ficha.alias ?? {}));
     const posturas = Object.assign({}, ...(c?.modelos ?? []).map((x) => x.ficha.postura ?? {}));
-    return { xml, archivos: c?.archivos, montajes, base: m.escena, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas, imperfecciones: e.imperfecciones };
+    const contactos = c ? unirContactos(c.modelos, modelos) : undefined;
+    return { xml, archivos: c?.archivos, montajes, base: m.escena, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas, imperfecciones: e.imperfecciones, contactos };
   }
   const espacio = m.tipo === 'espacio';
   const g = espacio ? 0 : (m.gravedad ?? 9.81);
@@ -310,7 +313,16 @@ export async function construirEscena(def: string | EscenarioV2, l: Lector = lec
   if (sx) xml = /<sensor>/.test(xml) ? xml.replace(/<sensor>/, `<sensor>${sx}`) : xml.replace(/<\/mujoco>\s*$/, `<sensor>${sx}</sensor>\n</mujoco>`);
   const alias = Object.assign({}, ...c.modelos.map((x) => x.ficha.alias ?? {}));
   const posturas = Object.assign({}, ...c.modelos.map((x) => x.ficha.postura ?? {}));
+  const contactos = unirContactos(c.modelos, modelos);
   const movil = c.modelos.find((x) => x.ficha.movil?.diferencial);
   const diferencial = movil ? { ...movil.ficha.movil!.diferencial!, base: movil.ficha.ros?.marcoBase ?? movil.raiz } : undefined;
-  return { xml, archivos: c.archivos, montajes, base: null, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas, diferencial, imperfecciones: e.imperfecciones };
+  return { xml, archivos: c.archivos, montajes, base: null, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas, diferencial, imperfecciones: e.imperfecciones, contactos };
+}
+
+/** Ajustes de contacto de las fichas, por tipo (los patrones son trozos del nombre del cuerpo: valen con prefijo). */
+function unirContactos(cargados: { ficha: Ficha }[], _colocados: Colocacion[]): EscenaConstruida['contactos'] {
+  const out: NonNullable<EscenaConstruida['contactos']> = {};
+  for (const m of cargados)
+    for (const [tipo, patrones] of Object.entries(m.ficha.contactos ?? {}) as ['agarre' | 'ruedas' | 'patas', string[]][]) (out[tipo] ??= []).push(...patrones);
+  return out;
 }

@@ -12,11 +12,14 @@ import { LabCubesat, type MedidaCubesat } from './espacio/cubesat';
 import { LabServicio } from './espacio/servicio';
 import { AutopilotoCrazyflie } from './dron';
 import { HardwareImperfecto } from './imperfecciones';
+import { ajustarContactos } from './contactos';
+import { Vigilante } from './vigilante';
+import type { Contrato } from '../sensores/contrato';
 import { lidar3dDesdeParametros, topicDe, type FichaSensor } from '../sensores/catalogo';
 import vlp16 from '../../sensores/vlp16.json';
 const VLP16_FICHA = vlp16 as unknown as FichaSensor;
 import { Command, STOP, Vehicle, vehicleFor } from './vehicles';
-import { encodeUInt16, encodePointCloud2, encodeMagneticField, encodeQuaternionStamped, encodeVector3Stamped, encodeFloat32, encodeWrenchStamped, encodeBool, encodePoseStamped, encodeRange, encodeClock, encodeJointState, TrajectoryPoint, encodeImu, encodeLaserScan, encodeNavSatFix, encodeOdometry, encodeTf, Tf, toTime, TYPES } from '../ros/msgs';
+import { encodeString, encodeUInt16, encodePointCloud2, encodeMagneticField, encodeQuaternionStamped, encodeVector3Stamped, encodeFloat32, encodeWrenchStamped, encodeBool, encodePoseStamped, encodeRange, encodeClock, encodeJointState, TrajectoryPoint, encodeImu, encodeLaserScan, encodeNavSatFix, encodeOdometry, encodeTf, Tf, toTime, TYPES } from '../ros/msgs';
 
 export { SCENES } from './escenas';
 
@@ -156,6 +159,7 @@ export class SimRunner {
       }
     }
     this.staticFrames = frames;
+    this.vigilante = new Vigilante(sim);
     // 2 = slide, 3 = hinge (las libres y las esféricas no van en JointState); solo en escenas con brazo
     // brazos (el propio y los de la biblioteca de modelos): las articulaciones con actuador, en /joint_states
     this.jointNames = sim.actuators.has('art_1') ? [...sim.joints].filter(([, j]) => j.type >= 2).map(([n]) => n) : construida.conModelos ? [...sim.actuadorDe.keys(), ...Object.keys(construida.alias ?? {})] : [];
@@ -238,6 +242,7 @@ export class SimRunner {
     if (montajes.length) runner.montados = new SensoresMontados(sim, montajes, rng.fork('catalogo'));
     if (sim.bodies.has('cubesat')) runner.cubesat = new LabCubesat(sim, rng.fork('cubesat'));
     if (sim.bodies.has('cf2')) runner.dron = new AutopilotoCrazyflie(sim);
+    if (c.contactos) ajustarContactos(sim, c.contactos);
     if (c.imperfecciones) runner.hardware = new HardwareImperfecto(c.imperfecciones, rng.fork('hardware'));
     if (sim.bodies.has('servicio') && sim.bodies.has('cliente')) runner.servicio = new LabServicio(sim, rng.fork('servicio'));
     return runner;
@@ -304,6 +309,8 @@ export class SimRunner {
   }
 
   /** ¿Es un mando atrasado (con sello anterior a la frontera que se espera)? Entonces se ignora del todo. */
+  /** Vigilante de contactos y estabilidad (hito 17): avisos en /darsena/avisos. */
+  readonly vigilante: Vigilante;
   /** Imperfecciones del hardware real en los mandos de ROS (escenario «imperfecciones»), o null. */
   hardware: HardwareImperfecto | null = null;
 
@@ -436,7 +443,49 @@ export class SimRunner {
     this.mandoRos();
   }
 
+  /** Escucha de todo lo que se publica (tests y comprobador de la autodescripción); sin ROS. */
+  escucha: ((topic: string, type: string, payload: Uint8Array) => void) | null = null;
+
+  /**
+   * Autodescripción ROS (hito 17): el contrato de lo que esta escena publica, generado de las fichas de sus sensores
+   * (topics, tipos, frame_id, QoS y frecuencia del driver real) y de sus modelos (/joint_states, /odom y /tf de los
+   * móviles, zonas). Es lo que comprueba ejemplos/contrato/comprobar.py contra el grafo vivo, y lo que necesita un
+   * launch para conectarse sin configurar nada a mano.
+   */
+  autodescripcion(): Contrato {
+    const topics: Contrato['topics'] = [{ nombre: '/clock', tipo: 'rosgraph_msgs/msg/Clock', qos: 'reliable', hz: 50 }];
+    if (this.jointNames.length) topics.push({ nombre: '/joint_states', tipo: 'sensor_msgs/msg/JointState', qos: 'reliable', hz: Math.round(1 / this.jointStatePeriod) });
+    if (this.vehicle?.odometry) {
+      topics.push({ nombre: '/odom', tipo: 'nav_msgs/msg/Odometry', frame_id: 'odom', qos: 'reliable' });
+      topics.push({ nombre: '/tf', tipo: 'tf2_msgs/msg/TFMessage', qos: 'reliable' });
+    }
+    for (const z of this.construida.zonas ?? []) topics.push({ nombre: `/darsena/zona/${z.nombre}`, tipo: 'std_msgs/msg/UInt16', qos: 'reliable', hz: 2 });
+    // sensores propios de las escenas predefinidas
+    if (this.imu) topics.push({ nombre: this.lab ? '/caza/imu' : '/imu', tipo: 'sensor_msgs/msg/Imu', frame_id: 'imu_link', qos: 'sensor_data' });
+    if (this.lidar) topics.push({ nombre: '/scan', tipo: 'sensor_msgs/msg/LaserScan', frame_id: 'laser', qos: 'sensor_data' });
+    if (this.gps) topics.push({ nombre: '/gps/fix', tipo: 'sensor_msgs/msg/NavSatFix', frame_id: 'imu_link', qos: 'sensor_data' });
+    if (this.ft) topics.push({ nombre: '/ft_muneca', tipo: 'geometry_msgs/msg/WrenchStamped', frame_id: 'mano', qos: 'sensor_data' });
+    if (this.lidar3d) {
+      const t = topicDe(VLP16_FICHA, 'nube')!;
+      topics.push({ nombre: t.nombre, tipo: t.tipo, frame_id: t.frame_id, qos: t.qos, hz: t.hz });
+    }
+    for (const t of this.montados?.publicados ?? []) topics.push({ nombre: t.nombre, tipo: t.tipo, frame_id: t.frame_id, encoding: t.encoding, qos: t.qos, hz: t.hz });
+    topics.push({ nombre: '/darsena/avisos', tipo: 'std_msgs/msg/String', qos: 'reliable', obligatorio: false, motivo: 'solo si el vigilante ve algo' });
+    const marcos = this.vehicle?.odometry ? ['odom', 'base_link', ...this.staticFrames.map((f) => f.child)] : undefined;
+    return {
+      driver: `Dársena: ${this.scene}`,
+      fuente: ['generado de las fichas de modelos/ y sensores/ (SimRunner.autodescripcion)'],
+      topics,
+      marcos,
+      servicios: [
+        { nombre: '/darsena/pausa', tipo: 'std_srvs/srv/SetBool' },
+        { nombre: '/darsena/paso', tipo: 'std_srvs/srv/Trigger' },
+      ],
+    };
+  }
+
   private publish(topic: string, type: string, payload: Uint8Array, t: number) {
+    this.escucha?.(topic, type, payload);
     if (this.ros) void this.ros.publish(topic, type, payload, ns(t));
     if (this.lock && this.sim.time + 1e-12 >= this.lock.siguiente) this.frontera.push({ topic, type, payload, t });
   }
@@ -500,6 +549,10 @@ export class SimRunner {
         this.publish('/cubesat/ref_campo', TYPES.Vector3Stamped, encodeVector3Stamped({ stamp: st, frame: 'eci', v: ref.campo }), s.time);
       }
       this.montados?.poll(s, (topic, dds, payload, t) => this.publish(topic, dds, payload, t));
+      for (const a of this.vigilante.revisar()) {
+        console.warn(`aviso (t = ${a.t.toFixed(2)} s): ${a.mensaje}`);
+        this.publish('/darsena/avisos', TYPES.String, encodeString(`[${a.tipo}] t = ${a.t.toFixed(2)} s: ${a.mensaje}`), s.time);
+      }
       const im = this.imu?.poll(s);
       if (im) {
         this.ultimaImu = { stamp: im.stamp, ...im.value };

@@ -43,5 +43,15 @@
     "wrist_1_joint": -1.5708,
     "wrist_2_joint": -1.5708,
     "wrist_3_joint": 0
+  },
+  "contactos": {
+    "agarre": [
+      "pad",
+      "follower",
+      "spring_link",
+      "coupler",
+      "driver",
+      "g_base"
+    ]
   }
 }

@@ -1,12 +1,12 @@
 @echo off
 rem Un solo comando desde Windows para cada ejemplo ROS 2 de Darsena:
-rem   ejemplos\ejecutar.cmd latencia | imu | nav2 | nav2-ackermann | brazo | brazo-mallas | acople | acople-orbita | acople-real | acople-fallo | dos-cazas | control | ur5e | sensores | nav2-recarga | cubesat | servicio | ur5e-pick | ur5e-mover | crazyflie | go2 | turtlebot3 | estacion | inspeccion | paridad | lazo-1khz | lockstep
+rem   ejemplos\ejecutar.cmd latencia | imu | nav2 | nav2-ackermann | brazo | brazo-mallas | acople | acople-orbita | acople-real | acople-fallo | dos-cazas | control | ur5e | sensores | nav2-recarga | cubesat | servicio | ur5e-pick | ur5e-mover | crazyflie | pausa-nav2 | pausa-moveit | autodescripcion | go2 | turtlebot3 | estacion | inspeccion | paridad | lazo-1khz | lockstep
 rem Arranca el puente (si no esta en marcha), Darsena sin interfaz con la escena adecuada y la parte ROS en WSL.
 setlocal
 cd /d "%~dp0.."
 set EJEMPLO=%1
 if "%EJEMPLO%"=="" (
-  echo uso: ejemplos\ejecutar.cmd latencia ^| imu ^| nav2 ^| nav2-ackermann ^| brazo ^| brazo-mallas ^| acople ^| acople-orbita ^| acople-real ^| acople-fallo ^| dos-cazas ^| control ^| ur5e ^| sensores ^| nav2-recarga ^| cubesat ^| servicio ^| ur5e-pick ^| ur5e-mover ^| crazyflie ^| go2 ^| turtlebot3 ^| estacion ^| inspeccion ^| paridad ^| lazo-1khz ^| lockstep
+  echo uso: ejemplos\ejecutar.cmd latencia ^| imu ^| nav2 ^| nav2-ackermann ^| brazo ^| brazo-mallas ^| acople ^| acople-orbita ^| acople-real ^| acople-fallo ^| dos-cazas ^| control ^| ur5e ^| sensores ^| nav2-recarga ^| cubesat ^| servicio ^| ur5e-pick ^| ur5e-mover ^| crazyflie ^| pausa-nav2 ^| pausa-moveit ^| autodescripcion ^| go2 ^| turtlebot3 ^| estacion ^| inspeccion ^| paridad ^| lazo-1khz ^| lockstep
   exit /b 2
 )
 set ESCENA=diferencial
@@ -49,6 +49,8 @@ if "%EJEMPLO%"=="ur5e-pick" call npm run modelo -- descargar ur5e robotiq_2f85
 if "%EJEMPLO%"=="ur5e-pick" set EXTRA=--duracion 1800 --js-hz 500 --escenario escenarios\ur5e-pick-place.json
 if "%EJEMPLO%"=="ur5e-mover" call npm run modelo -- descargar ur5e robotiq_2f85
 if "%EJEMPLO%"=="ur5e-mover" set EXTRA=--duracion 900 --js-hz 500 --escenario escenarios\ur5e-pick-place.json
+rem hito 17: pausa y paso a paso desde ROS con MoveIt (el mismo escenario del UR5e) o con Nav2 (la habitacion)
+if "%EJEMPLO%"=="pausa-moveit" set EXTRA=--duracion 900 --js-hz 500 --escenario escenarios\ur5e-pick-place.json
 rem hito 13: Crazyflie con el autopiloto de su firmware, por puntos de paso
 if "%EJEMPLO%"=="crazyflie" call npm run modelo -- descargar crazyflie
 if "%EJEMPLO%"=="crazyflie" set EXTRA=--duracion 900 --escenario escenarios\crazyflie-puntos.json
@@ -58,6 +60,10 @@ if "%EJEMPLO%"=="go2" set EXTRA=--duracion 900 --escenario escenarios\go2-marcha
 rem hito 13: TurtleBot3 con Nav2 y SLAM en un almacen
 if "%EJEMPLO%"=="turtlebot3" call npm run modelo -- descargar turtlebot3_burger
 if "%EJEMPLO%"=="turtlebot3" set EXTRA=--duracion 900 --escenario escenarios\turtlebot3-almacen.json
+rem hito 17: autodescripcion ROS generada de las fichas (la del TurtleBot3 en el almacen) y comprobada en vivo
+if "%EJEMPLO%"=="autodescripcion" call npm run modelo -- descargar turtlebot3_burger
+if "%EJEMPLO%"=="autodescripcion" call npm run modelo -- describir escenario:turtlebot3-almacen --salida bench\.autodescripcion.json
+if "%EJEMPLO%"=="autodescripcion" set EXTRA=--duracion 900 --escenario escenarios\turtlebot3-almacen.json
 if "%EJEMPLO%"=="lazo-1khz" set EXTRA=--duracion 70 --dt 0.001 --js-hz 1000 --informe bench\.lazo.json
 if exist bench\.lazo.json del bench\.lazo.json
 

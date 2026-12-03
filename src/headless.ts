@@ -14,6 +14,7 @@ import './modelos/lectorNode';
 import { SimRunner, SCENES } from './core/runner';
 import { RosBridge } from './ros/bridge';
 import { conectarMandos } from './ros/mandos';
+import { conectarServicios } from './ros/servicios';
 import { Bucle, ModoReloj, plataformaNode } from './tiempo/bucle';
 import { MedidorLazo } from './tiempo/lazo';
 import { urlPuente } from './ros/url';
@@ -54,11 +55,18 @@ if (!sinRos) await ros.connect();
 const lazo = new MedidorLazo();
 // --mcap: graba todo lo que se publica (para Foxglove o `ros2 bag play`), haya ROS o no
 const mcap = process.argv.includes('--mcap') ? new GrabadorMcap() : null;
+let primerJointStates = false;
 // tras una recarga en caliente, los sellos siguen el reloj de antes (relojBase + t)
 const publicador = conDesfase(
   {
     publish(topic, type, payload, stampNs) {
-      if (topic === '/joint_states') lazo.publicado(Number(stampNs) / 1e9, performance.now());
+      if (topic === '/joint_states') {
+      lazo.publicado(Number(stampNs) / 1e9, performance.now());
+      if (!primerJointStates) {
+        primerJointStates = true;
+        console.log(`primer /joint_states a los ${(process.uptime() * 1000).toFixed(0)} ms de arrancar el proceso`);
+      }
+    }
       mcap?.escribir(topic, type, payload, stampNs);
       return sinRos ? Promise.resolve(false) : ros.publish(topic, type, payload, stampNs);
     },
@@ -91,6 +99,21 @@ if (ficheroEscenario)
     }, 200);
   });
 if (!sinRos) await conectarMandos(ros, () => runner, (stamp) => lazo.respuesta(stamp, performance.now()));
+// /darsena/pausa y /darsena/paso (hito 17)
+if (!sinRos)
+  await conectarServicios(ros, {
+    pausar(si) {
+      bucle.pausado = si;
+      bucle.resincronizar();
+      console.log(si ? `en pausa en t = ${tTotal().toFixed(3)} s (/darsena/pausa)` : 'en marcha (/darsena/pausa)');
+      return si ? `en pausa en t = ${tTotal().toFixed(3)} s` : `en marcha desde t = ${tTotal().toFixed(3)} s`;
+    },
+    paso() {
+      if (!bucle.pausado) return { ok: false, mensaje: 'la simulación no está en pausa: /darsena/pausa true' };
+      runner.step(1);
+      return { ok: true, mensaje: `t = ${tTotal().toFixed(4)} s` };
+    },
+  });
 console.log(`Dársena sin interfaz · escena ${scene} · semilla ${seed} · ${sinRos ? 'sin ROS' : url} · modo ${modo}${modo === 'lockstep' ? ` (periodo ${(periodo || 1 / jsHz) * 1000} ms)` : ''} · ×${speed}`);
 
 // lockstep: si el mando tarda, reenvía la frontera cada segundo; pasada la espera máxima, se rinde

@@ -5,7 +5,35 @@ type Mujoco = Awaited<ReturnType<typeof loadMujoco>>;
 type Model = InstanceType<Mujoco['MjModel']>;
 type Data = InstanceType<Mujoco['MjData']>;
 
+/** Caché de modelos compilados (MJB): disco en Node (lectorNode.ts), Cache Storage en el navegador. */
+export interface CacheCompilados {
+  leer(clave: string): Promise<Uint8Array | null>;
+  guardar(clave: string, mjb: Uint8Array): Promise<void>;
+}
+let cacheCompilados: CacheCompilados | null = null;
+export function registrarCacheCompilados(c: CacheCompilados | null) {
+  cacheCompilados = c;
+}
+
+/** SHA-256 del MJCF, de cada fichero (ruta y bytes) y de la versión de MuJoCo (el formato MJB cambia con ella). */
+export async function huellaModelo(xml: string, archivos: Map<string, Uint8Array>, version: string): Promise<string> {
+  const enc = new TextEncoder();
+  const partes: Uint8Array[] = [enc.encode(version), enc.encode(xml)];
+  for (const k of [...archivos.keys()].sort()) partes.push(enc.encode(k), archivos.get(k)!);
+  const total = new Uint8Array(partes.reduce((s, p) => s + p.length + 4, 0));
+  let o = 0;
+  for (const p of partes) {
+    new DataView(total.buffer).setUint32(o, p.length, true);
+    total.set(p, o + 4);
+    o += p.length + 4;
+  }
+  const h = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', total));
+  return Array.from(h, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 let mjPromise: Promise<Mujoco> | null = null;
+/** Carpetas del sistema de ficheros de Emscripten usadas para compilar (una por modelo). */
+let carpetas = 0;
 /** Carga el módulo WASM una sola vez por proceso o Worker. */
 export function mujoco(): Promise<Mujoco> {
   return (mjPromise ??= loadMujoco());
@@ -75,14 +103,45 @@ export class Sim {
    */
   static async fromXml(xml: string, archivos?: Map<string, Uint8Array>): Promise<Sim> {
     const mj = await mujoco();
-    let model: Model;
+    let model: Model | null = null;
     if (archivos?.size) {
+      // modelos con ficheros (mallas…): compilar cuesta segundos (envolventes convexas); el MJB compilado se guarda
+      // por la huella del MJCF y de sus ficheros (hito 17: el UR5e con cámara arranca en < 2 s). Los ficheros van al
+      // sistema de ficheros de Emscripten (FS.writeFile copia en bloque; MjVFS.addBuffer va byte a byte: 6 s para un
+      // MJB de 22 MB)
+      const clave = cacheCompilados ? await huellaModelo(xml, archivos, String(mj.mj_versionString())) : null;
+      const FS = (mj as unknown as { FS: { mkdirTree(p: string): void; writeFile(p: string, d: Uint8Array | string): void; unlink(p: string): void } }).FS;
+      const dir = `/darsena_${++carpetas}`;
+      const escritos: string[] = [];
+      const escribir = (ruta: string, datos: Uint8Array | string) => {
+        const p = `${dir}/${ruta}`;
+        FS.mkdirTree(p.slice(0, p.lastIndexOf('/')));
+        FS.writeFile(p, datos);
+        escritos.push(p);
+      };
       const vfs = new mj.MjVFS();
       try {
-        for (const [ruta, datos] of archivos) vfs.addBuffer(ruta, datos);
-        model = mj.MjModel.from_xml_string(xml, vfs);
+        const mjb = clave ? await cacheCompilados!.leer(clave).catch(() => null) : null;
+        if (mjb) {
+          escribir('compilado.mjb', mjb);
+          model = mj.MjModel.from_binary_path(`${dir}/compilado.mjb`, vfs);
+        } else {
+          for (const [ruta, datos] of archivos) escribir(ruta, datos);
+          escribir('escena.xml', xml);
+          model = mj.MjModel.from_xml_path(`${dir}/escena.xml`, vfs);
+          if (clave) {
+            const buf = new mj.Uint8Buffer(Number(mj.mj_sizeModel(model)));
+            try {
+              mj.mj_saveModel(model, null, buf);
+              await cacheCompilados!.guardar(clave, Uint8Array.from(buf.GetView() as Uint8Array)).catch(() => {});
+            } finally {
+              buf.delete();
+            }
+          }
+        }
       } finally {
         vfs.delete();
+        for (const p of escritos) FS.unlink(p);
       }
     } else model = mj.MjModel.from_xml_string(xml);
     const data = new mj.MjData(model);
@@ -202,6 +261,29 @@ export class Sim {
       gid.delete();
       dist.delete();
     }
+  }
+
+  /** Contactos activos: geoms, distancia (negativa = penetración) [m], punto y fuerza normal [N]. */
+  contactos(conFuerza = false): { g1: number; g2: number; dist: number; pos: number[]; normal: number[]; fuerza: number }[] {
+    const d = this.data as unknown as { ncon: number; contact: { get(i: number): { geom1: number; geom2: number; dist: number; pos: ArrayLike<number>; frame: ArrayLike<number>; delete(): void } | undefined } };
+    const out = [];
+    const f = conFuerza ? new this.mj.DoubleBuffer(6) : null;
+    try {
+      for (let i = 0; i < d.ncon; i++) {
+        const c = d.contact.get(i);
+        if (!c) continue;
+        let fuerza = 0;
+        if (f) {
+          this.mj.mj_contactForce(this.model, this.data, i, f);
+          fuerza = (f.GetView() as Float64Array)[0];
+        }
+        out.push({ g1: c.geom1, g2: c.geom2, dist: c.dist, pos: Array.from(c.pos), normal: Array.from(c.frame).slice(0, 3), fuerza });
+        c.delete();
+      }
+    } finally {
+      f?.delete();
+    }
+    return out;
   }
 
   /** Jacobianos de posición y de rotación de un site (3 × nv cada uno, por filas): mj_jacSite. */

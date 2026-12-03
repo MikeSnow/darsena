@@ -54,6 +54,8 @@ export class SensoresMontados {
   private readonly activos: Activo[] = [];
   /** Última medida de cada topic (para usarla sin ROS: tests, RL). */
   readonly ultimas = new Map<string, { stamp: number; valor: unknown }>();
+  /** Topics que publican, tal como los da su ficha (con el espacio de nombres): la autodescripción ROS. */
+  readonly publicados: TopicRos[] = [];
 
   constructor(sim: Sim, montajes: Montaje[], rng: Rng) {
     for (const m of montajes) {
@@ -63,7 +65,9 @@ export class SensoresMontados {
         const x = topicDe(m.ficha, rol);
         if (!x) throw new Error(`${m.ficha.id}: su ficha no tiene topic con rol «${rol}»`);
         if (x.qos) registrarQos(m.ns + x.nombre, x.qos);
-        return { ...x, nombre: m.ns + x.nombre };
+        const tn = { ...x, nombre: m.ns + x.nombre };
+        if (!this.publicados.some((p) => p.nombre === tn.nombre)) this.publicados.push(tn);
+        return tn;
       };
       const imu = (spec: ReturnType<typeof imuDesdeParametros>, topic: TopicRos) => {
         const s = new Imu({ gyro: `${m.nombre}_giro`, accel: `${m.nombre}_acel`, ...spec }, r.fork('imu'));

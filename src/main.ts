@@ -5,6 +5,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { FromWorker, ToWorker } from './worker';
 import { drawPixels } from './view/camera';
 import { geomMesh } from './view/meshes';
+import { CapasVista } from './view/depuracion';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
@@ -39,6 +40,11 @@ scene.add(nubePts);
 const scanGeom = new THREE.BufferGeometry();
 const scanPts = new THREE.Points(scanGeom, new THREE.PointsMaterial({ color: 0xf59e0b, size: 0.04 }));
 scene.add(scanPts);
+// capas de depuración (hito 17): marcos, centros de masa, inercias y contactos
+const capasVista = new CapasVista(scene);
+const capasIds = { marcos: 'dep-marcos', cdm: 'dep-cdm', inercias: 'dep-inercias', contactos: 'dep-contactos' } as const;
+const pedirCapas = () => send({ t: 'depuracion', capas: { marcos: $<HTMLInputElement>(capasIds.marcos).checked, cdm: $<HTMLInputElement>(capasIds.cdm).checked, inercias: $<HTMLInputElement>(capasIds.inercias).checked, contactos: $<HTMLInputElement>(capasIds.contactos).checked } });
+for (const id of Object.values(capasIds)) $<HTMLInputElement>(id).onchange = pedirCapas;
 
 // ---------- mensajes del Worker
 let lastScan: Float32Array | null = null;
@@ -69,6 +75,8 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     if (!m.traspaso) encuadrar(selEscena.value);
   } else if (m.t === 'frame') {
     ultimoFrame = m;
+    capasVista.dibujar(m.depuracion ?? null);
+    if (m.depuracion) $('dep-resumen').textContent = `${m.depuracion.marcos.length} marcos · ${m.depuracion.cdm.length} cuerpos con masa${m.depuracion.total ? ` (${m.depuracion.total.masa.toFixed(2)} kg)` : ''} · ${m.depuracion.contactos.length} contactos (${m.depuracion.contactos.reduce((a, c) => a + c.fuerza, 0).toFixed(1)} N)`;
     const M = new THREE.Matrix4();
     meshes.forEach((mesh, i) => {
       const R = m.xmat.subarray(9 * i, 9 * i + 9);

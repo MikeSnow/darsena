@@ -1,5 +1,8 @@
 // Web Worker de simulación: SimRunner (física, sensores, ROS) + cámara renderizada. La vista solo recibe poses.
 import { conDesfase } from './ros/desfase';
+import { conectarServicios } from './ros/servicios';
+import { datosDepuracion, type CapasDepuracion, type DatosDepuracion } from './core/depuracion';
+import { registrarCacheCompilados } from './core/sim';
 import { traspasar } from './escenarios/recarga';
 import type { EscenarioV2 } from './escenarios/escenario';
 import { SCENES, SimRunner } from './core/runner';
@@ -30,11 +33,13 @@ export type ToWorker =
   | { t: 'grabar'; on: boolean }
   | { t: 'fallo'; texto: string }
   | { t: 'mcap'; on: boolean }
-  | { t: 'rgbd'; vista: 'color' | 'profundidad' | 'etiquetas'; medir: boolean };
+  | { t: 'rgbd'; vista: 'color' | 'profundidad' | 'etiquetas'; medir: boolean }
+  /** Capas de depuración de la vista (hito 17). */
+  | { t: 'depuracion'; capas: CapasDepuracion };
 
 export type FromWorker =
   | { t: 'loaded'; geoms: GeomInfo[]; actuators: string[]; dt: number; traspaso?: { articulaciones: number; odometria: boolean; relojBase: number } }
-  | { t: 'frame'; time: number; xpos: Float64Array; xmat: Float64Array; robot: { p: number[]; q: number[] } | null; scan: Float32Array | null; physHz: number; rtf: number; reloj: EstadoBucle; aislado: boolean; ros: ReturnType<RosBridge['status']> | null }
+  | { t: 'frame'; time: number; xpos: Float64Array; xmat: Float64Array; robot: { p: number[]; q: number[] } | null; scan: Float32Array | null; physHz: number; rtf: number; reloj: EstadoBucle; aislado: boolean; ros: ReturnType<RosBridge['status']> | null; depuracion?: DatosDepuracion }
   | { t: 'camera'; width: number; height: number; pixels: Uint8Array }
   /** Vista previa de la RGB-D: color, profundidad o etiquetas ya pasadas a RGBA (filas de arriba abajo). */
   | { t: 'rgbd'; width: number; height: number; rgba: Uint8ClampedArray; error?: { media: number; max: number; n: number }; hz: number; ms: number; desglose?: string }
@@ -43,6 +48,18 @@ export type FromWorker =
   | { t: 'csv'; text: string; scene: string }
   | { t: 'mcap'; bytes: Uint8Array; scene: string; resumen: string }
   | { t: 'error'; msg: string };
+
+// modelos compilados (MJB) en Cache Storage, por su huella (hito 17): el UR5e con su cámara arranca en < 1 s
+if (typeof caches !== 'undefined')
+  registrarCacheCompilados({
+    async leer(clave) {
+      const r = await (await caches.open('darsena-compilados')).match(`/compilados/${clave}`);
+      return r ? new Uint8Array(await r.arrayBuffer()) : null;
+    },
+    async guardar(clave, mjb) {
+      await (await caches.open('darsena-compilados')).put(`/compilados/${clave}`, new Response(Uint8Array.from(mjb)));
+    },
+  });
 
 let runner: SimRunner | null = null;
 let ros: RosBridge | null = null;
@@ -267,6 +284,8 @@ function paso() {
   }
 }
 
+const capas: CapasDepuracion = { marcos: false, cdm: false, inercias: false, contactos: false };
+
 /** Manda a la vista las poses y las cifras (unas 60 veces por segundo de pared). */
 function frame() {
   const r = runner;
@@ -281,7 +300,8 @@ function frame() {
   const xmat = Float64Array.from(s.data.geom_xmat as Float64Array);
   const scan = r.lastScan ? Float32Array.from(r.lastScan) : null;
   const robot = s.bodies.has('robot') ? s.bodyPose('robot') : null;
-  post({ t: 'frame', time: s.time + (runner?.relojBase ?? 0), xpos, xmat, robot, scan, physHz: e.hz, rtf: e.rtf, reloj: e, aislado, ros: ros?.status() ?? null }, [xpos.buffer, xmat.buffer]);
+  const depuracion = Object.values(capas).some(Boolean) ? datosDepuracion(s, capas) : undefined;
+  post({ t: 'frame', time: s.time + (runner?.relojBase ?? 0), xpos, xmat, robot, scan, physHz: e.hz, rtf: e.rtf, reloj: e, aislado, ros: ros?.status() ?? null, depuracion }, [xpos.buffer, xmat.buffer]);
 }
 
 const bucle = new Bucle({ get dt() { return runner?.sim.dt ?? 0.002; }, paso, puedeAvanzar: () => runner?.puedeAvanzar() ?? true }, plataformaWorker(), frame);
@@ -318,7 +338,8 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
     } else if (m.t === 'fallo') {
       const error = runner?.inyectarFallo(m.texto);
       if (error) post({ t: 'error', msg: error });
-    } else if (m.t === 'experimento') Object.assign(experimento, { sinCamara: m.sinCamara, sinVista: m.sinVista });
+    } else if (m.t === 'depuracion') Object.assign(capas, m.capas);
+    else if (m.t === 'experimento') Object.assign(experimento, { sinCamara: m.sinCamara, sinVista: m.sinVista });
     else if (m.t === 'speed') {
       bucle.velocidad = m.speed;
       bucle.pausado = m.paused;
@@ -353,6 +374,20 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
         ros = b;
         if (runner) runner.ros = publicador();
         await conectarMandos(b, () => runner);
+        // /darsena/pausa y /darsena/paso (hito 17)
+        await conectarServicios(b, {
+          pausar(si) {
+            bucle.pausado = si;
+            bucle.resincronizar();
+            const t = (runner?.relojBase ?? 0) + (runner?.sim.time ?? 0);
+            return si ? `en pausa en t = ${t.toFixed(3)} s` : `en marcha desde t = ${t.toFixed(3)} s`;
+          },
+          paso() {
+            if (!bucle.pausado || !runner) return { ok: false, mensaje: 'la simulación no está en pausa: /darsena/pausa true' };
+            paso();
+            return { ok: true, mensaje: `t = ${(runner.relojBase + runner.sim.time).toFixed(4)} s` };
+          },
+        });
       }
     }
   } catch (err) {
