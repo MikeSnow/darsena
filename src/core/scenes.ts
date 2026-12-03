@@ -171,6 +171,16 @@ export const MESA_Z = 0.4;
 export function armTable(urdf: string, dt = 0.002) {
   const r = parseUrdf(urdf);
   const m = urdfToMjcf(r, { basePos: [0, 0, MESA_Z], fingerFriction: '2 0.05 0.002' });
+  // sensores de fuerza que el URDF no describe: fuerza/par en la muñeca (entre mano y brida) y tacto en cada dedo
+  const conSite = (cuerpo: string, site: string) => {
+    const i = m.bodies.indexOf(`<body name="${cuerpo}"`);
+    if (i < 0) return;
+    const fin = m.bodies.indexOf('>', i) + 1;
+    m.bodies = m.bodies.slice(0, fin) + site + m.bodies.slice(fin);
+  };
+  conSite('mano', '<site name="ft_muneca" pos="0 0 0"/>');
+  conSite('dedo_izq', '<site name="tacto_izq" type="box" pos="0 0.006 0.03" size="0.011 0.008 0.031" rgba="0 1 0 0"/>');
+  conSite('dedo_der', '<site name="tacto_der" type="box" pos="0 -0.006 0.03" size="0.011 0.008 0.031" rgba="0 1 0 0"/>');
   return `<mujoco model="${r.name}">
   <!-- URDF usa radianes: sin esto MJCF leería los límites de las articulaciones en grados -->
   <compiler angle="radian"/>
@@ -191,7 +201,7 @@ ${m.bodies}
   <equality>
     ${m.equality}
   </equality>
-  <sensor>${m.sensors}<framepos name="pos_cubo" objtype="body" objname="cubo"/><framepos name="pos_tcp" objtype="body" objname="pinza_tcp"/></sensor>
+  <sensor>${m.sensors}<force name="fuerza_muneca" site="ft_muneca"/><torque name="par_muneca" site="ft_muneca"/><touch name="tacto_izq" site="tacto_izq"/><touch name="tacto_der" site="tacto_der"/><framepos name="pos_cubo" objtype="body" objname="cubo"/><framepos name="pos_tcp" objtype="body" objname="pinza_tcp"/></sensor>
 </mujoco>`;
 }
 

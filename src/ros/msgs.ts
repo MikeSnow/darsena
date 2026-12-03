@@ -24,6 +24,7 @@ export const TYPES = {
   NavSatFix: 'sensor_msgs::msg::dds_::NavSatFix_',
   JointState: 'sensor_msgs::msg::dds_::JointState_',
   PoseStamped: 'geometry_msgs::msg::dds_::PoseStamped_',
+  WrenchStamped: 'geometry_msgs::msg::dds_::WrenchStamped_',
   Range: 'sensor_msgs::msg::dds_::Range_',
   Bool: 'std_msgs::msg::dds_::Bool_',
   UInt16: 'std_msgs::msg::dds_::UInt16_',
@@ -93,6 +94,13 @@ export function encodePoseStamped(m: { stamp: Time; frame: string; p: ArrayLike<
   const w = new CdrWriter(96);
   header(w, m.stamp, m.frame);
   return w.f64s(m.p).f64s(m.q).bytes();
+}
+
+/** geometry_msgs/WrenchStamped (fuerza y par). */
+export function encodeWrenchStamped(m: { stamp: Time; frame: string; force: ArrayLike<number>; torque: ArrayLike<number> }) {
+  const w = new CdrWriter(96);
+  header(w, m.stamp, m.frame);
+  return w.f64s(m.force).f64s(m.torque).bytes();
 }
 
 /** sensor_msgs/Range (radiation_type 1 = infrarrojo: un ToF). */

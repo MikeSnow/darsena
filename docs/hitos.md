@@ -100,7 +100,8 @@ Problemas resueltos por el camino:
 - «Grabar datos»: un CSV con cada medida (IMU, GPS, odometría, pose cenital) junto a su verdad, para practicar estimación en Python (por ejemplo, un Kalman con la IMU simulada). En la app Android se guarda con el puente de Próxima.
 
 ## Criterios comunes
-- **Un ejemplo ROS 2 por hito con un solo comando desde Windows**: `ejemplos\ejecutar.cmd <ejemplo>`. Arranca el puente si no está en marcha, Dársena sin interfaz (una sola simulación: cierra las anteriores) y la parte ROS en WSL, y devuelve el código de salida del ejemplo.
-- **Tests automáticos**: física frente a soluciones analíticas, estadística del ruido de cada sensor, repetibilidad bit a bit, latencia del puente (`npm run e2e`) y cada vehículo, brazo y laboratorio frente a su modelo.
+- **Un ejemplo ROS 2 por hito con un solo comando desde Windows**: `ejemplos\ejecutar.cmd <ejemplo>`: `latencia` (hito 0), `imu` (1), `nav2` y `nav2-ackermann` (2), `brazo` (3), `acople` y `acople-orbita` (4). Arranca el puente si no está en marcha, Dársena sin interfaz (una sola simulación: cierra las anteriores) y la parte ROS en WSL, y devuelve el código de salida del ejemplo.
+- **Sensores de contacto y fuerza** (brazo): fuerza/par en la muñeca (`/ft_muneca`, 500 Hz, deriva del cero, ruido y saturación) y tacto en cada dedo (`/pinza/tacto_*`). Los tests comprueban que el tacto solo detecta el cubo agarrado, que la muñeca nota exactamente su peso al levantarlo (±20 %) y la σ del ruido.
+- **Tests automáticos**: física frente a soluciones analíticas, estadística del ruido de cada sensor (IMU, GPS, lidar, cámara en píxeles, odometría, fuerza/par), repetibilidad bit a bit, latencia del puente (`npm run e2e`) y cada vehículo, brazo y laboratorio frente a su modelo.
 - **Documentación en español; repos sin datos personales**: correo noreply y el hook `pre-commit`.
 - **Atalaya**: comprobación diaria (tests, tipos y web, rendimiento ≥ 500 Hz) y release manual con la web en GitHub Pages, con los workflows públicos de `atalaya-ci`.
