@@ -504,7 +504,12 @@ Lo aprendido:
 - **En lockstep, el `/clock` de la frontera puede llegar antes que las medidas de ese instante**: el controlador tiene que esperar a tenerlas.
 
 Pendiente:
-- La versión del Go2 es una marcha en lazo abierto (va a la mitad de la velocidad pedida), no una política entrenada.
+- ~~La marcha del Go2 iba en lazo abierto, a la mitad de la velocidad pedida~~: en el hito 17 pasa a lazo cerrado.
+  - Un PI sobre la velocidad del cuerpo (vx, vy, ωz) corrige la velocidad pedida al patrón de pasos.
+  - La cadera tiene en cuenta el desplazamiento del muslo: sin eso, al ir de lado un pie subía y el otro bajaba, y el cuerpo rodaba.
+  - Se compensa el alabeo del cuerpo.
+
+  Resultado (`tests/cuadrupedo.test.ts`): 0,403 m/s de los 0,4 pedidos, 0,600 rad/s de los 0,6 y 0,200 m/s de lado de los 0,2. Por ROS (`ejecutar.cmd go2`), 3,19 m en 8 s y 212° en 6 s. Sigue sin ser una política entrenada.
 - El dron usa el estado verdadero, no el estimador de su firmware.
 
 ## Hito 14 · Gestor de escenarios: hecho

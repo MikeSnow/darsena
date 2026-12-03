@@ -2,7 +2,8 @@
 robot real) y comprobación con /odom.
 
   python3 ejemplos/go2/andar.py
-Sale con 0 si avanza más de 1 m, gira más de 45° y sigue de pie (cuerpo a más de 20 cm del suelo).
+Sale con 0 si avanza lo pedido (3,2 m) y gira lo pedido (206°) a ±15 % y sigue de pie (cuerpo a más de 20 cm del suelo):
+la marcha va en lazo cerrado con la velocidad del cuerpo (hito 17).
 """
 import math
 import sys
@@ -19,8 +20,19 @@ class Andar(Node):
     def __init__(self):
         super().__init__('go2_andar', parameter_overrides=[rclpy.parameter.Parameter('use_sim_time', value=True)])
         self.odom = None
-        self.create_subscription(Odometry, '/odom', lambda m: setattr(self, 'odom', m), qos_profile_sensor_data)
+        self.rumbo = None  # acumulado, sin envolver a ±180°
+        self.create_subscription(Odometry, '/odom', self.al_odom, qos_profile_sensor_data)
         self.pub = self.create_publisher(Twist, '/cmd_vel', 10)
+
+    def al_odom(self, m):
+        q = m.pose.pose.orientation
+        th = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+        if self.rumbo is None:
+            self.rumbo = th
+        else:
+            prev = math.atan2(math.sin(self.rumbo), math.cos(self.rumbo))
+            self.rumbo += math.atan2(math.sin(th - prev), math.cos(th - prev))
+        self.odom = m
 
     def pose(self):
         p = self.odom.pose.pose
@@ -50,15 +62,17 @@ def main():
     print(f'· de pie: cuerpo a {z0:.3f} m', flush=True)
     n.mandar(0.4, 0.0, 8.0)
     x1, y1, z1, th1 = n.pose()
+    r1 = n.rumbo
     avance = math.hypot(x1 - x0, y1 - y0)
     print(f'· trote 8 s a 0,4 m/s: {avance:.2f} m (cuerpo a {z1:.3f} m)', flush=True)
     n.mandar(0.2, 0.6, 6.0)
     x2, y2, z2, th2 = n.pose()
-    giro = math.degrees(abs(math.atan2(math.sin(th2 - th1), math.cos(th2 - th1))))
+    r2 = n.rumbo
+    giro = math.degrees(abs(r2 - r1))
     print(f'· giro 6 s a 0,6 rad/s: {giro:.0f}° (cuerpo a {z2:.3f} m)', flush=True)
     n.mandar(0.0, 0.0, 2.0)
     _, _, z3, _ = n.pose()
-    ok = avance > 1.0 and giro > 45 and min(z1, z2, z3) > 0.2
+    ok = abs(avance - 3.2) < 0.15 * 3.2 and abs(giro - 206) < 0.15 * 206 and min(z1, z2, z3) > 0.2
     print(f"{'✓' if ok else '✗'} Go2: avanza {avance:.2f} m, gira {giro:.0f}° y {'sigue de pie' if min(z1, z2, z3) > 0.2 else 'se ha caído'}", flush=True)
     rclpy.shutdown()
     sys.exit(0 if ok else 1)
