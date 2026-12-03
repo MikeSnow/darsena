@@ -60,6 +60,11 @@ export interface Ficha {
    * del robot real). Se aplican al cargar; el fichero descargado no se toca.
    */
   parches?: { buscar: string; poner: string; motivo: string; /** Sobre el URDF (por defecto) o el MJCF que sale de él. */ en?: 'mjcf' }[];
+  /**
+   * Ajustes de contacto por tipo (hito 17, src/core/contactos.ts): textos que contienen los nombres de los cuerpos
+   * de cada tipo (p. ej. «pad» en las almohadillas de una pinza).
+   */
+  contactos?: Partial<Record<'agarre' | 'ruedas' | 'patas', string[]>>;
   /** Postura inicial (articulación → posición), si no la da un keyframe del modelo. */
   postura?: Record<string, number>;
   /** Pose de la base sobre el suelo [m, rad] cuando se pone solo en una escena. */

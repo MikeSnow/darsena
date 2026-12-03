@@ -69,6 +69,10 @@ export function diffDriveRoom(dt = 0.002, sensores3d = false) {
       <body name="rueda_der" pos="0 -0.14 -0.01"><joint name="eje_der" type="hinge" axis="0 1 0"/>
         <geom type="cylinder" size="0.05 0.015" euler="90 0 0" mass="0.2" friction="1.2 0.01 0.001" rgba="0.1 0.1 0.1 1"/></body>
       <geom name="loca" type="sphere" pos="-0.12 0 -0.04" size="0.02" mass="0.05" friction="0.01 0.001 0.0001"/>
+      <!-- hito 17: tope delante (una bola 2 mm por encima del suelo); sin él, el robot cabeceaba hasta 12° al frenar y
+           el lidar 2D (a 13 cm del suelo) veía el suelo como un obstáculo a 1–2 m: Nav2 se atascaba una de cada tres
+           veces. Apoyada del todo, con cuatro apoyos las ruedas perderían carga y tracción. -->
+      <geom name="tope_delante" type="sphere" pos="0.12 0 -0.038" size="0.02" mass="0.05" friction="0.01 0.001 0.0001"/>
     </body>
     <site name="marca_1" pos="3.0 0.5 0.3" size="0.03" rgba="0 1 0 1"/>
     <site name="marca_2" pos="3.0 -0.5 0.3" size="0.03" rgba="0 1 0 1"/>

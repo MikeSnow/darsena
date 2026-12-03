@@ -80,6 +80,14 @@
         <div class="stat"><span>fotos por segundo</span><span id="rgbd-hz">—</span></div>
         <p class="nota">Una D435 del catálogo de sensores: 640×480 a 30 Hz de tiempo simulado, profundidad con el error de su hoja de datos (σ = 1 mm + 0,01·z²: el 2 % a 2 m), huecos y cuantización de 1 mm. Por ROS, como realsense2_camera: /camera/camera/color/image_raw (rgb8), /camera/camera/depth/image_rect_raw (16UC1, mm), sus camera_info y /tf_static. La segmentación va en /camera/camera/darsena/etiquetas. El lidar 3D es una VLP-16 (16 canales × 1800, 10 Hz) en /velodyne_points.</p>
       </div>
+      <h2>Depuración</h2>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
+        <label style="display:flex;gap:6px;align-items:center"><input id="dep-marcos" type="checkbox" style="width:auto" /> Marcos (TF)</label>
+        <label style="display:flex;gap:6px;align-items:center"><input id="dep-cdm" type="checkbox" style="width:auto" /> Centros de masa</label>
+        <label style="display:flex;gap:6px;align-items:center"><input id="dep-inercias" type="checkbox" style="width:auto" /> Inercias</label>
+        <label style="display:flex;gap:6px;align-items:center"><input id="dep-contactos" type="checkbox" style="width:auto" /> Contactos y fuerzas</label>
+      </div>
+      <p class="nota" id="dep-resumen">Ejes x rojo, y verde, z azul. Centro de masa del conjunto en blanco. Inercia: la caja maciza equivalente. Flechas: fuerza normal de contacto (1 cm por newton).</p>
       <h2>Tiempo</h2>
       <div class="stat"><span>tiempo simulado</span><span id="t">—</span></div>
       <div class="stat"><span>paso de física</span><span id="dt">—</span></div>

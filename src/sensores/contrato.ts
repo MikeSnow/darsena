@@ -13,12 +13,16 @@ export interface TopicContrato {
   /** false: el driver lo publica, pero no es imprescindible (p. ej. tipos propios del fabricante). */
   obligatorio?: boolean;
   motivo?: string;
+  /** Frecuencia nominal [Hz] (la comprueba comprobar.py con las marcas de tiempo). */
+  hz?: number;
 }
 export interface Contrato {
   driver: string;
   fuente: string[];
   topics: TopicContrato[];
   marcos?: string[];
+  /** Servicios que ofrece (los de Dársena: /darsena/pausa y /darsena/paso). */
+  servicios?: { nombre: string; tipo: string }[];
 }
 /** Lo que se observa de un topic publicado (en Dársena o en el grafo ROS). */
 export interface Publicado {

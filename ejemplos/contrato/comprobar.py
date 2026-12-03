@@ -82,7 +82,8 @@ def main():
             v['n'] += 1
             if v['primero'] is None:
                 v['primero'] = m
-            h = getattr(m, 'header', None)
+            # el sello de la cabecera; /clock (rosgraph_msgs/Clock) no tiene: su propio campo clock
+            h = getattr(m, 'header', None) or (type('H', (), {'stamp': m.clock}) if hasattr(m, 'clock') else None)
             if h is not None:
                 v['sellos'].append(h.stamp.sec + h.stamp.nanosec / 1e9)
         try:

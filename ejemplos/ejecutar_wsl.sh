@@ -2,7 +2,7 @@
 # Parte ROS de cada ejemplo (la llama ejecutar.cmd desde Windows). Espera al puente y a Dársena y lanza el ejemplo.
 set -eo pipefail
 cd "$(dirname "$0")/.."
-EJEMPLO="${1:?uso: ejecutar_wsl.sh <imu|eco|nav2|nav2-ackermann|brazo|brazo-mallas|acople|acople-orbita|acople-real|acople-fallo|dos-cazas|control|ur5e|sensores|nav2-recarga|cubesat|servicio|ur5e-pick|ur5e-mover|crazyflie|go2|turtlebot3|estacion|inspeccion|paridad|lazo-1khz>}"
+EJEMPLO="${1:?uso: ejecutar_wsl.sh <imu|eco|nav2|nav2-ackermann|brazo|brazo-mallas|acople|acople-orbita|acople-real|acople-fallo|dos-cazas|control|ur5e|sensores|nav2-recarga|cubesat|servicio|ur5e-pick|ur5e-mover|crazyflie|pausa-nav2|pausa-moveit|autodescripcion|go2|turtlebot3|estacion|inspeccion|paridad|lazo-1khz>}"
 set +u
 source /opt/ros/jazzy/setup.bash
 set -u
@@ -43,6 +43,27 @@ case "$EJEMPLO" in
   cubesat) python3 ejemplos/cubesat/control.py --hasta 11400 || RES=$? ;;
   servicio) python3 ejemplos/servicio/capturar.py || RES=$? ;;
   crazyflie) python3 ejemplos/crazyflie/puntos.py || RES=$? ;;
+  pausa-nav2)
+    # hito 17: pausa y paso a paso desde ROS con Nav2 navegando
+    setsid bash ejemplos/nav2/lanzar.sh diferencial > /tmp/darsena_nav2.log 2>&1 &
+    until grep -q "Managed nodes are active" /tmp/darsena_nav2.log 2>/dev/null; do sleep 1; done
+    python3 ejemplos/servicios/pausa_paso.py --a-los 3 --pausa 6 --pasos 50 &
+    PAUSA=$!
+    python3 ejemplos/nav2/ir_a.py 2.2 1.5 || RES=$?
+    wait $PAUSA || RES=$?
+    ;;
+  pausa-moveit)
+    # hito 17: pausa y paso a paso desde ROS con MoveIt moviendo el UR5e
+    set +u
+    source "$HOME/darsena_ws/install/setup.bash"
+    set -u
+    ros2 launch ejemplos/ur5e/moveit.launch.py entorno:=sim > /tmp/darsena_ur5e.log 2>&1 &
+    until grep -q "You can start planning now" /tmp/darsena_ur5e.log 2>/dev/null; do sleep 1; done
+    python3 ejemplos/servicios/pausa_paso.py --a-los 4 --pausa 6 --pasos 50 &
+    PAUSA=$!
+    python3 ejemplos/ur5e/mover.py || RES=$?
+    wait $PAUSA || RES=$?
+    ;;
   go2) python3 ejemplos/go2/andar.py || RES=$? ;;
   inspeccion) python3 ejemplos/rpo/inspeccion.py --hasta 6200 || RES=$? ;;
   turtlebot3)
@@ -113,6 +134,10 @@ case "$EJEMPLO" in
   sensores)
     # hito 15: los sensores del catálogo del mástil cumplen el contrato de sus drivers (ouster-ros, ublox_dgnss)
     python3 ejemplos/contrato/comprobar.py contratos/ouster-ros-os1.json contratos/ublox_dgnss-f9p.json || RES=$?
+    ;;
+  autodescripcion)
+    # hito 17: el contrato que Dársena genera de sus fichas (npm run modelo -- describir), comprobado contra el grafo vivo
+    python3 ejemplos/contrato/comprobar.py bench/.autodescripcion.json --segundos 6 || RES=$?
     ;;
   paridad)
     # hito 16: se captura el grafo de la simulación (como se capturaría el del robot real) y se compara, sin ROS,

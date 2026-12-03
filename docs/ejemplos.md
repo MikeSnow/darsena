@@ -25,3 +25,11 @@ Cada ejemplo tiene su escenario en `escenarios/` (lo corre `npm test`), su parte
 | Ejemplo | Qué hace | Resultado |
 |---|---|---|
 | `acople` | El robot de 04-robot-rpo acopla en la mesa con la API real (`api-rpo.md`) | acopla (hito 5) |
+
+## Depuración y paridad (hito 17)
+
+| Ejemplo | Qué hace | Resultado |
+|---|---|---|
+| `pausa-nav2` | Nav2 navega mientras `pausa_paso.py` pausa la simulación por `/darsena/pausa`, avanza 50 pasos por `/darsena/paso` y la reanuda | `/clock` se para, avanza 100 ms y Nav2 llega (SUCCEEDED) |
+| `pausa-moveit` | Lo mismo con MoveIt moviendo el UR5e | las 4 posturas, < 1 mrad |
+| `autodescripcion` | Genera el contrato ROS del TurtleBot3 en el almacén a partir de sus fichas (`npm run modelo -- describir`) y lo comprueba en vivo | los 5 topics, con su tipo, marco, tasa y QoS |
