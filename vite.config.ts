@@ -5,7 +5,11 @@ export default defineConfig({
   base: './',
   worker: { format: 'es' },
   // los .wasm de MuJoCo y de Zenoh se sirven tal cual (preempaquetarlos los rompe)
-  optimizeDeps: { exclude: ['@mujoco/mujoco', '@eclipse-zenoh/zenoh-ts'] },
+  optimizeDeps: {
+    exclude: ['@mujoco/mujoco', '@eclipse-zenoh/zenoh-ts'],
+    // …pero sus dependencias CommonJS sí, para que el navegador las pueda importar como ESM
+    include: ['@eclipse-zenoh/zenoh-ts > channel-ts', '@eclipse-zenoh/zenoh-ts > typed-duration', '@eclipse-zenoh/zenoh-ts > @thi.ng/leb128', '@eclipse-zenoh/zenoh-ts > base64-arraybuffer', '@eclipse-zenoh/zenoh-ts > tslog', '@eclipse-zenoh/zenoh-ts > uuid'],
+  },
   build: { target: 'es2022', chunkSizeWarningLimit: 2000 },
   server: { port: 5175 },
 });

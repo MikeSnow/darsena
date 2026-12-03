@@ -31,6 +31,9 @@
         <option value="cuadrupedo">Cuadrúpedo (rendimiento)</option>
       </select>
       <p class="nota">Conduce con <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o las flechas. Arrastra para girar la vista.</p>
+      <h2>Cámara del robot</h2>
+      <canvas id="camara" width="320" height="240" style="width:100%;border-radius:8px;background:#000"></canvas>
+      <p class="nota">320×240 a 10 Hz con distorsión barril (k₁ = −0,25) y ruido de sensor. Se publica en /camera/image_raw y /camera/camera_info.</p>
       <h2>Tiempo</h2>
       <div class="stat"><span>tiempo simulado</span><span id="t">—</span></div>
       <div class="stat"><span>paso de física</span><span id="dt">—</span></div>

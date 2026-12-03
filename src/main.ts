@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { FromWorker, GeomInfo, ToWorker } from './worker';
+import { DEFAULT_CAMERA, RenderedCamera } from './view/camera';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
@@ -65,6 +66,13 @@ function geomMesh(g: GeomInfo): THREE.Mesh | null {
 
 // ---------- mensajes del Worker
 let lastScan: Float32Array | null = null;
+// cámara del robot: se renderiza a 10 Hz con distorsión y ruido, se muestra en el panel y se publica en ROS
+const rcam = new RenderedCamera(DEFAULT_CAMERA);
+const camCtx = $<HTMLCanvasElement>('camara').getContext('2d')!;
+let camPose: { p: number[]; R: number[] } | null = null;
+let simTime = 0;
+let lastCapture = -1;
+let rosOn = false;
 let robotPose: THREE.Matrix4 | null = null;
 worker.onmessage = (e: MessageEvent<FromWorker>) => {
   const m = e.data;
@@ -89,11 +97,14 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
       robotPose = new THREE.Matrix4().compose(new THREE.Vector3(...m.robot.p), new THREE.Quaternion(x, y, z, w), new THREE.Vector3(1, 1, 1));
     } else robotPose = null;
     lastScan = m.scan;
+    camPose = m.cam;
+    simTime = m.time;
+    rosOn = !!m.ros;
     $('t').textContent = `${m.time.toFixed(2)} s`;
     $('hz').textContent = `${Math.round(m.physHz)} Hz`;
     $('rtf').textContent = `${m.rtf.toFixed(2)}×`;
     $('ros').textContent = m.ros
-      ? `conectado · ${m.ros.hashes} tipos conocidos · ${m.ros.sent} enviados · ${m.ros.received} recibidos${m.ros.pending.length ? ` · esperando hash de: ${m.ros.pending.map((p) => p.split('::')[2]).join(', ')}` : ''}`
+      ? `conectado · ${m.ros.hashes} tipos conocidos · ${m.ros.sent} enviados · ${m.ros.received} recibidos${m.ros.pending.length ? ` · esperando hash de: ${m.ros.pending.map((p) => p.split('::')[3].replace(/_$/, '')).join(', ')}` : ''}`
       : 'sin conectar';
   } else if (m.t === 'bench') {
     $('bench').textContent = `${m.steps} pasos en ${m.ms.toFixed(0)} ms → ${Math.round(m.hz)} Hz`;
@@ -153,8 +164,23 @@ function resize() {
     camera.updateProjectionMatrix();
   }
 }
+function captureCamera() {
+  if (!camPose || simTime - lastCapture < 0.1) return;
+  lastCapture = simTime;
+  scanPts.visible = false; // el barrido del lidar no lo ve la cámara
+  rcam.setPose(camPose.p, camPose.R);
+  rcam.capture(renderer, scene);
+  rcam.draw(camCtx);
+  if (rosOn) {
+    const c = rcam.m;
+    const rgb = rcam.rgb();
+    worker.postMessage({ t: 'image', stamp: simTime, width: c.width, height: c.height, rgb, fx: c.fx, fy: c.fy, cx: c.cx, cy: c.cy, dist: [...c.dist] } satisfies ToWorker, [rgb.buffer]);
+  }
+}
+
 renderer.setAnimationLoop(() => {
   resize();
+  captureCamera();
   teleop();
   updateScan();
   controls.update();

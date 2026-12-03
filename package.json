@@ -7,7 +7,8 @@
     "build": "vite build",
     "test": "vitest run",
     "typecheck": "tsc -p .",
-    "bench": "node bench/bench-mujoco.mjs"
+    "bench": "node bench/bench-mujoco.mjs",
+    "e2e": "rolldown bench/puente-e2e.ts --platform node --format esm --external @eclipse-zenoh/zenoh-ts --file bench/.e2e.mjs && node bench/.e2e.mjs"
   },
   "license": "Apache-2.0",
   "type": "module",
