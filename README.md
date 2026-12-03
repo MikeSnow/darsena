@@ -14,6 +14,7 @@ npm install
 npm run dev        # http://localhost:5175
 npm test           # física frente a soluciones analíticas, estadística de sensores, CDR y repetición
 npm run bench      # rendimiento de la física en Node
+npm run headless   # la misma simulación sin navegador, conectada a ROS 2 (--escena, --semilla, --velocidad, --duracion)
 ```
 Para conducir el robot diferencial: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o las flechas.
 
@@ -32,6 +33,7 @@ Dársena publica `/clock`, `/imu`, `/scan`, `/odom` y `/tf`, y escucha `/cmd_vel
 
 Ejemplos (en WSL, con `source /opt/ros/jazzy/setup.bash` y `export RMW_IMPLEMENTATION=rmw_zenoh_cpp`):
 - `python3 ejemplos/sesgo_imu.py`: estima el sesgo y el ruido del giróscopo simulado.
+- `bash ejemplos/nav2/lanzar.sh` + `python3 ejemplos/nav2/ir_a.py 2.0 -1.0`: Nav2 con SLAM sobre el robot diferencial.
 - `python3 ejemplos/eco.py` + `npm run e2e`: mide la latencia del puente. Resultado de referencia: ≈ 0,9 ms por sentido.
 
 Dársena también publica `/camera/image_raw` y `/camera/camera_info`: una cámara de 320×240 con distorsión y ruido.

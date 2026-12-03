@@ -17,6 +17,7 @@ export const TYPES = {
   TFMessage: 'tf2_msgs::msg::dds_::TFMessage_',
   Odometry: 'nav_msgs::msg::dds_::Odometry_',
   Twist: 'geometry_msgs::msg::dds_::Twist_',
+  TwistStamped: 'geometry_msgs::msg::dds_::TwistStamped_',
   PointStamped: 'geometry_msgs::msg::dds_::PointStamped_',
   Image: 'sensor_msgs::msg::dds_::Image_',
   CameraInfo: 'sensor_msgs::msg::dds_::CameraInfo_',
@@ -107,6 +108,20 @@ export function decodeTwist(b: Uint8Array) {
   const r = new CdrReader(b);
   return { linear: [r.f64(), r.f64(), r.f64()], angular: [r.f64(), r.f64(), r.f64()] };
 }
+/** geometry_msgs/TwistStamped: cabecera (que se descarta) + Twist. */
+export function decodeTwistStamped(b: Uint8Array) {
+  const r = new CdrReader(b);
+  r.i32();
+  r.u32();
+  r.str();
+  return { linear: [r.f64(), r.f64(), r.f64()], angular: [r.f64(), r.f64(), r.f64()] };
+}
+export function encodeTwistStamped(t: { stamp: Time; frame: string; linear: number[]; angular: number[] }) {
+  const w = new CdrWriter(96);
+  header(w, t.stamp, t.frame);
+  return w.f64s(t.linear).f64s(t.angular).bytes();
+}
+
 export function encodeTwist(t: { linear: number[]; angular: number[] }) {
   return new CdrWriter(56).f64s(t.linear).f64s(t.angular).bytes();
 }
