@@ -1,0 +1,8 @@
+{
+  "nombre": "acople en la órbita de verdad (J2, arrastre, radiación, propelente)",
+  "escena": "orbita_real",
+  "semilla": 1,
+  "controlador": "acople",
+  "duracion": 120,
+  "exito": { "acoplado": true }
+}

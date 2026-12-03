@@ -1,0 +1,8 @@
+{
+  "nombre": "acople en la mesa de aire con el guiado PD",
+  "escena": "mesa_rpo",
+  "semilla": 1,
+  "controlador": "acople",
+  "duracion": 60,
+  "exito": { "acoplado": true, "tMax": 40 }
+}

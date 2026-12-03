@@ -87,6 +87,9 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     $('ros').textContent = m.ros
       ? `conectado · ${m.ros.hashes} tipos conocidos · ${m.ros.sent} enviados · ${m.ros.received} recibidos${m.ros.pending.length ? ` · esperando hash de: ${m.ros.pending.map((p) => p.split('::')[3].replace(/_$/, '')).join(', ')}` : ''}`
       : 'sin conectar';
+  } else if (m.t === 'mcap') {
+    guardar(`darsena-${m.scene}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.mcap`, m.bytes, 'application/octet-stream');
+    $('mcap-nota').textContent = `Grabado: ${m.resumen}`;
   } else if (m.t === 'csv') {
     guardar(`darsena-${m.scene}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.csv`, m.text);
   } else if (m.t === 'rgbd') {
@@ -174,6 +177,12 @@ $('fallo-btn').onclick = () => {
 };
 $('bench-btn').onclick = () => send({ t: 'bench', steps: 20000 });
 let grabando = false;
+let grabandoMcap = false;
+$('mcap-btn').onclick = () => {
+  grabandoMcap = !grabandoMcap;
+  send({ t: 'mcap', on: grabandoMcap });
+  $('mcap-btn').textContent = grabandoMcap ? '■ Parar y descargar MCAP' : '● Grabar MCAP (Foxglove, ros2 bag)';
+};
 $('grabar-btn').onclick = () => {
   grabando = !grabando;
   send({ t: 'grabar', on: grabando });
@@ -181,7 +190,7 @@ $('grabar-btn').onclick = () => {
 };
 
 /** Descarga un fichero; dentro de la app Android de Próxima usa su puente (los WebView no descargan blobs). */
-function guardar(nombre: string, texto: string) {
+function guardar(nombre: string, texto: string | Uint8Array, tipo = 'text/csv') {
   type Puente = { saveText(n: string, m: string, t: string): void };
   const w = window as unknown as { ProximaAndroid?: Puente; parent: { ProximaAndroid?: Puente } };
   const puente = w.ProximaAndroid ?? (() => {
@@ -191,9 +200,9 @@ function guardar(nombre: string, texto: string) {
       return undefined;
     }
   })();
-  if (puente) return puente.saveText(nombre, 'text/csv', texto);
+  if (puente && typeof texto === 'string') return puente.saveText(nombre, tipo, texto);
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([texto], { type: 'text/csv' }));
+  a.href = URL.createObjectURL(new Blob([texto as BlobPart], { type: tipo }));
   a.download = nombre;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -203,7 +212,9 @@ function guardar(nombre: string, texto: string) {
 async function local() {
   const r = await fetch('./api/estado', { cache: 'no-store' }).catch(() => null);
   if (!r?.ok) return; // web pública o servidor de desarrollo: sin API local
-  const e = (await r.json()) as { puente: boolean; router: boolean };
+  const e = (await r.json()) as { puente: boolean; router: boolean; wsUrl?: string };
+  // la URL que de verdad responde (si WSL dejó de reenviar localhost, la de su IP)
+  if (e.wsUrl && !rosUrl && $<HTMLInputElement>('ros-url').value === 'ws://localhost:10000') $<HTMLInputElement>('ros-url').value = e.wsUrl;
   $('local').hidden = false;
   $('local-puente').textContent = e.puente ? 'en marcha' : e.router ? 'arrancando…' : 'parado';
   $('local-puente-btn').hidden = e.puente;
@@ -252,6 +263,8 @@ function encuadrar(escena: string) {
     mesa_rpo: [[-0.55, -0.75, 0.8], [0, 0, 0]],
     orbita_rpo: [[-2.5, -5.5, 3], [0, -1.5, 0]],
     orbita_real: [[-2.5, -5.5, 3], [0, -1.5, 0]],
+    orbita_dos: [[-6, -2, 4], [0, 0, 0]],
+    brazo_mallas: [[1.3, -1.1, 1.2], [0.3, 0, 0.55]],
     brazo: [[1.3, -1.1, 1.2], [0.3, 0, 0.55]],
     dron: [[-4, -6, 4], [0, 0, 1]],
     ackermann: [[-4, -5, 4], [0, 0, 0.2]],

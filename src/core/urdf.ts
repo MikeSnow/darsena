@@ -1,6 +1,7 @@
 // URDF → MJCF: el mismo fichero que usan MoveIt y RViz describe el robot en Dársena.
 // Soporta eslabones con inercia, articulaciones revolute/continuous/prismatic/fixed con límites y amortiguamiento,
 // colisiones primitivas (box, cylinder, sphere), colores de los visuales y articulaciones «mimic».
+import { Malla, mallaMjcf } from './mallas';
 import { XMLParser } from 'fast-xml-parser';
 
 type V3 = [number, number, number];
@@ -103,10 +104,17 @@ export interface MjcfOptions {
   gravComp?: boolean;
   /** Colisiones del robot consigo mismo (por defecto no: solo con el entorno, como en la mayoría de simuladores). */
   selfCollide?: boolean;
+  /**
+   * Mallas de las colisiones (<mesh filename="…">), ya leídas: por la ruta tal como aparece en el URDF o por el
+   * nombre del fichero (sin carpetas ni package://). STL o GLB (ver mallas.ts).
+   */
+  mallas?: Record<string, Malla>;
 }
 
-/** Fragmentos MJCF (cuerpos, actuadores, igualdades y sensores) para insertar en una escena. */
+/** Fragmentos MJCF (cuerpos, actuadores, igualdades, sensores y mallas) para insertar en una escena. */
 export function urdfToMjcf(r: UrdfRobot, o: MjcfOptions = {}) {
+  const assets: string[] = [];
+  const buscarMalla = (ruta: string) => o.mallas?.[ruta] ?? o.mallas?.[ruta.split(/[\\/]/).pop()!];
   const kp = o.kp ?? 400;
   const kv = o.kv ?? 40;
   const kpP = o.kpPrismatic ?? 2000;
@@ -129,7 +137,15 @@ export function urdfToMjcf(r: UrdfRobot, o: MjcfOptions = {}) {
         if (g.box) return `<geom type="box" size="${v(num3(g.box.size).map((s) => s / 2))}" ${common}/>`;
         if (g.cylinder) return `<geom type="cylinder" size="${f(Number(g.cylinder.radius))} ${f(Number(g.cylinder.length) / 2)}" ${common}/>`;
         if (g.sphere) return `<geom type="sphere" size="${f(Number(g.sphere.radius))}" ${common}/>`;
-        return ''; // mallas: no soportadas todavía
+        if (g.mesh) {
+          const ruta = String(g.mesh.filename ?? '');
+          const malla = buscarMalla(ruta);
+          if (!malla) throw new Error(`falta la malla ${ruta} (pásala en opciones.mallas)`);
+          const nombre = `malla_${assets.length}`;
+          assets.push(mallaMjcf(nombre, malla, g.mesh.scale ? num3(g.mesh.scale) : [1, 1, 1]));
+          return `<geom type="mesh" mesh="${nombre}" ${common}/>`;
+        }
+        return '';
       })
       .join('');
   };
@@ -178,5 +194,6 @@ export function urdfToMjcf(r: UrdfRobot, o: MjcfOptions = {}) {
     .map((j) => `<joint joint1="${j.name}" joint2="${j.mimic!.joint}" polycoef="${f(j.mimic!.offset)} ${f(j.mimic!.multiplier)} 0 0 0"/>`)
     .join('\n    ');
   const sensors = r.actuated.map((n) => `<jointpos name="pos_${n}" joint="${n}"/><jointvel name="vel_${n}" joint="${n}"/>`).join('');
-  return { bodies: body(r.root, null, '    '), actuators, equality, sensors };
+  const bodies = body(r.root, null, '    ');
+  return { bodies, actuators, equality, sensors, assets: assets.join('\n    ') };
 }

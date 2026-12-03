@@ -18,15 +18,18 @@ const angulo = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export class GuiadoAcople {
   fase: 1 | 2 = 1;
+  /** `prefijo`: el caza que lleva ('' si solo hay uno; 'a' o 'b' en orbita_dos). */
+  constructor(readonly prefijo = '') {}
   private tFase2 = 0;
   private prev: { t: number; x: number; y: number } | null = null;
   private vel = [0, 0];
 
   /** Un paso del guiado con las últimas medidas del runner: ordena válvulas y rueda. */
   paso(r: SimRunner) {
-    const caza = r.ultimas.get('/caza/pose_cenital');
-    const obj = r.ultimas.get('/objetivo/pose_cenital');
-    const lab = r.lab!;
+    const ns = this.prefijo ? `/${this.prefijo}` : '';
+    const caza = r.ultimas.get(`${ns}/caza/pose_cenital`);
+    const obj = r.ultimas.get(`${ns}/objetivo/pose_cenital`);
+    const lab = r.labs.find((l) => l.prefijo === this.prefijo)!;
     if (!caza || !obj || caza.tipo !== 'pose' || obj.tipo !== 'pose') return;
     const t = r.sim.time;
     // velocidad por diferencias de la pose (filtrada: la cámara tiene ruido)
@@ -55,7 +58,7 @@ export class GuiadoAcople {
     const fx = c * fxw + s * fyw;
     const fy = -s * fxw + c * fyw;
     lab.ordenar(valvulasPara(fx, fy, 0, 0.03), true);
-    const w = r.ultimaImu?.gyro[2] ?? 0;
+    const w = r.ultimasImu.get(`${ns}/caza/imu`)?.gyro[2] ?? 0;
     const e = angulo(cpsi - (opsi + Math.PI));
     lab.rueda = 0.03 * e + 0.02 * w; // la rueda gira al revés que el cuerpo
     if (this.fase === 1 && Math.hypot(dx, dy) < 0.01 && Math.hypot(this.vel[0], this.vel[1]) < 0.01 && Math.abs(e) < 0.05) {

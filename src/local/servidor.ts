@@ -3,10 +3,10 @@
 // Además, una pequeña API para ver y arrancar el puente ROS desde la página.
 //   npm run local [-- --puerto 5190 --sin-navegador]
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
-import { createConnection } from 'node:net';
 import { appendFile, readFile, stat } from 'node:fs/promises';
 import { spawn, execFile } from 'node:child_process';
 import { extname, join, normalize, resolve } from 'node:path';
+import { puertoAbierto as puertoAbiertoEn, urlPuente } from '../ros/url';
 
 const arg = (name: string, def: string) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -41,20 +41,6 @@ const AISLAMIENTO = {
   'Cross-Origin-Resource-Policy': 'same-origin',
 };
 
-/** ¿Hay algo escuchando en ese puerto local? */
-function puertoAbierto(puerto: number, ms = 300): Promise<boolean> {
-  return new Promise((ok) => {
-    const s = createConnection({ host: '127.0.0.1', port: puerto });
-    const fin = (v: boolean) => {
-      s.destroy();
-      ok(v);
-    };
-    s.setTimeout(ms, () => fin(false));
-    s.once('connect', () => fin(true));
-    s.once('error', () => fin(false));
-  });
-}
-
 function wsl(cmd: string, ms = 8000): Promise<string> {
   return new Promise((ok) => {
     execFile('wsl', ['-d', DISTRO, '--', 'bash', '-c', cmd], { timeout: ms, windowsHide: true }, (_e, out) => ok(String(out ?? '')));
@@ -69,9 +55,13 @@ async function nodosRos(): Promise<string[]> {
   return nodos.lista;
 }
 
+let urlCache: { t: number; url: string } = { t: 0, url: 'ws://localhost:10000' };
 async function estado() {
-  const [puente, router] = await Promise.all([puertoAbierto(10000), puertoAbierto(7447)]);
-  return { local: true, puente, router, puertoWeb: PUERTO, plataforma: process.platform };
+  if (Date.now() - urlCache.t > 10000) urlCache = { t: Date.now(), url: await urlPuente() };
+  const host = new URL(urlCache.url).hostname.replace('localhost', '127.0.0.1');
+  const puente = await puertoAbiertoEn(host, 10000);
+  // la URL del puente que responde (localhost o la IP de WSL): la página la usa al conectar
+  return { local: true, puente, router: puente, wsUrl: urlCache.url, puertoWeb: PUERTO, plataforma: process.platform };
 }
 
 let arrancando = false;
@@ -93,7 +83,7 @@ async function api(req: IncomingMessage, res: ServerResponse, ruta: string) {
   if (ruta === '/api/ros/nodos') return json(res, { nodos: await nodosRos() });
   if (ruta === '/api/puente/arrancar' && req.method === 'POST') {
     if (process.platform !== 'win32') return json(res, { error: 'solo en Windows con WSL' }, 400);
-    if (await puertoAbierto(10000)) return json(res, { ya: true });
+    if ((await estado()).puente) return json(res, { ya: true });
     arrancarPuente();
     return json(res, { arrancando: true });
   }

@@ -1,0 +1,9 @@
+{
+  "nombre": "acople en la mesa con el mundo aleatorizado (semilla con la que el PD acopla)",
+  "escena": "mesa_rpo",
+  "semilla": 1,
+  "aleatorizar": true,
+  "controlador": "acople",
+  "duracion": 60,
+  "exito": { "acoplado": true }
+}

@@ -21,6 +21,11 @@ export async function conectarMandos(ros: RosBridge, runner: () => SimRunner | n
   });
   await ros.subscribe('/caza/valvulas', TYPES.UInt16, (b) => runner()?.setRosValves(decodeUInt16(b)));
   await ros.subscribe('/caza/rueda', TYPES.Float32, (b) => runner()?.setRosWheel(decodeFloat32(b)));
+  // varios cazas (orbita_dos): cada uno en su espacio de nombres
+  for (const p of ['a', 'b']) {
+    await ros.subscribe(`/${p}/caza/valvulas`, TYPES.UInt16, (b) => runner()?.setRosValves(decodeUInt16(b), p));
+    await ros.subscribe(`/${p}/caza/rueda`, TYPES.Float32, (b) => runner()?.setRosWheel(decodeFloat32(b), p));
+  }
   // escena orbita_real: magnetopares del caza (dipolo en A·m², en el cuerpo)
   await ros.subscribe('/caza/magnetopar', TYPES.Vector3, (b) => runner()?.setMagnetopar(decodeVector3(b)));
   // fallos programados (texto, ver src/core/fallos.ts): «en 30 valvula 2 abierta»

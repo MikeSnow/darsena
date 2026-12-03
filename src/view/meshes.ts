@@ -5,6 +5,8 @@ export interface GeomInfo {
   type: number;
   size: number[];
   rgba: number[];
+  /** Malla (tipo 7): vértices y caras de MuJoCo. */
+  malla?: { v: Float32Array; f: Uint32Array };
 }
 
 export function geomMesh(g: GeomInfo): THREE.Mesh | null {
@@ -28,6 +30,14 @@ export function geomMesh(g: GeomInfo): THREE.Mesh | null {
       break;
     case 6:
       geo = new THREE.BoxGeometry(2 * a, 2 * b, 2 * c);
+      break;
+    case 7: // malla (STL/GLB incrustada): vértices y caras tal como los deja MuJoCo
+      if (!g.malla) return null;
+      geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(g.malla.v, 3));
+      geo.setIndex(new THREE.BufferAttribute(g.malla.f, 1));
+      geo = geo.toNonIndexed();
+      geo.computeVertexNormals();
       break;
     default:
       return null;

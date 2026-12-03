@@ -1,0 +1,9 @@
+{
+  "nombre": "el diferencial avanza 4 s a 0,3 m/s y queda donde debe",
+  "escena": "diferencial",
+  "semilla": 1,
+  "controlador": "ninguno",
+  "mandos": [{ "t": 0.5, "v": [0.3, 0, 0], "w": 0 }, { "t": 4.5, "v": [0, 0, 0], "w": 0 }],
+  "duracion": 6,
+  "exito": { "posicion": { "cuerpo": "robot", "cerca": [1.2, 0], "radio": 0.15 } }
+}

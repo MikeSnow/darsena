@@ -1,0 +1,8 @@
+{
+  "nombre": "acople en la órbita de Hill (CW), 3 m en V-bar",
+  "escena": "orbita_rpo",
+  "semilla": 1,
+  "controlador": "acople",
+  "duracion": 120,
+  "exito": { "acoplado": true }
+}
