@@ -221,7 +221,7 @@ Lo aprendido:
 - **Un `/acople` que no cuadra con el guiado** (llegaba alguno de una simulación anterior) se ignora: solo vale en la aproximación final.
 - El lazo de actitud del caza con ros2_control (pendiente del hito 6) no se hace: ros2_control está pensado para articulaciones y el caza (válvulas todo/nada, rueda, IMU, star tracker) encaja mejor con topics.
 
-## Hito 8 · RL y Monte Carlo
+## Hito 8 · RL y Monte Carlo: superado (salvo el escalado con 8 entornos)
 - **Interfaz Gymnasium** en Python (`darsena_gym`) sobre N simulaciones sin interfaz en paralelo (procesos de Node o `worker_threads`) conectadas por Zenoh. `reset(seed)` y `step(action)` en lockstep.
 - **Aleatorización de dominio** declarada por escena: masa, inercia, empuje de válvulas, ruido, rozamiento del aire y retardo.
 - **Campañas Monte Carlo**: `npm run montecarlo -- --escena orbita_rpo --n 500` genera un informe HTML local con dispersiones (error final, Δv, tiempo) y los casos que fallan, todos reproducibles con su semilla.
@@ -232,6 +232,32 @@ Lo aprendido:
 | Pasos/s agregados con 8 entornos en paralelo | ≥ 8× uno solo, menos un 20 % |
 | Misma semilla | misma trayectoria bit a bit |
 | PPO en la mesa de aire | acopla en ≥ 90 % de 100 episodios aleatorizados |
+
+### Resultado
+
+Hecho:
+- **Aleatorización de dominio** (`src/core/aleatorizacion.ts`), declarada por escena: masa e inercia del caza, empuje de cada válvula por separado, arrastre de los cojinetes, ruido y retardo de la cámara cenital, posición y rumbo iniciales y posición del objetivo. Todo sale de la semilla del episodio.
+- **Episodios sin ROS** (`src/control/`): el guiado de `acoplar.py` portado a TypeScript (`acople.ts`), que solo usa medidas con ruido y retardo, y `correrEpisodio`, repetible bit a bit con su semilla.
+- **Monte Carlo** (`npm run montecarlo -- --escena mesa_rpo --n 500`): episodios repartidos entre `worker_threads` e informe HTML local en `bench/montecarlo/` con las cifras principales, los histogramas (tiempo, Δv, velocidad de acople, distancia de los fallos) y cada fallo con el comando que lo repite (`--semilla <s> --n 1`).
+- **Entorno Gymnasium** (`ejemplos/rl/darsena_gym.py`): `DarsenaAcople` (gymnasium.Env) y `VecDarsena` (VecEnv de Stable-Baselines3), cada entorno un proceso de Node (`src/gym/servidor.ts`) que avanza en lockstep. **Cambio respecto al plan**: tuberías stdin/stdout en vez de Zenoh. Por el puente, cada ida y vuelta cuesta ~1 ms; por una tubería, decenas de µs, y el RL necesita millones de pasos. Además no hace falta WSL. La observación usa solo lo que tendría el robot real (cámara cenital y giróscopo); la recompensa, la verdad.
+- **PPO** (`ejemplos/rl/entrenar.py`, `evaluar.py`): red de 128×128, acción discreta de 27 (fuerza en x, en y y par de la rueda, cada una −1/0/+1), 10 Hz. 3 millones de pasos con 8 entornos en ~35 min. La política entrenada está en `ejemplos/rl/modelos/ppo_acople.zip`.
+
+| Prueba | Resultado |
+|---|---|
+| Misma semilla y mismas acciones (Gymnasium) | misma trayectoria bit a bit ✓; otra semilla, otra ✓ |
+| Episodio de Monte Carlo con la misma semilla | misma huella y mismo mundo ✓ |
+| Pasos/s con 8 entornos frente a uno | **2,9×** (2 475 frente a 865 pasos/s) ✗, objetivo ≥ 6,4×. Ver abajo |
+| PPO en la mesa, 100 episodios aleatorizados que no ha visto (semillas 100 000–100 099) | **92 %** ✓ · 1 choque · acopla en 2,6 s (mediana) con 0,73 m/s de Δv |
+| El guiado PD clásico en esos mismos 100 mundos (límite de 30 s) | 59 % · 13,9 s · 6,7 m/s de Δv |
+| Monte Carlo del guiado PD en la mesa, 200 episodios (límite de 60 s) | 72,5 % en 8,4 s de pared con 18 hilos. Falla sobre todo con el caza mal orientado al empezar (±2–2,7 rad) |
+| Monte Carlo del guiado PD en la órbita de Hill, 100 episodios (de 2 a 4 m) | 79 %; 11 acaban en un choque tan rápido que la física se vuelve inestable (ver abajo) |
+| Tests (`tests/montecarlo.test.ts`) | el guiado acopla en la mesa sin aleatorizar; misma semilla, mismo episodio; la aleatorización cambia lo que dice; el informe tiene los fallos con su comando |
+
+Lo aprendido:
+- **El escalado con 8 entornos se queda en 2,9×** en este portátil (i7-13650HX: 6 núcleos de rendimiento y 8 de eficiencia). Hay dos causas, las dos medidas. Primera: el cálculo de Node por paso sube de 0,96 a 1,7 ms con 8 procesos a la vez, porque los procesos compiten y algunos caen en núcleos de eficiencia. Segunda: el paso vectorizado espera al entorno más lento, y Python añade ~0,2 ms por entorno en serie. Con 2 entornos ya sale 1,5×. Basta para entrenar (un millón de pasos en ~7 min), pero el criterio no se cumple. Mejoras posibles: varios entornos por proceso de Node o un protocolo binario.
+- **PyTorch con todos los hilos** frena el entrenamiento: con una red tan pequeña, 2 hilos van mucho mejor (y no quitan CPU a la simulación).
+- **La política aprendida gana al PD clásico** justo donde este falla: rumbos iniciales grandes y válvulas desiguales. Además gasta 9 veces menos Δv, porque no cotorrea las válvulas.
+- **Limitación conocida de la escena orbital**: RK4 a 20 ms va bien para la dinámica de Hill, pero mal con contactos rígidos. Un choque rápido contra el objetivo hace que MuJoCo reinicie el estado. Los episodios lo detectan (por pasos, no por tiempo, que vuelve a 0) y lo cuentan como fallo.
 
 ## Hito 9 · Sensores por GPU
 - **Cámara RGB-D** de 640×480 a 30 Hz, con mapa de profundidad y ruido de profundidad dependiente de la distancia.

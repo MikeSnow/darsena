@@ -6,7 +6,7 @@ import { ForceTorque, Gps, Imu, Lidar, MEMS_IMU, Touch, WRIST_FT } from './senso
 import { ackermannArena, armTable, diffDriveRoom, quadArena, quadrupedBench } from './scenes';
 import { BRAZO_URDF } from './robots/brazo';
 import { TrajectoryFollower } from './trajectory';
-import { mesaRpo, orbitaReal, orbitaRpo, RpoLab, valvulasPara } from './rpo';
+import { mesaRpo, orbitaReal, orbitaRpo, RpoLab, RpoSalida, valvulasPara } from './rpo';
 import { Fallos } from './fallos';
 import { Command, STOP, Vehicle, vehicleFor } from './vehicles';
 import { encodeMagneticField, encodeQuaternionStamped, encodeVector3Stamped, encodeFloat32, encodeWrenchStamped, encodeBool, encodePoseStamped, encodeRange, encodeClock, encodeJointState, TrajectoryPoint, encodeImu, encodeLaserScan, encodeNavSatFix, encodeOdometry, encodeTf, Tf, toTime, TYPES } from '../ros/msgs';
@@ -56,6 +56,9 @@ export class SimRunner {
   private frontera: { topic: string; type: string; payload: Uint8Array; t: number }[] = [];
   /** Registro CSV de medidas junto a su verdad (para practicar estimación fuera de línea), o null si no se graba. */
   private registro: string[] | null = null;
+  /** Última medida de cada topic del laboratorio RPO y de la IMU: para usarlas sin ROS (RL, Monte Carlo). */
+  readonly ultimas = new Map<string, RpoSalida>();
+  ultimaImu: { stamp: number; gyro: Float64Array; accel: Float64Array } | null = null;
   /** Fallos inyectados (por ROS, la interfaz o un test), programados en tiempo simulado. */
   readonly fallos: Fallos
 
@@ -257,6 +260,7 @@ export class SimRunner {
       if (targets) for (const [n, q] of targets) if (s.actuators.has(n)) s.setCtrl(n, q);
       s.step();
       const im = this.imu?.poll(s);
+      if (im) this.ultimaImu = { stamp: im.stamp, ...im.value };
       if (im) this.row(im.stamp, 'imu', [...im.value.gyro, ...im.value.accel], [...s.sensor('giro'), ...s.sensor('acel')]);
       if (im && !this.fallos.perdido('imu')) this.publish(this.lab ? '/caza/imu' : '/imu', TYPES.Imu, encodeImu({ stamp: toTime(im.stamp), frame: 'imu_link', gyro: im.value.gyro, accel: im.value.accel, gyroCov: 1e-6, accelCov: 1e-4 }), im.stamp);
       const w = this.ft?.poll(s);
@@ -300,6 +304,7 @@ export class SimRunner {
       }
       if (this.lab)
         for (const o of this.lab.medir()) {
+          this.ultimas.set(o.topic, o);
           const st = toTime(o.stamp);
           if (o.tipo === 'pose') {
             const cuerpo = o.topic.split('/')[1];

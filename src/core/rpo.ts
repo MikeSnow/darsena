@@ -181,7 +181,15 @@ export interface SalidaLab {
 /** Tiempo sin órdenes de válvulas tras el que se cierran todas (como el «watchdog» del ESP32 del robot real). */
 const WATCHDOG = 0.5;
 
+/** Cámara cenital (webcam + ArUco): ruido de posición [m] y de rumbo [rad], y retardo [s]. Aleatorizable. */
+export interface CamaraCenital {
+  sigma: number;
+  sigmaRumbo: number;
+  latencia: number;
+}
+
 export class RpoLab {
+  camara: CamaraCenital = { sigma: 0.002, sigmaRumbo: (0.3 * Math.PI) / 180, latencia: 0.05 };
   mascara = 0;
   rueda = 0;
   acoplado = false;
@@ -204,16 +212,25 @@ export class RpoLab {
     this.fallos = opciones.fallos ?? null;
     this.espacio = opciones.espacio && modo === 'orbita' ? new EspacioOrbital(sim, rng.fork('espacio'), opciones.espacio === true ? {} : opciones.espacio) : null;
     this.cazaId = sim.bodies.get('caza')!;
-    // masa del caza con todo lo que lleva colgado (rueda, sonda)
-    const bm = sim.model.body_mass as Float64Array;
-    const parent = sim.model.body_parentid as Int32Array;
+    this.masa = this.masaSubarbol();
+  }
+
+  /** Masa del caza con todo lo que lleva colgado (rueda, sonda), leída del modelo. */
+  private masaSubarbol(): number {
+    const bm = this.sim.model.body_mass as Float64Array;
+    const parent = this.sim.model.body_parentid as Int32Array;
     let m = 0;
     for (let b = 0; b < bm.length; b++) {
       let a = b;
       while (a > 0 && a !== this.cazaId) a = parent[a];
       if (a === this.cazaId) m += bm[b];
     }
-    this.masa = m;
+    return m;
+  }
+
+  /** Tras cambiar la masa del caza en el modelo (aleatorización): vuelve a leerla. */
+  releerMasa() {
+    this.masa = this.masaSubarbol();
   }
 
   get masaCaza() {
@@ -285,7 +302,7 @@ export class RpoLab {
       this.nextCam += 1 / 30;
       for (const cuerpo of ['caza', 'objetivo']) {
         const { p, q } = this.pose(cuerpo);
-        const yawErr = 0.3 * (Math.PI / 180) * this.rng.gauss();
+        const yawErr = this.camara.sigmaRumbo * this.rng.gauss();
         // ruido de posición y un pequeño giro alrededor de z (lo que da un marcador ArUco visto desde arriba)
         const dq: [number, number, number, number] = [0, 0, Math.sin(yawErr / 2), Math.cos(yawErr / 2)];
         const qn: [number, number, number, number] = [
@@ -294,11 +311,11 @@ export class RpoLab {
           dq[3] * q[2] + dq[0] * q[1] - dq[1] * q[0] + dq[2] * q[3],
           dq[3] * q[3] - dq[0] * q[0] - dq[1] * q[1] - dq[2] * q[2],
         ];
-        this.cola.push({ topic: `/${cuerpo}/pose_cenital`, tipo: 'pose', stamp: s.time, p: [p[0] + 0.002 * this.rng.gauss(), p[1] + 0.002 * this.rng.gauss(), p[2]], q: qn });
+        this.cola.push({ topic: `/${cuerpo}/pose_cenital`, tipo: 'pose', stamp: s.time, p: [p[0] + this.camara.sigma * this.rng.gauss(), p[1] + this.camara.sigma * this.rng.gauss(), p[2]], q: qn });
       }
     }
     // la imagen tarda 50 ms en llegar
-    while (this.cola.length && this.cola[0].stamp <= s.time - 0.05 + 1e-12) {
+    while (this.cola.length && this.cola[0].stamp <= s.time - this.camara.latencia + 1e-12) {
       const m = this.cola.shift()!;
       if (!perdido('camara')) out.push(m);
     }

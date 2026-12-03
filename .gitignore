@@ -5,6 +5,7 @@ dist/
 __pycache__/
 # salidas de compilación, medidas e informes locales
 bench/.*
+bench/montecarlo/
 
 # >>> normas v4: gestionado por MikeSnow/normas (aplicar.py); no lo edites aquí
 # Secretos: nunca en git

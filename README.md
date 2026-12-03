@@ -20,7 +20,10 @@ npm test           # física frente a soluciones analíticas, estadística de se
 npm run bench      # rendimiento de la física en Node
 npm run bench:paso # coste de cada paso (física + sensores) por escena
 npm run headless   # la misma simulación sin navegador, conectada a ROS 2
+npm run montecarlo -- --escena mesa_rpo --n 500   # campaña de acoples aleatorizados → informe HTML en bench/montecarlo/
 ```
+
+**Aprendizaje por refuerzo** (Python en Windows, sin ROS): `npm run build:gym` y, con el entorno de `ejemplos/rl/requirements.txt`, `ejemplos/rl/entrenar.py` (PPO con 8 entornos en paralelo) y `ejemplos/rl/evaluar.py` (la política incluida acopla el 92 % de 100 mundos aleatorizados nuevos). El entorno es `ejemplos/rl/darsena_gym.py`: Gymnasium, y un `VecEnv` para Stable-Baselines3.
 `npm run headless -- --escena brazo --modo real|lockstep|rapido [--periodo 0.001] [--dt 0.001] [--js-hz 1000] [--velocidad 1] [--duracion 60] [--informe f.json] [--sin-ros] [--eco]`
 
 **Reloj** (selector «Reloj» en la página, `--modo` sin interfaz):
@@ -73,6 +76,7 @@ Dársena es un submódulo de [Próxima](https://github.com/MikeSnow/proxima-acad
 - `src/core/`: simulador (`sim.ts`), sensores, ruido, escenas MJCF, grabación y repetición.
 - `src/ros/`: CDR, mensajes ROS 2, convenciones de `rmw_zenoh` y puente.
 - `src/core/espacio/`: mecánica orbital (fuerzas, RK4, Kepler), movimiento relativo exacto en LVLH, entorno (Sol, sombra, campo magnético), sensores espaciales y la escena `orbita_real`. `src/core/fallos.ts`: inyección de fallos.
+- `src/control/`: guiado de acople sin ROS, episodios, Monte Carlo y su informe. `src/core/aleatorizacion.ts`: aleatorización de dominio. `src/gym/servidor.ts`: entorno para Gymnasium.
 - `src/tiempo/`: bucle de tiempo real paso a paso, lockstep, jitter y latencia del lazo.
 - `src/worker.ts` (física en segundo plano), `src/camara.worker.ts` (cámara renderizada, aparte para no frenar la física) y `src/main.ts` (vista Three.js).
 - `src/local/servidor.ts`: servidor local con aislamiento y API del puente (`darsena.cmd`).
