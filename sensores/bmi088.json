@@ -1,0 +1,44 @@
+{
+  "id": "bmi088",
+  "tipo": "imu",
+  "fabricante": "Bosch Sensortec",
+  "modelo": "BMI088",
+  "fuente": [
+    "Hoja de datos BMI088 (BST-BMI088-DS001)"
+  ],
+  "estimados": [
+    "acel.inestabilidad_sesgo_ug",
+    "acel.escala_pct",
+    "acel.desalineacion_grados",
+    "giro.desalineacion_grados"
+  ],
+  "parametros": {
+    "hz": 400,
+    "giro": {
+      "densidad_ruido_dps_rthz": 0.014,
+      "inestabilidad_sesgo_dph": 2.0,
+      "sesgo_inicial_dps": 1.0,
+      "escala_pct": 1.0,
+      "desalineacion_grados": 0.1
+    },
+    "acel": {
+      "densidad_ruido_ug_rthz": 175,
+      "inestabilidad_sesgo_ug": 40,
+      "sesgo_inicial_mg": 20,
+      "escala_pct": 0.5,
+      "desalineacion_grados": 0.1
+    }
+  },
+  "ros": {
+    "driver": "ninguno oficial (IMU de placa: lo habitual es publicar sensor_msgs/Imu)",
+    "topics": [
+      {
+        "rol": "imu",
+        "nombre": "/imu/data_raw",
+        "tipo": "sensor_msgs/msg/Imu",
+        "frame_id": "imu_link",
+        "qos": "sensor_data"
+      }
+    ]
+  }
+}

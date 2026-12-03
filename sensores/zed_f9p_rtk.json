@@ -1,0 +1,36 @@
+{
+  "id": "zed_f9p_rtk",
+  "tipo": "gnss",
+  "fabricante": "u-blox",
+  "modelo": "ZED-F9P con RTK (fix)",
+  "fuente": [
+    "Hoja de datos ZED-F9P: 0,01 m + 1 ppm CEP con RTK"
+  ],
+  "estimados": [
+    "vertical_factor",
+    "tau_s",
+    "latencia_s",
+    "ros.frame_id"
+  ],
+  "parametros": {
+    "hz": 10,
+    "cep_h_m": 0.01,
+    "vertical_factor": 1.5,
+    "fraccion_correlada": 0.5,
+    "tau_s": 30,
+    "latencia_s": 0.03
+  },
+  "ros": {
+    "driver": "ublox_dgnss (aussierobots): /fix necesita ubx_nav_hp_pos_llh, ubx_nav_cov y ubx_nav_status",
+    "contrato": "ublox_dgnss-f9p",
+    "topics": [
+      {
+        "rol": "fix",
+        "nombre": "/fix",
+        "tipo": "sensor_msgs/msg/NavSatFix",
+        "frame_id": "ubx",
+        "hz": 1
+      }
+    ]
+  }
+}

@@ -70,7 +70,7 @@ Ejemplos por separado (en WSL, con `source /opt/ros/jazzy/setup.bash` y `export 
 - `ros2 launch ejemplos/control/control.launch.py` + `python3 ejemplos/control/mover.py`: ros2_control a 500 Hz con `topic_based_ros2_control` y un `joint_trajectory_controller` (escena «brazo», `--js-hz 500`).
 - `ros2 run darsena_lazo lazo`: controlador en C++ que responde a cada `/joint_states` con un `/joint_commands` del mismo sello; Dársena mide la latencia del lazo (escena «brazo», `--dt 0.001 --js-hz 1000`). Hay una versión en Python (`ejemplos/lazo/lazo_1khz.py`), didáctica: rclpy no aguanta bien 1 kHz.
 
-Dársena también publica `/camera/image_raw` y `/camera/camera_info`: una cámara de 320×240 con distorsión y ruido. En `diferencial_3d`, además, `/rgbd/color/image_raw`, `/rgbd/depth/image_raw` (32FC1), `/rgbd/etiquetas` (16UC1), sus `camera_info` y `/lidar3d/points` (PointCloud2). Nube a partir de la profundidad: `ros2 run depth_image_proc point_cloud_xyz_node --ros-args -r image_rect:=/rgbd/depth/image_raw -r camera_info:=/rgbd/depth/camera_info -r points:=/rgbd/points`.
+Dársena también publica `/camera/image_raw` y `/camera/camera_info`: una cámara de 320×240 con distorsión y ruido. En `diferencial_3d`, además, una D435 y una VLP-16 del catálogo de sensores, con el contrato de sus drivers (`realsense2_camera` y `velodyne`): `/camera/camera/color/image_raw` (rgb8), `/camera/camera/depth/image_rect_raw` (16UC1, mm), sus `camera_info`, `/tf_static` y `/velodyne_points`; y la segmentación en `/camera/camera/darsena/etiquetas` (16UC1). Nube a partir de la profundidad: `ros2 run depth_image_proc point_cloud_xyz_node --ros-args -r image_rect:=/camera/camera/depth/image_rect_raw -r camera_info:=/camera/camera/depth/camera_info -r points:=/camera/points`.
 
 ## En Próxima
 Dársena es un submódulo de [Próxima](https://github.com/MikeSnow/proxima-academia), la academia RPO. Allí tiene su propia pestaña «Simulador», con proyectos guiados que unen las lecciones con estas escenas. El botón «Grabar datos» descarga un CSV con cada medida junto a su verdad, para practicar estimación en Python sin instalar ROS.
@@ -78,6 +78,7 @@ Dársena es un submódulo de [Próxima](https://github.com/MikeSnow/proxima-acad
 ## Estructura
 - `src/core/`: simulador (`sim.ts`), sensores, ruido, escenas MJCF, grabación y repetición.
 - `src/ros/`: CDR, mensajes ROS 2, convenciones de `rmw_zenoh` y puente.
+- `src/sensores/`, `sensores/` y `contratos/`: catálogo de sensores por hoja de datos (IMU, lidar, RGB-D, GNSS, fuerza, espacio, codificadores) y contratos ROS de sus drivers reales, con su comprobador (`ejemplos/contrato/comprobar.py`).
 - `src/modelos/` y `modelos/`: biblioteca de modelos (fichas, descarga de Menagerie, importadores, validador de inercias).
 - `src/gemelo/`: ensayos de identificación y validación, ajuste de parámetros y reproducción (gemelo digital del robot de 04-robot-rpo).
 - `src/core/mallas.ts` (STL y glTF), `src/core/sdf.ts` (mundos SDF), `src/ros/mcap.ts` (grabación MCAP), `escenarios/` (pruebas en JSON).

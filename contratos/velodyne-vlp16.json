@@ -1,0 +1,14 @@
+{
+  "driver": "velodyne (rama ros2): velodyne_driver + velodyne_pointcloud",
+  "fuente": [
+    "README de velodyne_driver: frame_id por defecto «velodyne»",
+    "Topic de la nube /velodyne_points (velodyne_pointcloud): sin comprobar en su README"
+  ],
+  "topics": [
+    {
+      "nombre": "/velodyne_points",
+      "tipo": "sensor_msgs/msg/PointCloud2",
+      "frame_id": "velodyne"
+    }
+  ]
+}

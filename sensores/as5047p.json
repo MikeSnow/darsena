@@ -1,0 +1,22 @@
+{
+  "id": "as5047p",
+  "tipo": "codificador",
+  "fabricante": "ams OSRAM",
+  "modelo": "AS5047P",
+  "fuente": [
+    "Hoja de datos AS5047P: 14 bits"
+  ],
+  "estimados": [
+    "error_lineal_grados",
+    "ruido_grados"
+  ],
+  "parametros": {
+    "bits": 14,
+    "error_lineal_grados": 0.34,
+    "ruido_grados": 0.01
+  },
+  "ros": {
+    "driver": "lo lee el hardware de ros2_control (no publica topic propio)",
+    "topics": []
+  }
+}

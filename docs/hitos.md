@@ -485,7 +485,7 @@ Cada uno con su escenario, su ejemplo ROS 2 con `ejecutar.cmd` y su test:
 | Todas las escenas actuales | convertidas a escenarios v2, mismo resultado (misma huella) |
 | Recarga en caliente con Nav2 en marcha | Nav2 no se cae |
 
-## Hito 15 · Sensores por hoja de datos
+## Hito 15 · Sensores por hoja de datos: hecho
 - **Catálogo de sensores** (`sensores/*.json`), con los parámetros de su hoja de datos. El sensor genérico de cada tipo lee esos parámetros; no hace falta código por modelo.
   - **IMU**: BMI088 e ICM-42688, con densidad de ruido, inestabilidad del sesgo, escala y desalineación.
   - **Lidar**: VLP-16, Ouster OS1-64 y RPLIDAR A2, con canales, alcance, precisión, intensidad, retorno doble y huecos.
@@ -502,6 +502,54 @@ Cada uno con su escenario, su ejemplo ROS 2 con `ejecutar.cmd` y su test:
 | Varianza de Allan de la IMU simulada | ARW y la inestabilidad del sesgo, los de la hoja de datos (±10 %) |
 | Contrato de la D435 simulada frente a `realsense2_camera` | mismos topics, tipos, marcos y codificaciones (comprobado con un fichero de contrato) |
 | Sensor nuevo de un tipo existente | solo un JSON, sin código |
+
+### Resultado
+Hecho (`src/sensores/`, `sensores/`, `contratos/`):
+- **Catálogo** de 15 sensores en `sensores/*.json`:
+  - IMU: BMI088 e ICM-42688-P.
+  - Lidar: VLP-16, OS1-64 (con su IMU interna) y RPLIDAR A2.
+  - RGB-D: D435, D455 y ZED 2.
+  - GNSS: ZED-F9P, sin correcciones y con RTK.
+  - Fuerza/par: ATI Mini45.
+  - Espacio: star tracker BCT NST, sensor solar NFSS-411 y magnetómetro RM3100.
+  - Codificador: AS5047P.
+
+  Cada ficha lleva los parámetros en las unidades de su hoja, su fuente, la lista de **estimados** (lo que la hoja no da) y de **no modelado** (rolling shutter, intensidad, doble retorno…), y el contrato ROS de su driver.
+- **Modelos de error genéricos** leídos de la ficha (`catalogo.ts`):
+  - IMU: escala y desalineación, que se sortean una vez por unidad.
+  - Inestabilidad del sesgo: ruido de parpadeo aproximado con 5 Gauss-Markov en dos décadas, más un paseo que hace subir la curva, calibrado para que el mínimo de Allan sea el de la hoja.
+  - GNSS: σ a partir del CEP, con parte correlada.
+  - Lidar 2D: error proporcional a la distancia.
+  - Codificador: linealidad, ruido y cuantización.
+- **Sensores montados por la ficha del modelo** (`"sensores": [{ "tipo": "os1_64", "site": "os1" }]`): se añaden los sensores de MuJoCo necesarios y cada uno publica en los topics, tipos, marcos y QoS de su driver (`montaje.ts`). Ejemplo: `modelos/mastil_sensores`.
+- **Las escenas usan el catálogo**:
+  - la RGB-D de `diferencial_3d` es una D435 con el contrato de `realsense2_camera`: `rgb8`, profundidad `16UC1` en mm y `/tf_static`;
+  - su lidar 3D es una VLP-16 con las 1800 columnas reales, que publica en `/velodyne_points`;
+  - los sensores de actitud del caza son el NST, el NFSS-411 y el RM3100.
+- **Contratos de drivers** (`contratos/*.json`) y dos comprobadores, uno estático (`contrato.ts`, en la CI) y otro en el grafo ROS (`ejemplos/contrato/comprobar.py`: tipo, `frame_id`, codificación, QoS y tasa).
+- **QoS por topic** en el puente: los que el driver publica con la QoS de datos de sensor se anuncian best effort.
+- Ejemplo `ejemplos\ejecutar.cmd sensores`.
+
+| Prueba | Resultado |
+|---|---|
+| Allan BMI088 (3 ejes, 1000 h; ARW a 0,1 s) | giro 0,841 °/√h (hoja 0,840) e inestabilidad 2,00 °/h (2); acel 175,2 µg/√Hz (175) y 39,9 µg (40) ✓ |
+| Allan ICM-42688-P | giro 0,168 °/√h (0,168) y 2,99 °/h (3); acel 70,1 µg/√Hz (70) y 30,0 µg (30) ✓ |
+| Contrato de la D435 frente a `realsense2_camera` | estático (CI) y en ROS desde el navegador: los 5 topics obligatorios con su tipo, marco y codificación ✓; no se publican `metadata` ni `extrinsics` (tipos de `realsense2_camera_msgs`) |
+| `ejecutar.cmd sensores` (OS1-64 y F9P frente a `ouster-ros` y `ublox_dgnss`) | topics, tipos, marcos y QoS de datos de sensor; 10 Hz de nube y 100 Hz de IMU ✓ |
+| VLP-16 en ROS frente a `velodyne` | `/velodyne_points` en `velodyne` a 10 Hz ✓ |
+| Sensor nuevo de un tipo existente | un JSON (una IMU inventada) y su Allan sale como dice ✓ |
+| Codificador AS5047P y star tracker NST | paso de 2π/2¹⁴, desviación a ±2 %; σ de 6″ y 40″ a ±3 % ✓ |
+| Coste | mástil (OS1-64 de 512 × 64, dos IMU, GNSS) a 9,4× tiempo real; `diferencial_3d` con la VLP-16 completa, a 8,5× |
+
+Pendiente:
+- Las fuentes del contrato son la documentación y el código de cada driver, no una grabación de un sensor real. `comprobar.py` sirve tal cual con el sensor real cuando lo haya.
+- RPLIDAR A2 y ZED 2: topics sin comprobar en su driver (marcado en la ficha).
+- No modelado: intensidad y doble retorno de los lidar, rolling shutter y exposición de las cámaras, IMU internas de las cámaras.
+
+Lo aprendido:
+- **Un solo Gauss-Markov no da el suelo de Allan**: su joroba se suma al ruido blanco y la curva sigue bajando, así que el «mínimo» acaba en el extremo del barrido. Hace falta ruido de parpadeo (varios Gauss-Markov) y algo que suba después.
+- **Medir la inestabilidad de una IMU buena pide registros muy largos**: el suelo de la BMI088 está en ~10⁴ s, y con 200 h un eje sale ±15 %. Para medirla a ±1 % hacen falta 1000 h y promediar los 3 ejes. El ARW se lee donde domina el blanco (0,1 s), no a 1 s.
+- **El puente aprende los hashes de tipo del grafo**: un comprobador que solo se suscribe tras ver el topic no lo ve nunca si el tipo es nuevo. Hay que suscribirse primero con el tipo del contrato.
 
 ## Hito 16 · Paridad simulación–real
 - **Comprobador de contrato**: compara el grafo ROS de la simulación con el del robot real, o con un fichero de contrato (topics, tipos, marcos, tasas, QoS, `use_sim_time`), y dice qué cambia.

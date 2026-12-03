@@ -1,0 +1,64 @@
+{
+  "id": "zed2",
+  "tipo": "rgbd",
+  "fabricante": "Stereolabs",
+  "modelo": "ZED 2",
+  "fuente": [
+    "Hoja de datos ZED 2"
+  ],
+  "estimados": [
+    "huecos",
+    "a_m",
+    "ros"
+  ],
+  "parametros": {
+    "hz": 30,
+    "ancho": 672,
+    "alto": 376,
+    "hfov_grados": 110,
+    "vfov_grados": 70,
+    "profundidad": {
+      "hfov_grados": 110,
+      "vfov_grados": 70,
+      "z_min_m": 0.3,
+      "z_max_m": 20,
+      "rms_1pct_a_m": 3,
+      "a_m": 0.001,
+      "huecos": 0.02,
+      "resolucion_m": 0.001
+    },
+    "obturador_color": "rolling"
+  },
+  "no_modelado": [
+    "rolling shutter",
+    "IMU, barómetro y magnetómetro internos"
+  ],
+  "ros": {
+    "driver": "zed-ros2-wrapper (topics sin comprobar)",
+    "topics": [
+      {
+        "rol": "color",
+        "nombre": "/zed/zed_node/rgb/image_rect_color",
+        "tipo": "sensor_msgs/msg/Image",
+        "frame_id": "zed_left_camera_optical_frame",
+        "encoding": "bgra8",
+        "hz": 30
+      },
+      {
+        "rol": "info_color",
+        "nombre": "/zed/zed_node/rgb/camera_info",
+        "tipo": "sensor_msgs/msg/CameraInfo",
+        "frame_id": "zed_left_camera_optical_frame",
+        "hz": 30
+      },
+      {
+        "rol": "profundidad",
+        "nombre": "/zed/zed_node/depth/depth_registered",
+        "tipo": "sensor_msgs/msg/Image",
+        "frame_id": "zed_left_camera_optical_frame",
+        "encoding": "32FC1",
+        "hz": 30
+      }
+    ]
+  }
+}

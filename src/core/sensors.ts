@@ -32,6 +32,12 @@ export interface ImuSpec {
   rate: number;
   gyroNoise: AxisNoise;
   accelNoise: AxisNoise;
+  /**
+   * Errores fijos de fabricación (hoja de datos): factor de escala 1σ por eje (fracción) y desalineación 1σ entre
+   * ejes [rad]. Se sortean una vez por IMU: medida = (I + S + M)·verdad + ruido.
+   */
+  gyroErr?: { escala: number; desalineacion: number };
+  accelErr?: { escala: number; desalineacion: number };
 }
 export interface ImuSample {
   gyro: Float64Array;
@@ -44,9 +50,25 @@ export const MEMS_IMU: Pick<ImuSpec, 'gyroNoise' | 'accelNoise'> = {
   accelNoise: { white: 2.0e-3, biasWalk: 3e-4, biasInit: 2e-2 },
 };
 
+/** Matriz I + S + M con escala y desalineación sorteadas (o null si no hay). */
+function matrizError(e: { escala: number; desalineacion: number } | undefined, rng: Rng): number[] | null {
+  if (!e) return null;
+  const m = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  for (let i = 0; i < 3; i++)
+    for (let j = 0; j < 3; j++) m[3 * i + j] += i === j ? e.escala * rng.gauss() : e.desalineacion * rng.gauss();
+  return m;
+}
+const aplicarMatriz = (m: number[] | null, v: Float64Array) => {
+  if (!m) return;
+  const [x, y, z] = v;
+  for (let i = 0; i < 3; i++) v[i] = m[3 * i] * x + m[3 * i + 1] * y + m[3 * i + 2] * z;
+};
+
 export class Imu extends Periodic<ImuSample> {
   private g: InertialNoise;
   private a: InertialNoise;
+  private readonly mg: number[] | null;
+  private readonly ma: number[] | null;
   constructor(
     private readonly spec: ImuSpec,
     rng: Rng,
@@ -54,6 +76,8 @@ export class Imu extends Periodic<ImuSample> {
     super(spec.rate);
     this.g = new InertialNoise(spec.gyroNoise, rng.fork(`${spec.gyro}/g`));
     this.a = new InertialNoise(spec.accelNoise, rng.fork(`${spec.accel}/a`));
+    this.mg = matrizError(spec.gyroErr, rng.fork(`${spec.gyro}/gm`));
+    this.ma = matrizError(spec.accelErr, rng.fork(`${spec.accel}/am`));
   }
   /** Giro que se suma a la verdad de MuJoCo (p. ej. el del marco LVLH, que gira: el giróscopo mide el inercial). */
   giroExtra: (() => ArrayLike<number>) | null = null;
@@ -75,6 +99,8 @@ export class Imu extends Periodic<ImuSample> {
     }
     const accel = sim.sensor(this.spec.accel);
     const dt = 1 / this.rate;
+    aplicarMatriz(this.mg, gyro);
+    aplicarMatriz(this.ma, accel);
     this.g.apply(gyro, dt);
     this.a.apply(accel, dt);
     return { stamp: sim.time, value: { gyro, accel } };
@@ -136,6 +162,8 @@ export interface LidarSpec {
   rangeMin: number;
   rangeMax: number;
   sigma: number; // ruido de distancia [m]
+  /** Ruido proporcional a la distancia (fracción): σ = sigma + sigmaRel·d. */
+  sigmaRel?: number;
   dropout: number; // probabilidad de no devolver eco
   resolution: number; // cuantización [m]
 }
@@ -173,7 +201,7 @@ export class Lidar extends Periodic<LidarScan> {
       for (let i = 0; i < s.beams; i++) {
         let d = dist[i];
         if (d < 0 || d > s.rangeMax || d < s.rangeMin || this.rng.next() < s.dropout) d = NaN;
-        else d = quantize(d + s.sigma * this.rng.gauss(), s.resolution);
+        else d = quantize(d + (s.sigma + (s.sigmaRel ?? 0) * d) * this.rng.gauss(), s.resolution);
         ranges[li * s.beams + i] = d;
       }
     });
@@ -197,16 +225,6 @@ export interface Lidar3DSpec {
   dropout: number;
   resolution: number;
 }
-export const VLP16: Omit<Lidar3DSpec, 'site' | 'body'> = {
-  rate: 10,
-  columnas: 360,
-  canales: Array.from({ length: 16 }, (_, i) => ((-15 + 2 * i) * Math.PI) / 180),
-  rangeMin: 0.3,
-  rangeMax: 100,
-  sigma: 0.015,
-  dropout: 0.02,
-  resolution: 0.002,
-};
 export interface Nube {
   /** x, y, z en el marco del lidar (al empezar la vuelta), por punto. NaN si no hubo eco. */
   xyz: Float32Array;
@@ -483,5 +501,33 @@ export class Touch extends Periodic<number> {
     let v = verdad * (1 + s.relNoise * this.rng.gauss()) + s.floorNoise * this.rng.gauss();
     v = v < s.threshold ? 0 : quantize(v, s.resolution);
     return { stamp: sim.time, value: v };
+  }
+}
+
+// ---------------------------------------------------------------- Codificador angular (hito 15)
+/**
+ * Codificador absoluto: error de linealidad (INL) como un armónico de primer orden fijo, ruido blanco y cuantización
+ * a 2^bits pasos por vuelta.  medida = q + e·sin(q + φ) + N(0, σ),  cuantizada a 2π/2^bits
+ */
+export interface CodificadorSpec {
+  bits: number;
+  /** Amplitud del error de linealidad [rad] y ruido 1σ [rad]. */
+  errorLineal: number;
+  ruido: number;
+}
+export class Codificador {
+  private readonly fase: number;
+  constructor(
+    readonly spec: CodificadorSpec,
+    private readonly rng: Rng,
+  ) {
+    this.fase = 2 * Math.PI * rng.next();
+  }
+  get paso() {
+    return (2 * Math.PI) / 2 ** this.spec.bits;
+  }
+  medir(q: number): number {
+    const s = this.spec;
+    return quantize(q + s.errorLineal * Math.sin(q + this.fase) + s.ruido * this.rng.gauss(), this.paso);
   }
 }

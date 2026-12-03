@@ -1,0 +1,44 @@
+{
+  "id": "icm42688",
+  "tipo": "imu",
+  "fabricante": "TDK InvenSense",
+  "modelo": "ICM-42688-P",
+  "fuente": [
+    "Hoja de datos ICM-42688-P (DS-000347)"
+  ],
+  "estimados": [
+    "giro.inestabilidad_sesgo_dph",
+    "acel.inestabilidad_sesgo_ug",
+    "giro.desalineacion_grados",
+    "acel.desalineacion_grados"
+  ],
+  "parametros": {
+    "hz": 1000,
+    "giro": {
+      "densidad_ruido_dps_rthz": 0.0028,
+      "inestabilidad_sesgo_dph": 3.0,
+      "sesgo_inicial_dps": 0.5,
+      "escala_pct": 0.5,
+      "desalineacion_grados": 0.1
+    },
+    "acel": {
+      "densidad_ruido_ug_rthz": 70,
+      "inestabilidad_sesgo_ug": 30,
+      "sesgo_inicial_mg": 20,
+      "escala_pct": 0.5,
+      "desalineacion_grados": 0.1
+    }
+  },
+  "ros": {
+    "driver": "ninguno oficial (IMU de placa: lo habitual es publicar sensor_msgs/Imu)",
+    "topics": [
+      {
+        "rol": "imu",
+        "nombre": "/imu/data_raw",
+        "tipo": "sensor_msgs/msg/Imu",
+        "frame_id": "imu_link",
+        "qos": "sensor_data"
+      }
+    ]
+  }
+}

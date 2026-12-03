@@ -13,7 +13,18 @@ import type { Rng } from '../rng';
 import { COMPLETO, Elementos, elementosAEstado, G0, iluminacion, ModeloFuerzas, MU, posicionSol, RE, Satelite } from './orbita';
 import { campoMagnetico } from './entorno';
 import { OrbitaObjetivo } from './relativo';
-import { GNSS_ORBITAL, GnssOrbital, MAGNETOMETRO, Magnetometro, SENSOR_SOLAR, SensorSolar, STAR_TRACKER, StarTracker } from './sensores';
+import { GNSS_ORBITAL, GnssOrbital, Magnetometro, SensorSolar, StarTracker } from './sensores';
+import { magnetometroDesdeParametros, sensorSolarDesdeParametros, starTrackerDesdeParametros, type FichaSensor } from '../../sensores/catalogo';
+import nst from '../../../sensores/nst.json';
+import nfss411 from '../../../sensores/nfss411.json';
+import rm3100 from '../../../sensores/rm3100.json';
+
+/** Sensores de actitud del caza: modelos comerciales del catálogo (hito 15). */
+export const SENSORES_CAZA = {
+  starTracker: starTrackerDesdeParametros((nst as unknown as FichaSensor).parametros),
+  sensorSolar: sensorSolarDesdeParametros((nfss411 as unknown as FichaSensor).parametros),
+  magnetometro: magnetometroDesdeParametros((rm3100 as unknown as FichaSensor).parametros),
+};
 import { cross, esc, matq, mtv, mv, norma, qconj, qmul, qrot, Q, sum, traspuesta, unit, V3 } from './vec';
 
 /** Impulso específico del CO₂ como gas frío [s]. */
@@ -72,9 +83,9 @@ export class EspacioOrbital {
     this.o = { ...ESPACIO_POR_DEFECTO, ...opciones };
     this.orbita = new OrbitaObjetivo(elementosAEstado(this.o.elementos), sim.dt, this.o.fuerzas, this.o.objetivo);
     this.propelente = this.o.propelente;
-    this.st = new StarTracker(STAR_TRACKER, rng.fork('star_tracker'));
-    this.ss = new SensorSolar(SENSOR_SOLAR, rng.fork('sol'));
-    this.mg = new Magnetometro(MAGNETOMETRO, rng.fork('magnetometro'));
+    this.st = new StarTracker(SENSORES_CAZA.starTracker, rng.fork('star_tracker'));
+    this.ss = new SensorSolar(SENSORES_CAZA.sensorSolar, rng.fork('sol'));
+    this.mg = new Magnetometro(SENSORES_CAZA.magnetometro, rng.fork('magnetometro'));
     this.gn = new GnssOrbital(GNSS_ORBITAL, rng.fork('gnss'));
     this.cazaId = sim.bodies.get('caza')!;
   }

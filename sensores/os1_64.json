@@ -1,0 +1,71 @@
+{
+  "id": "os1_64",
+  "tipo": "lidar3d",
+  "fabricante": "Ouster",
+  "modelo": "OS1-64",
+  "fuente": [
+    "Hoja de datos OS1 (rev. 7)",
+    "ouster-ros (rama ros2): topics /ouster/points y /ouster/imu, marcos os_lidar y os_imu, QoS de datos de sensor (driver_params.yaml)"
+  ],
+  "estimados": [
+    "precision_m",
+    "huecos",
+    "imu"
+  ],
+  "parametros": {
+    "hz": 10,
+    "canales": 64,
+    "elevacion_min_grados": -22.5,
+    "elevacion_max_grados": 22.5,
+    "columnas": 512,
+    "alcance_min_m": 0.5,
+    "alcance_max_m": 120,
+    "precision_m": 0.01,
+    "resolucion_m": 0.001,
+    "huecos": 0.01,
+    "imu": {
+      "hz": 100,
+      "giro": {
+        "densidad_ruido_dps_rthz": 0.015,
+        "inestabilidad_sesgo_dph": 5,
+        "sesgo_inicial_dps": 0.5,
+        "escala_pct": 1,
+        "desalineacion_grados": 0.2
+      },
+      "acel": {
+        "densidad_ruido_ug_rthz": 230,
+        "inestabilidad_sesgo_ug": 50,
+        "sesgo_inicial_mg": 25,
+        "escala_pct": 0.5,
+        "desalineacion_grados": 0.2
+      }
+    }
+  },
+  "no_modelado": [
+    "intensidad, reflectividad y luz ambiente (canales de imagen)",
+    "segundo retorno (/ouster/points2)"
+  ],
+  "notas": "512×10 (modo válido de Ouster) en vez de 1024×10 para no cargar la física: es un parámetro.",
+  "ros": {
+    "driver": "ouster-ros",
+    "contrato": "ouster-ros-os1",
+    "topics": [
+      {
+        "rol": "nube",
+        "nombre": "/ouster/points",
+        "tipo": "sensor_msgs/msg/PointCloud2",
+        "frame_id": "os_lidar",
+        "hz": 10,
+        "qos": "sensor_data"
+      },
+      {
+        "rol": "imu",
+        "nombre": "/ouster/imu",
+        "tipo": "sensor_msgs/msg/Imu",
+        "frame_id": "os_imu",
+        "hz": 100,
+        "qos": "sensor_data"
+      }
+    ]
+  }
+}

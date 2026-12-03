@@ -1,0 +1,13 @@
+{
+  "driver": "ublox_dgnss (aussierobots), ublox_rover_hpposllh_navsatfix.launch.py",
+  "fuente": [
+    "README de ublox_dgnss: NavSatFix en /fix",
+    "frame_id: el de los mensajes UBX del README («ubx»); el de /fix no consta"
+  ],
+  "topics": [
+    {
+      "nombre": "/fix",
+      "tipo": "sensor_msgs/msg/NavSatFix"
+    }
+  ]
+}

@@ -9,6 +9,8 @@ import { parseUrdf, urdfToMjcf } from '../core/urdf';
 import { escribirStl, leerMalla, leerObj, Malla } from '../core/mallas';
 import { sdfAMjcf } from '../core/sdf';
 import { validarUrdf } from './validar';
+import { leerSensor } from '../sensores/catalogo';
+import { sensoresMjcf, type Montaje } from '../sensores/montaje';
 
 export type Categoria = 'brazo' | 'pinza' | 'movil' | 'cuadrupedo' | 'aereo' | 'espacio' | 'mesa' | 'objeto';
 
@@ -32,7 +34,7 @@ export interface Ficha {
   base?: { pos?: [number, number, number]; rpy?: [number, number, number] };
   /** Interfaz ROS: articulaciones (en el orden del driver real), efector (site), marco base. */
   ros?: { articulaciones?: string[]; efector?: string; marcoBase?: string };
-  /** Sensores montados (hito 15): tipo del catálogo y site donde va. */
+  /** Sensores montados (hito 15): id del catálogo (sensores/<id>.json) y site donde va. */
   sensores?: { tipo: string; site: string; nombre?: string }[];
   /** Avisos del validador al añadirlo. */
   avisos?: string[];
@@ -150,7 +152,7 @@ export async function escenaConModelos(
   mundo: string,
   opciones = '<option timestep="0.002" integrator="implicitfast"/>',
   l: Lector = lector(),
-): Promise<{ xml: string; archivos: Map<string, Uint8Array>; modelos: ModeloCargado[] }> {
+): Promise<{ xml: string; archivos: Map<string, Uint8Array>; modelos: ModeloCargado[]; montajes: Montaje[] }> {
   const archivos = new Map<string, Uint8Array>();
   const cargados = new Map<string, ModeloCargado>();
   for (const c of colocados)
@@ -168,6 +170,14 @@ export async function escenaConModelos(
       return `<frame pos="${pos.map(f6).join(' ')}" euler="${rpy.map(f6).join(' ')}"><attach model="m_${c.id}" body="${m.raiz}" prefix="${c.prefijo ?? ''}"/></frame>`;
     })
     .join('\n    ');
+  // sensores del catálogo que llevan los modelos (hito 15), con el prefijo y el espacio de nombres de cada ejemplar
+  const montajes: Montaje[] = [];
+  for (const c of colocados)
+    for (const s of cargados.get(c.id)!.ficha.sensores ?? []) {
+      const pre = c.prefijo ?? '';
+      montajes.push({ ficha: await leerSensor(s.tipo, l), site: `${pre}${s.site}`, ns: pre ? `/${pre.replace(/[/_]$/, '')}` : '', nombre: `${pre}${s.nombre ?? s.tipo}` });
+    }
+  const sensores = sensoresMjcf(montajes);
   const xml = `<mujoco model="escena">
   <compiler angle="radian"/>
   ${opciones}
@@ -178,8 +188,9 @@ export async function escenaConModelos(
     ${mundo}
     ${frames}
   </worldbody>
+  ${sensores ? `<sensor>${sensores}</sensor>` : ''}
 </mujoco>`;
-  return { xml, archivos, modelos: [...cargados.values()] };
+  return { xml, archivos, modelos: [...cargados.values()], montajes };
 }
 
 /** Suelo e iluminación de una escena terrestre básica (para probar un modelo solo). */

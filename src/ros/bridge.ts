@@ -1,7 +1,7 @@
 // Puente navegador ↔ Zenoh ↔ ROS 2 (rmw_zenoh). El navegador se conecta por WebSocket al router zenohd
 // (plugin remote-api) y habla directamente con los nodos ROS 2, sin DDS ni multicast.
 import { Config, Session } from '@eclipse-zenoh/zenoh-ts';
-import { attachment, dataKey, livelinessKey, parseLiveliness, TypeHashes } from './rmwZenoh';
+import { attachment, dataKey, livelinessKey, parseLiveliness, qosDe, TypeHashes } from './rmwZenoh';
 import { decodeTwist, decodeTwistStamped, TYPES } from './msgs';
 
 export interface BridgeOptions {
@@ -60,7 +60,7 @@ export class RosBridge {
     const id = `${kind}|${topic ?? ''}|${type ?? ''}`;
     if (this.tokens.has(id)) return;
     this.tokens.set(id, null); // reservado: evita declarar dos veces mientras se espera la respuesta
-    const key = livelinessKey({ domain: this.domain, zid: this.zid, nodeId: 0, entityId: kind === 'NN' ? 0 : this.entity++, kind, node: this.o.node ?? 'darsena', topic, type, hash });
+    const key = livelinessKey({ domain: this.domain, zid: this.zid, nodeId: 0, entityId: kind === 'NN' ? 0 : this.entity++, kind, node: this.o.node ?? 'darsena', topic, type, hash, qos: kind === 'MP' && topic ? qosDe(topic) : undefined });
     this.tokens.set(id, await this.session.liveliness().declareToken(key));
   }
 

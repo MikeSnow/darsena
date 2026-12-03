@@ -5,11 +5,12 @@
 import * as THREE from 'three';
 import { buildScene, GeomInfo, placeMeshes } from './view/meshes';
 import { DEFAULT_CAMERA, RenderedCamera } from './view/camera';
-import { CamaraRgbd, RGBD } from './view/rgbd';
+import { CamaraRgbd, FICHA_RGBD, PROFUNDIDAD_RGBD, RGBD } from './view/rgbd';
+import { mensajesRgbd } from './sensores/rgbd';
 import { RuidoProfundidad } from './core/profundidad';
 import { Rng } from './core/rng';
 import type { RosBridge } from './ros/bridge';
-import { encodeCameraInfo, encodeImageCruda, toTime, TYPES } from './ros/msgs';
+
 
 export type ACamara =
   | { t: 'escena'; geoms: GeomInfo[]; rgbd?: boolean }
@@ -63,19 +64,16 @@ let rig: { renderer: THREE.WebGLRenderer; scene: THREE.Scene; meshes: THREE.Mesh
 let ruido: { semilla: number; r: RuidoProfundidad } | null = null;
 let ros: RosBridge | null = null;
 
-/** Publica una foto RGB-D: color (rgba8), profundidad (32FC1, m), etiquetas (16UC1) y la calibración. */
+/**
+ * Publica una foto RGB-D con el contrato del driver de la cámara del catálogo (D435: los mismos topics, marcos y
+ * codificaciones que realsense2_camera) y, una vez por segundo, sus TF estáticas (el puente no tiene QoS
+ * «transient local»: así las recibe también quien llegue tarde).
+ */
+let fotosRgbd = 0;
 function publicarRgbd(stamp: number, f: { rgba: Uint8Array; profundidad: Float32Array; etiquetas: Uint16Array }) {
   if (!ros) return;
-  const st = toTime(stamp);
   const ns = BigInt(Math.round(stamp * 1e9));
-  const { width: w, height: h } = RGBD;
-  const cruda = (encoding: string, paso: number, datos: Uint8Array) => encodeImageCruda({ stamp: st, frame: 'rgbd_optical', width: w, height: h, encoding, paso, datos });
-  void ros.publish('/rgbd/color/image_raw', TYPES.Image, cruda('rgba8', 4 * w, f.rgba), ns);
-  void ros.publish('/rgbd/depth/image_raw', TYPES.Image, cruda('32FC1', 4 * w, new Uint8Array(f.profundidad.buffer)), ns);
-  void ros.publish('/rgbd/etiquetas', TYPES.Image, cruda('16UC1', 2 * w, new Uint8Array(f.etiquetas.buffer)), ns);
-  const info = encodeCameraInfo({ stamp: st, frame: 'rgbd_optical', width: w, height: h, fx: RGBD.fx, fy: RGBD.fy, cx: RGBD.cx, cy: RGBD.cy, dist: [0, 0, 0, 0, 0] });
-  void ros.publish('/rgbd/color/camera_info', TYPES.CameraInfo, info, ns);
-  void ros.publish('/rgbd/depth/camera_info', TYPES.CameraInfo, info, ns);
+  for (const m of mensajesRgbd(FICHA_RGBD, RGBD, { stamp, ...f }, { tfEstaticas: fotosRgbd++ % 30 === 0 })) void ros.publish(m.topic, m.dds, m.payload, ns);
 }
 
 /** Color, profundidad (cerca claro; 5 m o más, negro) o etiquetas (un color por número) en RGBA. */
@@ -150,7 +148,7 @@ async function atender(m: ACamara) {
       error = { media: n ? s / n : NaN, max: mx, n };
     }
     const tR = performance.now();
-    if (!ruido || ruido.semilla !== m.semilla) ruido = { semilla: m.semilla, r: new RuidoProfundidad(new Rng(m.semilla).fork('rgbd/tablas')) };
+    if (!ruido || ruido.semilla !== m.semilla) ruido = { semilla: m.semilla, r: new RuidoProfundidad(new Rng(m.semilla).fork('rgbd/tablas'), PROFUNDIDAD_RGBD) };
     ruido.r.aplicar(f.profundidad, new Rng(m.semilla).fork(`rgbd/${m.n}`));
     const tRuido = performance.now() - tR;
     const previa = m.vista && m.n % 3 === 0 ? vistaPrevia(f, m.vista) : undefined; // 10 Hz basta para mirarla

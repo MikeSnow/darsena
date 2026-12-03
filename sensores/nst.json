@@ -1,0 +1,31 @@
+{
+  "id": "nst",
+  "tipo": "star_tracker",
+  "fabricante": "Blue Canyon Technologies",
+  "modelo": "Nano Star Tracker (NST)",
+  "fuente": [
+    "Ficha de BCT NST: 6″ (1σ) en los ejes cruzados y 40″ alrededor del eje de visión"
+  ],
+  "estimados": [
+    "hz",
+    "exclusion_sol_grados"
+  ],
+  "parametros": {
+    "hz": 5,
+    "sigma_cruzado_arcsec": 6,
+    "sigma_vision_arcsec": 40,
+    "exclusion_sol_grados": 45
+  },
+  "ros": {
+    "driver": "propio (no hay estándar)",
+    "topics": [
+      {
+        "rol": "actitud",
+        "nombre": "/star_tracker/attitude",
+        "tipo": "geometry_msgs/msg/QuaternionStamped",
+        "frame_id": "eci",
+        "hz": 5
+      }
+    ]
+  }
+}

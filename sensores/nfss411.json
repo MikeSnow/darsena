@@ -1,0 +1,31 @@
+{
+  "id": "nfss411",
+  "tipo": "sensor_solar",
+  "fabricante": "NewSpace Systems",
+  "modelo": "NFSS-411",
+  "fuente": [
+    "Ficha de NFSS-411: precisión < 0,1°, campo de ±70°"
+  ],
+  "estimados": [
+    "hz",
+    "umbral_iluminacion"
+  ],
+  "parametros": {
+    "hz": 10,
+    "sigma_grados": 0.1,
+    "semicampo_grados": 70,
+    "umbral_iluminacion": 0.5
+  },
+  "ros": {
+    "driver": "propio",
+    "topics": [
+      {
+        "rol": "sol",
+        "nombre": "/sun_sensor/vector",
+        "tipo": "geometry_msgs/msg/Vector3Stamped",
+        "frame_id": "sun_sensor",
+        "hz": 10
+      }
+    ]
+  }
+}
