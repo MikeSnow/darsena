@@ -2,8 +2,9 @@
 // Útil para trabajar con ROS (Nav2, rosbag, pruebas) sin abrir el navegador, y para la CI.
 //   npm run headless -- --escena diferencial --semilla 1 --ws ws://localhost:10000
 //     [--modo real|lockstep|rapido] [--periodo 0.002] [--velocidad 1] [--duracion 60] [--js-hz 100] [--eco]
-//     [--informe fichero.json] [--sin-ros] [--dt 0.001] [--mcap grabacion.mcap]
-import { writeFileSync } from 'node:fs';
+//     [--informe fichero.json] [--sin-ros] [--dt 0.001] [--mcap grabacion.mcap] [--parametros parametros.json]
+import { readFileSync, writeFileSync } from 'node:fs';
+import { aplicar, Parametros } from './gemelo/ajuste';
 import { SimRunner, SCENES } from './core/runner';
 import { RosBridge } from './ros/bridge';
 import { conectarMandos } from './ros/mandos';
@@ -30,6 +31,8 @@ if (!SCENES[scene]) throw new Error(`escena desconocida: ${scene} (hay: ${Object
 if (!['real', 'lockstep', 'rapido'].includes(modo)) throw new Error(`modo desconocido: ${modo} (real, lockstep o rapido)`);
 
 const runner = await SimRunner.create(scene, seed);
+// --parametros: los ajustados a un robot real con `npm run gemelo` (solo mesa_rpo)
+if (process.argv.includes('--parametros')) aplicar(runner, JSON.parse(readFileSync(arg('parametros', ''), 'utf8')) as Parametros);
 // --dt: otro paso de física (p. ej. 1 ms para publicar /joint_states a 1 kHz)
 if (process.argv.includes('--dt')) runner.sim.model.opt.timestep = Number(arg('dt', '0.002'));
 runner.jointStatePeriod = 1 / jsHz;

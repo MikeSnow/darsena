@@ -22,6 +22,7 @@ npm run bench:paso # coste de cada paso (física + sensores) por escena
 npm run headless   # la misma simulación sin navegador, conectada a ROS 2
 npm run montecarlo -- --escena mesa_rpo --n 500   # campaña de acoples aleatorizados → informe HTML en bench/montecarlo/
 npm run escenario  # los escenarios de escenarios/*.json (también corren en npm test)
+npm run gemelo     # ajusta la mesa a un robot con sus ensayos (o a uno simulado: --semilla 8) → bench/gemelo/parametros.json
 ```
 
 **Aprendizaje por refuerzo** (Python en Windows, sin ROS): `npm run build:gym` y, con el entorno de `ejemplos/rl/requirements.txt`, `ejemplos/rl/entrenar.py` (PPO con 8 entornos en paralelo) y `ejemplos/rl/evaluar.py` (la política incluida acopla el 92 % de 100 mundos aleatorizados nuevos). El entorno es `ejemplos/rl/darsena_gym.py`: Gymnasium, y un `VecEnv` para Stable-Baselines3.
@@ -76,6 +77,7 @@ Dársena es un submódulo de [Próxima](https://github.com/MikeSnow/proxima-acad
 ## Estructura
 - `src/core/`: simulador (`sim.ts`), sensores, ruido, escenas MJCF, grabación y repetición.
 - `src/ros/`: CDR, mensajes ROS 2, convenciones de `rmw_zenoh` y puente.
+- `src/gemelo/`: ensayos de identificación y validación, ajuste de parámetros y reproducción (gemelo digital del robot de 04-robot-rpo).
 - `src/core/mallas.ts` (STL y glTF), `src/core/sdf.ts` (mundos SDF), `src/ros/mcap.ts` (grabación MCAP), `escenarios/` (pruebas en JSON).
 - `src/core/espacio/`: mecánica orbital (fuerzas, RK4, Kepler), movimiento relativo exacto en LVLH, entorno (Sol, sombra, campo magnético), sensores espaciales y la escena `orbita_real`. `src/core/fallos.ts`: inyección de fallos.
 - `src/control/`: guiado de acople sin ROS, episodios, Monte Carlo y su informe. `src/core/aleatorizacion.ts`: aleatorización de dominio. `src/gym/servidor.ts`: entorno para Gymnasium.
