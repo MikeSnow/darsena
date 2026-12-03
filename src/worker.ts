@@ -1,10 +1,12 @@
 // Web Worker de simulación: SimRunner (física, sensores, ROS) + cámara renderizada. La vista solo recibe poses.
-import * as THREE from 'three';
 import { SCENES, SimRunner } from './core/runner';
 import type { RosBridge } from './ros/bridge';
-import { buildScene, GeomInfo, placeMeshes } from './view/meshes';
-import { DEFAULT_CAMERA, RenderedCamera } from './view/camera';
-import { decodeFloat32, decodeJointTrajectory, decodeUInt16, encodeCameraInfo, encodeImage, toTime, TYPES } from './ros/msgs';
+import type { GeomInfo } from './view/meshes';
+import { DEFAULT_CAMERA } from './view/camera';
+import type { ACamara, DeCamara } from './camara.worker';
+import { encodeCameraInfo, encodeImage, toTime, TYPES } from './ros/msgs';
+import { conectarMandos } from './ros/mandos';
+import { Bucle, EstadoBucle, ModoReloj, plataformaWorker } from './tiempo/bucle';
 
 export { SCENES };
 export type { GeomInfo };
@@ -14,13 +16,15 @@ export type ToWorker =
   | { t: 'ctrl'; values: Record<string, number> }
   | { t: 'twist'; v: [number, number, number]; w: number }
   | { t: 'speed'; speed: number; paused: boolean }
+  | { t: 'reloj'; modo: ModoReloj; eco: boolean; periodo: number }
+  | { t: 'experimento'; sinCamara: boolean; sinVista: boolean }
   | { t: 'bench'; steps: number }
   | { t: 'ros'; url: string | null }
   | { t: 'grabar'; on: boolean };
 
 export type FromWorker =
   | { t: 'loaded'; geoms: GeomInfo[]; actuators: string[]; dt: number }
-  | { t: 'frame'; time: number; xpos: Float64Array; xmat: Float64Array; robot: { p: number[]; q: number[] } | null; scan: Float32Array | null; physHz: number; rtf: number; ros: ReturnType<RosBridge['status']> | null }
+  | { t: 'frame'; time: number; xpos: Float64Array; xmat: Float64Array; robot: { p: number[]; q: number[] } | null; scan: Float32Array | null; physHz: number; rtf: number; reloj: EstadoBucle; aislado: boolean; ros: ReturnType<RosBridge['status']> | null }
   | { t: 'camera'; width: number; height: number; pixels: Uint8Array }
   | { t: 'bench'; steps: number; ms: number; hz: number }
   | { t: 'csv'; text: string; scene: string }
@@ -28,23 +32,25 @@ export type FromWorker =
 
 let runner: SimRunner | null = null;
 let ros: RosBridge | null = null;
-let speed = 1;
-let paused = false;
 // cámara renderizada aquí mismo (OffscreenCanvas): sigue a 10 Hz aunque la pestaña no esté visible
-let camRig: { renderer: THREE.WebGLRenderer; scene: THREE.Scene; meshes: THREE.Mesh[]; rcam: RenderedCamera; next: number } | null = null;
-let stepsThisSecond = 0;
-let physHz = 0;
-let rtf = 0;
-let hzWindow = performance.now();
-let simWindow = 0;
-let lastTickWall = performance.now();
-let simDebt = 0;
+// (en su propio Worker: el render y readPixels no frenan la física)
+let camara: Worker | null = null;
+let camNext = Infinity;
+/** Sello de la última foto pedida: las que lleguen de una escena anterior se descartan. */
+let camEscena = 0;
+let periodoLockstep = 0.002;
+/** Para medir qué frena el bucle (?sin=camara,vista): apaga la cámara o el envío de fotogramas a la vista. */
+const experimento = { sinCamara: false, sinVista: false };
+const aislado = (globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated === true;
 const post = (m: FromWorker, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(m, transfer);
 
 async function load(scene: string, seed: number) {
   runner?.dispose();
   runner = await SimRunner.create(scene, seed);
   runner.ros = ros;
+  if (bucle.modo === 'lockstep') runner.setLockstep(periodoLockstep);
+  bucle.vaciarEstadisticas();
+  bucle.resincronizar();
   const sim = runner.sim;
   const m = sim.model as unknown as Record<string, ArrayLike<number> & number>;
   const geoms: GeomInfo[] = [];
@@ -54,69 +60,72 @@ async function load(scene: string, seed: number) {
       size: Array.from((m.geom_size as unknown as Float64Array).slice(3 * i, 3 * i + 3)),
       rgba: Array.from((m.geom_rgba as unknown as Float32Array).slice(4 * i, 4 * i + 4)),
     });
-  camRig?.renderer.dispose();
-  camRig = null;
+  camNext = Infinity;
+  camEscena++;
   if (sim.sites.has('camara') && typeof OffscreenCanvas !== 'undefined') {
-    const renderer = new THREE.WebGLRenderer({ canvas: new OffscreenCanvas(DEFAULT_CAMERA.width, DEFAULT_CAMERA.height) as unknown as HTMLCanvasElement });
-    const built = buildScene(geoms);
-    camRig = { renderer, scene: built.scene, meshes: built.meshes, rcam: new RenderedCamera(DEFAULT_CAMERA), next: 0 };
+    camara ??= crearCamara();
+    camara.postMessage({ t: 'escena', geoms } satisfies ACamara);
+    camNext = 0;
   }
   post({ t: 'loaded', geoms, actuators: [...sim.actuators.keys()], dt: sim.dt });
 }
 
-function captureCamera(r: SimRunner, c: NonNullable<typeof camRig>) {
+function crearCamara(): Worker {
+  const w = new Worker(new URL('./camara.worker.ts', import.meta.url), { type: 'module' });
+  w.onmessage = (e: MessageEvent<DeCamara & { escena: number }>) => {
+    const f = e.data;
+    if (f.escena !== camEscena) return;
+    post({ t: 'camera', width: f.width, height: f.height, pixels: f.pixels }, [f.pixels.buffer]);
+    if (ros) {
+      const m = DEFAULT_CAMERA;
+      const stamp = BigInt(Math.round(f.stamp * 1e9));
+      const st = toTime(f.stamp);
+      void ros.publish('/camera/image_raw', TYPES.Image, encodeImage({ stamp: st, frame: 'camera_optical', width: f.width, height: f.height, rgb: f.rgb }), stamp);
+      void ros.publish('/camera/camera_info', TYPES.CameraInfo, encodeCameraInfo({ stamp: st, frame: 'camera_optical', width: f.width, height: f.height, fx: m.fx, fy: m.fy, cx: m.cx, cy: m.cy, dist: m.dist }), stamp);
+    }
+  };
+  return w;
+}
+
+/** Pide una foto al Worker de la cámara con las poses de este instante (se copian: la física sigue). */
+function pedirFoto(r: SimRunner) {
   const s = r.sim;
-  placeMeshes(c.meshes, s.data.geom_xpos as Float64Array, s.data.geom_xmat as Float64Array);
-  c.rcam.setPose(s.sitePos('camara'), s.siteMat('camara'));
-  c.rcam.capture(c.renderer, c.scene);
-  const m = c.rcam.m;
-  const pixels = Uint8Array.from(c.rcam.pixels);
-  post({ t: 'camera', width: m.width, height: m.height, pixels }, [pixels.buffer]);
-  if (ros) {
-    const st = toTime(s.time);
-    const stamp = BigInt(Math.round(s.time * 1e9));
-    void ros.publish('/camera/image_raw', TYPES.Image, encodeImage({ stamp: st, frame: 'camera_optical', width: m.width, height: m.height, rgb: c.rcam.rgb() }), stamp);
-    void ros.publish('/camera/camera_info', TYPES.CameraInfo, encodeCameraInfo({ stamp: st, frame: 'camera_optical', width: m.width, height: m.height, fx: m.fx, fy: m.fy, cx: m.cx, cy: m.cy, dist: m.dist }), stamp);
+  const xpos = Float64Array.from(s.data.geom_xpos as Float64Array);
+  const xmat = Float64Array.from(s.data.geom_xmat as Float64Array);
+  const R = s.siteMat('camara');
+  camara?.postMessage({ t: 'foto', stamp: s.time, xpos, xmat, p: s.sitePos('camara'), R, escena: camEscena } as ACamara, [xpos.buffer, xmat.buffer]);
+}
+
+/** Un paso de física con sensores, ROS y la cámara renderizada (10 Hz de tiempo simulado). */
+function paso() {
+  const r = runner;
+  if (!r) return;
+  r.step(1);
+  if (!experimento.sinCamara && r.sim.time + 1e-12 >= camNext) {
+    camNext += 0.1;
+    pedirFoto(r);
   }
 }
 
-function tick() {
-  if (!runner || paused) return;
+/** Manda a la vista las poses y las cifras (unas 60 veces por segundo de pared). */
+function frame() {
   const r = runner;
+  if (!r) return;
   const s = r.sim;
-  // pasos fijos: tantos como pida el tiempo real transcurrido × velocidad (con tope para no bloquear;
-  // si el tick tarda más de lo previsto, el siguiente recupera en vez de quedarse atrás)
-  const nowWall = performance.now();
-  const elapsed = Math.min(0.25, (nowWall - lastTickWall) / 1000);
-  lastTickWall = nowWall;
-  simDebt += elapsed * speed;
-  const target = Math.min(4000, Math.floor(simDebt / s.dt));
-  simDebt -= target * s.dt;
-  for (let k = 0; k < target; k++) {
-    r.step(1);
-    if (camRig && s.time + 1e-12 >= camRig.next) {
-      camRig.next += 0.1;
-      captureCamera(r, camRig);
-    }
-  }
-  stepsThisSecond += target;
-  simWindow += target * s.dt;
-  const now = performance.now();
-  if (now - hzWindow > 1000) {
-    physHz = (stepsThisSecond * 1000) / (now - hzWindow);
-    rtf = simWindow / ((now - hzWindow) / 1000);
-    stepsThisSecond = 0;
-    simWindow = 0;
-    hzWindow = now;
+  const e = bucle.estado();
+  if (experimento.sinVista) {
+    post({ t: 'frame', time: s.time, xpos: new Float64Array(0), xmat: new Float64Array(0), robot: null, scan: null, physHz: e.hz, rtf: e.rtf, reloj: e, aislado, ros: null });
+    return;
   }
   const xpos = Float64Array.from(s.data.geom_xpos as Float64Array);
   const xmat = Float64Array.from(s.data.geom_xmat as Float64Array);
   const scan = r.lastScan ? Float32Array.from(r.lastScan) : null;
   const robot = s.bodies.has('robot') ? s.bodyPose('robot') : null;
-  post({ t: 'frame', time: s.time, xpos, xmat, robot, scan, physHz, rtf, ros: ros?.status() ?? null }, [xpos.buffer, xmat.buffer]);
+  post({ t: 'frame', time: s.time, xpos, xmat, robot, scan, physHz: e.hz, rtf: e.rtf, reloj: e, aislado, ros: ros?.status() ?? null }, [xpos.buffer, xmat.buffer]);
 }
 
-setInterval(tick, 16);
+const bucle = new Bucle({ get dt() { return runner?.sim.dt ?? 0.002; }, paso, puedeAvanzar: () => runner?.puedeAvanzar() ?? true }, plataformaWorker(), frame);
+void bucle.correr();
 
 self.onmessage = async (e: MessageEvent<ToWorker>) => {
   const m = e.data;
@@ -127,9 +136,18 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
       else post({ t: 'csv', text: runner.stopRecording(), scene: runner.scene });
     } else if (m.t === 'ctrl') for (const [k, v] of Object.entries(m.values)) runner?.sim.setCtrl(k, v);
     else if (m.t === 'twist') runner?.setCommand({ v: m.v, w: m.w });
+    else if (m.t === 'experimento') Object.assign(experimento, { sinCamara: m.sinCamara, sinVista: m.sinVista });
     else if (m.t === 'speed') {
-      ({ speed, paused } = m);
-      simDebt = 0;
+      bucle.velocidad = m.speed;
+      bucle.pausado = m.paused;
+      bucle.resincronizar();
+    } else if (m.t === 'reloj') {
+      bucle.modo = m.modo;
+      bucle.eco = m.eco;
+      periodoLockstep = m.periodo;
+      runner?.setLockstep(m.modo === 'lockstep' ? m.periodo : null);
+      bucle.vaciarEstadisticas();
+      bucle.resincronizar();
     }
     else if (m.t === 'bench' && runner) {
       const sim = runner.sim;
@@ -150,15 +168,7 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
         await b.connect();
         ros = b;
         if (runner) runner.ros = b;
-        await b.subscribe('/darsena/trayectoria', TYPES.JointTrajectory, (cdr) => {
-          const t = decodeJointTrajectory(cdr);
-          runner?.followTrajectory(t.names, t.points);
-        });
-        await b.subscribe('/caza/valvulas', TYPES.UInt16, (cdr) => runner?.setRosValves(decodeUInt16(cdr)));
-        await b.subscribe('/caza/rueda', TYPES.Float32, (cdr) => {
-          if (runner?.lab) runner.lab.rueda = decodeFloat32(cdr);
-        });
-        await b.onTwist('/cmd_vel', (tw) => runner?.setRosCommand({ v: [tw.linear[0], tw.linear[1], tw.linear[2]], w: tw.angular[2] }));
+        await conectarMandos(b, () => runner);
       }
     }
   } catch (err) {

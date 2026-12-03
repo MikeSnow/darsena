@@ -38,6 +38,9 @@ let lastScan: Float32Array | null = null;
 // la cámara del robot la renderiza el Worker (10 Hz de tiempo simulado); aquí solo se muestra
 const camCtx = $<HTMLCanvasElement>('camara').getContext('2d')!;
 let robotPose: THREE.Matrix4 | null = null;
+let ultimoFrame: Extract<FromWorker, { t: 'frame' }> | null = null;
+/** Manda una medida al servidor local (si lo hay), para leerla sin depurador conectado al navegador. */
+const informar = (datos: unknown) => void fetch('./api/informe', { method: 'POST', body: JSON.stringify(datos) }).catch(() => {});
 worker.onmessage = (e: MessageEvent<FromWorker>) => {
   const m = e.data;
   if (m.t === 'loaded') {
@@ -50,6 +53,7 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     $('dt').textContent = `${(m.dt * 1000).toFixed(1)} ms`;
     encuadrar(selEscena.value);
   } else if (m.t === 'frame') {
+    ultimoFrame = m;
     const M = new THREE.Matrix4();
     meshes.forEach((mesh, i) => {
       const R = m.xmat.subarray(9 * i, 9 * i + 9);
@@ -64,7 +68,13 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     lastScan = m.scan;
     $('t').textContent = `${m.time.toFixed(2)} s`;
     $('hz').textContent = `${Math.round(m.physHz)} Hz`;
-    $('rtf').textContent = `${m.rtf.toFixed(2)}×`;
+    $('rtf').textContent = `${m.rtf.toFixed(3)}×${m.reloj.esperandoMando ? ' · esperando mando' : ''}`;
+    const j = m.reloj.jitter;
+    $('jitter').textContent = m.reloj.modo === 'real' ? `${j.p50.toFixed(2)} / ${j.p99.toFixed(2)} ms` : '—';
+    $('jitter-max').textContent = m.reloj.modo === 'real' ? `${j.max.toFixed(2)} ms` : '—';
+    $('resinc').textContent = String(m.reloj.resincronizaciones);
+    $('espera').textContent = `${m.reloj.espera}${Number.isFinite(m.reloj.granularidadMs) ? ` (dormir ≈ ${m.reloj.granularidadMs.toFixed(1)} ms)` : ''}`;
+    $('aislado').textContent = m.aislado ? 'sí' : 'no (web pública)';
     $('ros').textContent = m.ros
       ? `conectado · ${m.ros.hashes} tipos conocidos · ${m.ros.sent} enviados · ${m.ros.received} recibidos${m.ros.pending.length ? ` · esperando hash de: ${m.ros.pending.map((p) => p.split('::')[3].replace(/_$/, '')).join(', ')}` : ''}`
       : 'sin conectar';
@@ -120,6 +130,11 @@ function teleop() {
 // ---------- interfaz
 $<HTMLSelectElement>('escena').onchange = (e) => send({ t: 'load', scene: (e.target as HTMLSelectElement).value, seed: 1 });
 $<HTMLInputElement>('velocidad').oninput = (e) => send({ t: 'speed', speed: Number((e.target as HTMLInputElement).value), paused: false });
+$<HTMLSelectElement>('reloj').onchange = (e) => {
+  const v = (e.target as HTMLSelectElement).value;
+  send({ t: 'reloj', modo: v === 'eco' ? 'real' : (v as 'real' | 'lockstep' | 'rapido'), eco: v === 'eco', periodo: 0.002 });
+  $('lockstep-nota').hidden = v !== 'lockstep';
+};
 $('bench-btn').onclick = () => send({ t: 'bench', steps: 20000 });
 let grabando = false;
 $('grabar-btn').onclick = () => {
@@ -146,6 +161,26 @@ function guardar(nombre: string, texto: string) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+
+// ---------- Dársena local (darsena.cmd): estado del puente y botón para arrancarlo
+async function local() {
+  const r = await fetch('./api/estado', { cache: 'no-store' }).catch(() => null);
+  if (!r?.ok) return; // web pública o servidor de desarrollo: sin API local
+  const e = (await r.json()) as { puente: boolean; router: boolean };
+  $('local').hidden = false;
+  $('local-puente').textContent = e.puente ? 'en marcha' : e.router ? 'arrancando…' : 'parado';
+  $('local-puente-btn').hidden = e.puente;
+  if (e.puente) {
+    const n = (await (await fetch('./api/ros/nodos')).json()) as { nodos: string[] };
+    $('local-nodos').textContent = n.nodos.length ? n.nodos.join(', ') : 'ninguno';
+  } else $('local-nodos').textContent = '—';
+  setTimeout(() => void local(), 5000);
+}
+$('local-puente-btn').onclick = async () => {
+  $('local-puente').textContent = 'arrancando…';
+  await fetch('./api/puente/arrancar', { method: 'POST' });
+};
+void local();
 
 $('ros-btn').onclick = () => send({ t: 'ros', url: $<HTMLInputElement>('ros-url').value || null });
 
@@ -187,3 +222,30 @@ const inicial = new URLSearchParams(location.search).get('escena') ?? 'diferenci
 const selEscena = $<HTMLSelectElement>('escena');
 if ([...selEscena.options].some((o) => o.value === inicial)) selEscena.value = inicial;
 send({ t: 'load', scene: selEscena.value, seed: 1 });
+// ?reloj=real|lockstep|rapido|eco: modo de reloj inicial
+const relojUrl = new URLSearchParams(location.search).get('reloj');
+if (relojUrl) {
+  $<HTMLSelectElement>('reloj').value = relojUrl;
+  $<HTMLSelectElement>('reloj').dispatchEvent(new Event('change'));
+}
+// ?medir=tiempo-real&duracion=60: al cabo de ese tiempo de pared manda RTF y jitter al servidor local
+const medir = new URLSearchParams(location.search).get('medir');
+if (medir) {
+  const sin = (new URLSearchParams(location.search).get('sin') ?? '').split(',');
+  send({ t: 'experimento', sinCamara: sin.includes('camara'), sinVista: sin.includes('vista') });
+  const s = Number(new URLSearchParams(location.search).get('duracion') ?? '60');
+  // la ventana empieza a los 5 s (carga de la escena y calentamiento del compilador de WASM)
+  let inicio = { t: 0, pared: 0 };
+  setTimeout(() => {
+    send({ t: 'reloj', modo: 'real', eco: relojUrl === 'eco', periodo: 0.002 });
+    inicio = { t: ultimoFrame?.time ?? 0, pared: performance.now() };
+  }, 5000);
+  setTimeout(() => {
+    // RTF medio de toda la ventana (el del panel es el del último segundo)
+    const rtfMedio = ((ultimoFrame?.time ?? 0) - inicio.t) / ((performance.now() - inicio.pared) / 1000);
+    informar({ medida: medir, sin: new URLSearchParams(location.search).get('sin'), escena: selEscena.value, segundos: s, oculta: document.hidden, aislado: crossOriginIsolated, t: ultimoFrame?.time, rtf: ultimoFrame?.rtf, rtfMedio, reloj: ultimoFrame?.reloj, navegador: navigator.userAgent });
+    // medida hecha: en pausa, para no seguir ocupando un núcleo si la pestaña se queda abierta
+    send({ t: 'speed', speed: 1, paused: true });
+    $('rtf').textContent = 'medida enviada; simulación en pausa';
+  }, 5000 + s * 1000);
+}

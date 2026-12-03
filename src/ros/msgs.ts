@@ -123,6 +123,15 @@ export function encodeJointState(m: { stamp: Time; names: string[]; position: nu
   return w.strseq(m.names).f64seq(m.position).f64seq(m.velocity).f64seq(m.effort).bytes();
 }
 
+/** sensor_msgs/JointState recibido (p. ej. /joint_commands de ros2_control): sello en s. */
+export function decodeJointState(b: Uint8Array): { stamp: number; names: string[]; position: number[]; velocity: number[]; effort: number[] } {
+  const r = new CdrReader(b);
+  const sec = r.i32();
+  const nsec = r.u32();
+  r.str();
+  return { stamp: sec + nsec * 1e-9, names: r.strseq(), position: r.f64seq(), velocity: r.f64seq(), effort: r.f64seq() };
+}
+
 export interface TrajectoryPoint {
   positions: number[];
   velocities: number[];

@@ -2,7 +2,7 @@
 # Parte ROS de cada ejemplo (la llama ejecutar.cmd desde Windows). Espera al puente y a Dársena y lanza el ejemplo.
 set -eo pipefail
 cd "$(dirname "$0")/.."
-EJEMPLO="${1:?uso: ejecutar_wsl.sh <imu|eco|nav2|nav2-ackermann|brazo|acople|acople-orbita>}"
+EJEMPLO="${1:?uso: ejecutar_wsl.sh <imu|eco|nav2|nav2-ackermann|brazo|acople|acople-orbita|control|lazo-1khz>}"
 set +u
 source /opt/ros/jazzy/setup.bash
 set -u
@@ -35,6 +35,21 @@ case "$EJEMPLO" in
     python3 ejemplos/brazo/coger.py || RES=$?
     ;;
   acople | acople-orbita) python3 ejemplos/rpo/acoplar.py || RES=$? ;;
+  control)
+    # topic_based_ros2_control se compila aparte (puente/instalar_wsl.sh, SOLO=control)
+    set +u
+    source "$HOME/darsena_ws/install/setup.bash"
+    set -u
+    ros2 launch ejemplos/control/control.launch.py > /tmp/darsena_control.log 2>&1 &
+    python3 ejemplos/control/mover.py || RES=$?
+    ;;
+  lazo-1khz)
+    # controlador en C++ (darsena_lazo): rclpy a 1 kHz tiene colas de ~10 ms por sí solo
+    set +u
+    source "$HOME/darsena_ws/install/setup.bash"
+    set -u
+    timeout -k 5 80 ros2 run darsena_lazo lazo 62 || RES=$?
+    ;;
   *) echo "ejemplo desconocido: $EJEMPLO"; exit 2 ;;
 esac
 exit $RES

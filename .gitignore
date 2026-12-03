@@ -3,9 +3,8 @@ dist/
 *.log
 .venv/
 __pycache__/
-bench/.e2e.mjs
-bench/.headless.mjs
-bench/.urdf.mjs
+# salidas de compilación, medidas e informes locales
+bench/.*
 
 # >>> normas v4: gestionado por MikeSnow/normas (aplicar.py); no lo edites aquí
 # Secretos: nunca en git

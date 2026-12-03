@@ -11,6 +11,11 @@ export class TrajectoryFollower {
     this.traj = { names, points, t0, start: names.map(current) };
   }
 
+  /** Abandona la trayectoria en curso (p. ej. porque llegan mandos articulares directos). */
+  stop() {
+    this.traj = null;
+  }
+
   get active() {
     return !!this.traj;
   }

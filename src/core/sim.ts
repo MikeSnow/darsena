@@ -164,6 +164,23 @@ export class Sim {
     }
   }
 
+  /**
+   * Muchos rayos desde el mismo punto p (direcciones unitarias `vecs`, planas: x0 y0 z0 x1 …) en una sola
+   * llamada a MuJoCo: mucho más rápido que un mj_ray por haz. Distancias (−1 = sin choque o más allá de `cutoff`).
+   */
+  multiRay(p: number[], vecs: Float64Array, exclude = -1, cutoff = 1e6): Float64Array {
+    const n = vecs.length / 3;
+    const gid = new this.mj.IntBuffer(n);
+    const dist = new this.mj.DoubleBuffer(n);
+    try {
+      this.mj.mj_multiRay(this.model, this.data, p, Array.from(vecs), [1, 1, 1, 1, 1, 1], true, exclude, gid, dist, null, n, cutoff);
+      return Float64Array.from(dist.GetView() as Float64Array);
+    } finally {
+      gid.delete();
+      dist.delete();
+    }
+  }
+
   /** Estado completo para guardar/restaurar (tiempo, posiciones, velocidades, actuadores, mando). */
   snapshot() {
     return {

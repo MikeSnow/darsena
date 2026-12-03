@@ -151,13 +151,17 @@ export class Lidar extends Periodic<LidarScan> {
     const ranges = new Float32Array(s.beams * s.layers.length);
     const inc = s.beams > 1 ? s.fov / (s.fov >= 2 * Math.PI - 1e-9 ? s.beams : s.beams - 1) : 0;
     const a0 = -s.fov / 2;
+    // todos los haces de una capa en una sola llamada (mj_multiRay): ~10× más rápido que un mj_ray por haz
+    const vecs = new Float64Array(3 * s.beams);
     s.layers.forEach((el, li) => {
       for (let i = 0; i < s.beams; i++) {
         const az = a0 + i * inc;
         const l = [Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el)];
-        const v = [0, 1, 2].map((r) => R[3 * r] * l[0] + R[3 * r + 1] * l[1] + R[3 * r + 2] * l[2]);
-        const hit = sim.ray(p, v, exclude);
-        let d = hit.dist;
+        for (let r = 0; r < 3; r++) vecs[3 * i + r] = R[3 * r] * l[0] + R[3 * r + 1] * l[1] + R[3 * r + 2] * l[2];
+      }
+      const dist = sim.multiRay(p, vecs, exclude);
+      for (let i = 0; i < s.beams; i++) {
+        let d = dist[i];
         if (d < 0 || d > s.rangeMax || d < s.rangeMin || this.rng.next() < s.dropout) d = NaN;
         else d = quantize(d + s.sigma * this.rng.gauss(), s.resolution);
         ranges[li * s.beams + i] = d;
