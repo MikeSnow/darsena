@@ -3,30 +3,35 @@
   "fuente": [
     "Lista de topics: README de realsense-ros (salida de ros2 topic list con los valores por defecto)",
     "Tipos, frame_id y codificaciones: código del driver (color RGB8 → rgb8; profundidad Z16 → 16UC1 en mm; marcos <cámara>_<flujo>_optical_frame)",
-    "Sin grabación de una D435 real todavía: cuando la haya, se sustituye por la salida de ejemplos/contrato/capturar.py"
+    "Sin grabación de una D435 real todavía: cuando la haya, se sustituye por la salida de ejemplos/contrato/capturar.py",
+    "Tasa: 30 fps, la del perfil por defecto de la D435 en realsense2_camera (sin comprobar en su README)"
   ],
   "topics": [
     {
       "nombre": "/camera/camera/color/image_raw",
       "tipo": "sensor_msgs/msg/Image",
       "frame_id": "camera_color_optical_frame",
-      "encoding": "rgb8"
+      "encoding": "rgb8",
+      "hz": 30
     },
     {
       "nombre": "/camera/camera/color/camera_info",
       "tipo": "sensor_msgs/msg/CameraInfo",
-      "frame_id": "camera_color_optical_frame"
+      "frame_id": "camera_color_optical_frame",
+      "hz": 30
     },
     {
       "nombre": "/camera/camera/depth/image_rect_raw",
       "tipo": "sensor_msgs/msg/Image",
       "frame_id": "camera_depth_optical_frame",
-      "encoding": "16UC1"
+      "encoding": "16UC1",
+      "hz": 30
     },
     {
       "nombre": "/camera/camera/depth/camera_info",
       "tipo": "sensor_msgs/msg/CameraInfo",
-      "frame_id": "camera_depth_optical_frame"
+      "frame_id": "camera_depth_optical_frame",
+      "hz": 30
     },
     {
       "nombre": "/tf_static",

@@ -629,7 +629,7 @@ Lo aprendido:
 - **Medir la inestabilidad de una IMU buena pide registros muy largos**: el suelo de la BMI088 está en ~10⁴ s, y con 200 h un eje sale ±15 %. Para medirla a ±1 % hacen falta 1000 h y promediar los 3 ejes. El ARW se lee donde domina el blanco (0,1 s), no a 1 s.
 - **El puente aprende los hashes de tipo del grafo**: un comprobador que solo se suscribe tras ver el topic no lo ve nunca si el tipo es nuevo. Hay que suscribirse primero con el tipo del contrato.
 
-## Hito 16 · Paridad simulación–real
+## Hito 16 · Paridad simulación–real: hecho (menos la prueba con el URSim)
 - **Comprobador de contrato**: compara el grafo ROS de la simulación con el del robot real, o con un fichero de contrato (topics, tipos, marcos, tasas, QoS, `use_sim_time`), y dice qué cambia.
 - **Hardware de ros2_control propio** (`darsena_hardware`, C++ pequeño): Dársena aparece como un sistema de ros2_control, igual que el driver de UR o un robot real, en lugar de `topic_based_ros2_control`. Los mismos ficheros de controladores valen para los dos.
 - **Perfiles sim/real** en los launch de ejemplo: un solo argumento `entorno:=sim|real`.
@@ -639,6 +639,38 @@ Lo aprendido:
 |---|---|
 | Ejemplo del UR5e | el mismo launch con `entorno:=sim` y, sin cambios de código, contra el URSim oficial de UR en Docker (si está disponible) |
 | Comprobador con el contrato de la D435 y el VLP-16 | sin diferencias |
+
+### Resultado
+Hecho:
+- **`darsena_hardware`** (`ros2/darsena_hardware`, C++): un `SystemInterface` de ros2_control con la API nueva de Jazzy.
+  - Lee el estado de Dársena (`/joint_states`) y le manda las consignas (`/joint_commands`) con el sello del ciclo, en tiempo simulado.
+  - Tiene interfaces de posición, velocidad y esfuerzo, y una espera opcional del estado en cada `read()` (lockstep).
+  - Sustituye a `topic_based_ros2_control` en los ejemplos `control`, `ur5e`, `ur5e-pick` y `ur5e-mover`.
+- **Perfiles `entorno:=sim|real`**:
+  - En el UR5e, el mismo xacro y el mismo launch: `sim` usa `darsena_hardware`; `real` usa el hardware de `ur_robot_driver` (con `robot_ip` y modo headless) y el de `robotiq_description` (pinza real o simulada).
+  - Los controladores, la configuración de MoveIt (`ur_moveit_config`) y los scripts (`pick_place.py`, `mover.py`) son los mismos.
+  - En Nav2, `lanzar.sh <vehículo> sim|real` (el reloj).
+- **Comprobador de paridad**:
+  - `capturar.py` saca un contrato de un grafo ROS en marcha: topics, tipos, `frame_id`, codificaciones, tasa por los sellos (en tiempo simulado en Dársena), QoS y `use_sim_time` de los nodos.
+  - `comprobar.py` compara el grafo vivo, o una captura (`--captura`, sin ROS), con contratos o con otra captura, y lista qué cambia (tipo, marco, codificación, tasa ±20 %, QoS, `use_sim_time`).
+- **Imperfecciones del hardware** (`src/core/imperfecciones.ts`, campo `imperfecciones` del escenario, deterministas con la semilla): latencia y jitter del bus, pérdida de mensajes, saturación de velocidad, zona muerta y holgura, sobre los mandos de ROS.
+- **La RGB-D en la GPU dedicada**: el servidor local abre Edge con `--force_high_performance_gpu` y un perfil propio (`--gpu-integrada` para no forzarla).
+
+| Prueba | Resultado |
+|---|---|
+| UR5e con `entorno:=sim` (`darsena_hardware`) | pick and place 10 de 10 en 4 rondas seguidas; `mover.py`, 4 posturas con OMPL y PTP a < 1 mrad ✓ |
+| El mismo launch con `entorno:=real` | genera la descripción con `ur_robot_driver/URPositionHardwareInterface` y la pinza simulada ✓; **contra el URSim, sin hacer** (ver abajo) |
+| Comprobador con la D435 y la VLP-16 (en vivo, con tasas) | sin diferencias: la D435 a 28,5 Hz (contrato: 30 ± 20 %), con su tipo, marco y codificación; la VLP-16 a 10,0 Hz ✓ |
+| Captura de la simulación frente a `ouster-ros` y `ublox_dgnss` (`ejecutar.cmd paridad`) | sin diferencias ✓ |
+| Imperfecciones (tests) | latencia de 50 ms al paso; pérdidas del 30 ± 3 %; holgura, zona muerta y saturación exactas; sin ellas, la misma huella ✓ |
+| RGB-D en la RTX 4070 frente a la Intel UHD | 30 Hz (12,5 ms por foto) frente a 9 Hz (85 ms) ✓ |
+
+**URSim**: la imagen oficial (`universalrobots/ursim_e-series`, 3,25 GB) está descargada en WSL. Arrancarla pide encender el robot simulado y soltar sus frenos por el dashboard, y el permiso para hacerlo desde Claude Code está bloqueado. Queda listo para lanzarlo a mano: `bash ejemplos/ur5e/ursim.sh` arranca el URSim, lo enciende, lanza el mismo launch con `entorno:=real robot_ip:=127.0.0.1` y ejecuta `mover.py --real`.
+
+Lo aprendido:
+- **El navegador de un portátil con dos GPU elige la integrada** aunque WebGL pida `high-performance`: la RGB-D va a un tercio. Una instancia propia con `--force_high_performance_gpu` lo resuelve sin tocar la configuración del sistema.
+- **Con los dedos del URDF de ROS más anchos que los de la pinza simulada**, un roce en la escena de planificación deja el brazo en un estado de partida en colisión y MoveIt ya no planifica nada: hace falta un margen en la escena (la mesa y la caja, algo más bajas), como con un robot real.
+- **Soltar las piezas desde arriba en el centro de la caja** las hace rebotar y salir: cada una en su hueco, bajando en línea recta.
 
 ## Hito 17 · Lo que suele fallar en Gazebo
 - **Arranque**: escena con un UR5e y una cámara en < 2 s; ningún plugin que compilar.

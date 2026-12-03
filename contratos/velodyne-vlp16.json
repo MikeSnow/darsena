@@ -2,13 +2,15 @@
   "driver": "velodyne (rama ros2): velodyne_driver + velodyne_pointcloud",
   "fuente": [
     "README de velodyne_driver: frame_id por defecto «velodyne»",
-    "Topic de la nube /velodyne_points (velodyne_pointcloud): sin comprobar en su README"
+    "Topic de la nube /velodyne_points (velodyne_pointcloud): sin comprobar en su README",
+    "Tasa: 10 Hz (600 rpm, la de fábrica; hoja de datos VLP-16)"
   ],
   "topics": [
     {
       "nombre": "/velodyne_points",
       "tipo": "sensor_msgs/msg/PointCloud2",
-      "frame_id": "velodyne"
+      "frame_id": "velodyne",
+      "hz": 10
     }
   ]
 }

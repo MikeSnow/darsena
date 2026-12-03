@@ -2,7 +2,7 @@
 # Parte ROS de cada ejemplo (la llama ejecutar.cmd desde Windows). Espera al puente y a Dársena y lanza el ejemplo.
 set -eo pipefail
 cd "$(dirname "$0")/.."
-EJEMPLO="${1:?uso: ejecutar_wsl.sh <imu|eco|nav2|nav2-ackermann|brazo|brazo-mallas|acople|acople-orbita|acople-real|acople-fallo|dos-cazas|control|ur5e|sensores|nav2-recarga|cubesat|servicio|ur5e-pick|crazyflie|go2|turtlebot3|estacion|inspeccion|lazo-1khz>}"
+EJEMPLO="${1:?uso: ejecutar_wsl.sh <imu|eco|nav2|nav2-ackermann|brazo|brazo-mallas|acople|acople-orbita|acople-real|acople-fallo|dos-cazas|control|ur5e|sensores|nav2-recarga|cubesat|servicio|ur5e-pick|ur5e-mover|crazyflie|go2|turtlebot3|estacion|inspeccion|paridad|lazo-1khz>}"
 set +u
 source /opt/ros/jazzy/setup.bash
 set -u
@@ -51,14 +51,15 @@ case "$EJEMPLO" in
     until grep -q "Managed nodes are active" /tmp/darsena_nav2.log 2>/dev/null; do sleep 1; done
     python3 ejemplos/nav2/ir_a.py 2.6 0.6 4.8 -0.2 5.6 -2.3 || RES=$?
     ;;
-  ur5e-pick)
-    # hito 13: UR5e + Robotiq con MoveIt 2 (configuración de ur_moveit_config) y ros2_control
+  ur5e-pick | ur5e-mover)
+    # hito 13: UR5e + Robotiq con MoveIt 2 (configuración de ur_moveit_config) y ros2_control (darsena_hardware,
+    # hito 16); ur5e-mover: el mismo launch y el script que también vale con el URSim (ejemplos/ur5e/ursim.sh)
     set +u
     source "$HOME/darsena_ws/install/setup.bash"
     set -u
-    ros2 launch ejemplos/ur5e/moveit.launch.py > /tmp/darsena_ur5e.log 2>&1 &
+    ros2 launch ejemplos/ur5e/moveit.launch.py entorno:=sim > /tmp/darsena_ur5e.log 2>&1 &
     until grep -q "You can start planning now" /tmp/darsena_ur5e.log 2>/dev/null; do sleep 1; done
-    python3 ejemplos/ur5e/pick_place.py || RES=$?
+    if [ "$EJEMPLO" = ur5e-pick ]; then python3 ejemplos/ur5e/pick_place.py || RES=$?; else python3 ejemplos/ur5e/mover.py || RES=$?; fi
     ;;
   nav2-recarga)
     # hito 14: Nav2 navegando mientras se cambia el escenario y Dársena lo recarga en caliente
@@ -112,6 +113,13 @@ case "$EJEMPLO" in
   sensores)
     # hito 15: los sensores del catálogo del mástil cumplen el contrato de sus drivers (ouster-ros, ublox_dgnss)
     python3 ejemplos/contrato/comprobar.py contratos/ouster-ros-os1.json contratos/ublox_dgnss-f9p.json || RES=$?
+    ;;
+  paridad)
+    # hito 16: se captura el grafo de la simulación (como se capturaría el del robot real) y se compara, sin ROS,
+    # con los contratos de los drivers: qué cambia de uno a otro
+    python3 ejemplos/contrato/comprobar.py contratos/ouster-ros-os1.json contratos/ublox_dgnss-f9p.json >/dev/null || true
+    python3 ejemplos/contrato/capturar.py /tmp/darsena_captura.json --prefijo / --segundos 6 --driver "Dársena (mástil de sensores)"
+    python3 ejemplos/contrato/comprobar.py contratos/ouster-ros-os1.json contratos/ublox_dgnss-f9p.json --captura /tmp/darsena_captura.json || RES=$?
     ;;
   *) echo "ejemplo desconocido: $EJEMPLO"; exit 2 ;;
 esac

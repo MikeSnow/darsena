@@ -15,6 +15,7 @@ import { escenaConModelos, lector, rpyAQuat, type Colocacion, type Ficha, type L
 import { leerSensor } from '../sensores/catalogo';
 import { sensoresMjcf, type Montaje } from '../sensores/montaje';
 import type { Escenario, Exito } from '../control/escenario';
+import type { Imperfecciones } from '../core/imperfecciones';
 
 export type Categoria = 'terrestre' | 'espacio' | 'mesa';
 
@@ -78,6 +79,8 @@ export interface EscenarioV2 {
   zonas?: Zona[];
   /** Puntos de paso para el controlador «puntos» (dron): posición [m] y guiñada [rad]. */
   puntosDePaso?: { p: [number, number, number]; yaw?: number }[];
+  /** Imperfecciones del hardware real en los mandos que llegan de ROS (hito 16): latencia, pérdidas, holgura… */
+  imperfecciones?: Imperfecciones;
   /** Velocidades iniciales de cuerpos libres: lineal en el mundo [m/s] y angular en el cuerpo [rad/s]. */
   inicial?: { cuerpo: string; v?: [number, number, number]; w?: [number, number, number] }[];
   semilla?: number;
@@ -180,6 +183,14 @@ export function validarEscenario(x: unknown, opciones: { modelos?: string[]; sen
     const e = o.exito as Record<string, unknown>;
     if (!['acoplado', 'posicion', 'huella', 'quieto', 'giroMax', 'apuntadoSol', 'captura', 'enZona', 'puntosDePaso', 'inspeccion'].some((k) => k in e)) err.push('exito: acoplado, posicion, huella, quieto, giroMax, apuntadoSol, captura, enZona, puntosDePaso o inspeccion');
   }
+  if (o.imperfecciones !== undefined) {
+    const im = o.imperfecciones as Record<string, unknown>;
+    for (const k of Object.keys(im)) {
+      if (!['latencia', 'jitter', 'perdida', 'velocidadMax', 'zonaMuerta', 'holgura'].includes(k)) err.push(`imperfecciones.${k}: no existe (latencia, jitter, perdida, velocidadMax, zonaMuerta, holgura)`);
+      else if (!(esNum(im[k]) && (im[k] as number) >= 0)) err.push(`imperfecciones.${k}: un número ≥ 0`);
+    }
+    if (esNum(im.perdida) && (im.perdida as number) >= 1) err.push('imperfecciones.perdida: probabilidad < 1');
+  }
   ((o.zonas as unknown[]) ?? []).forEach((p, i) => {
     const q = p as Record<string, unknown>;
     if (typeof q.nombre !== 'string' || !/^[a-z0-9_]+$/.test(q.nombre)) err.push(`zonas[${i}].nombre: minúsculas, números y _ (va en el topic)`);
@@ -224,6 +235,7 @@ export interface EscenaConstruida {
   zonas?: Zona[];
   /** Robot móvil diferencial de la biblioteca (el primero) y su cuerpo base. */
   diferencial?: NonNullable<NonNullable<Ficha['movil']>['diferencial']> & { base: string };
+  imperfecciones?: Imperfecciones;
   /** Posturas iniciales de los modelos (Ficha.postura). */
   posturas?: Record<string, number>;
   /** Articulaciones con el nombre del driver real (fichas de los modelos, ver Ficha.alias). */
@@ -264,7 +276,7 @@ export async function construirEscena(def: string | EscenarioV2, l: Lector = lec
   if (m.tipo === 'predefinido') {
     // la escena del código tal cual (misma huella) y, si hay, los modelos y sensores encima
     let xml = SCENES[m.escena]();
-    if (!modelos.length && !extra.montajes.length) return { xml, montajes: [], base: m.escena, keyframe: false, conModelos: false };
+    if (!modelos.length && !extra.montajes.length) return { xml, montajes: [], base: m.escena, keyframe: false, conModelos: false, inicial: e.inicial, zonas: e.zonas, imperfecciones: e.imperfecciones };
     const c = modelos.length ? await escenaConModelos(modelos, '', '', l) : null;
     const assets = c ? /<asset>([\s\S]*?)<\/asset>/.exec(c.xml)![1] : '';
     const frames = c ? /<worldbody>([\s\S]*?)<\/worldbody>/.exec(c.xml)![1] : '';
@@ -275,7 +287,7 @@ export async function construirEscena(def: string | EscenarioV2, l: Lector = lec
     if (sensores) xml = /<sensor>/.test(xml) ? xml.replace(/<sensor>/, `<sensor>${sensores}`) : xml.replace(/<\/mujoco>\s*$/, `<sensor>${sensores}</sensor>\n</mujoco>`);
     const alias = Object.assign({}, ...(c?.modelos ?? []).map((x) => x.ficha.alias ?? {}));
     const posturas = Object.assign({}, ...(c?.modelos ?? []).map((x) => x.ficha.postura ?? {}));
-    return { xml, archivos: c?.archivos, montajes, base: m.escena, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas };
+    return { xml, archivos: c?.archivos, montajes, base: m.escena, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas, imperfecciones: e.imperfecciones };
   }
   const espacio = m.tipo === 'espacio';
   const g = espacio ? 0 : (m.gravedad ?? 9.81);
@@ -300,5 +312,5 @@ export async function construirEscena(def: string | EscenarioV2, l: Lector = lec
   const posturas = Object.assign({}, ...c.modelos.map((x) => x.ficha.postura ?? {}));
   const movil = c.modelos.find((x) => x.ficha.movil?.diferencial);
   const diferencial = movil ? { ...movil.ficha.movil!.diferencial!, base: movil.ficha.ros?.marcoBase ?? movil.raiz } : undefined;
-  return { xml, archivos: c.archivos, montajes, base: null, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas, diferencial };
+  return { xml, archivos: c.archivos, montajes, base: null, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas, diferencial, imperfecciones: e.imperfecciones };
 }

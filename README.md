@@ -80,6 +80,7 @@ Dársena es un submódulo de [Próxima](https://github.com/MikeSnow/proxima-acad
 - `src/core/`: simulador (`sim.ts`), sensores, ruido, escenas MJCF, grabación y repetición.
 - `src/ros/`: CDR, mensajes ROS 2, convenciones de `rmw_zenoh` y puente.
 - [`docs/ejemplos.md`](docs/ejemplos.md): catálogo de ejemplos realistas (UR5e con MoveIt, TurtleBot3 con Nav2, Go2, Crazyflie, CubeSat, servicio en órbita, estación, inspección), cada uno con `ejemplos\ejecutar.cmd <ejemplo>`.
+- `ros2/darsena_hardware`: Dársena como sistema de ros2_control (C++), para que los controladores y los launch valgan igual con el robot real (`entorno:=sim|real`); `ejemplos/contrato/` captura y compara grafos ROS con los contratos de los drivers.
 - `src/escenarios/` y `escenarios/`: escenarios v2 (mundo, modelos, sensores, criterio de éxito), su validación, la recarga en caliente y el gestor de la página (`src/view/gestor.ts`).
 - `src/sensores/`, `sensores/` y `contratos/`: catálogo de sensores por hoja de datos (IMU, lidar, RGB-D, GNSS, fuerza, espacio, codificadores) y contratos ROS de sus drivers reales, con su comprobador (`ejemplos/contrato/comprobar.py`).
 - `src/modelos/` y `modelos/`: biblioteca de modelos (fichas, descarga de Menagerie, importadores, validador de inercias).

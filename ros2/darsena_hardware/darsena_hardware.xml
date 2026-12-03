@@ -1,0 +1,5 @@
+<library path="darsena_hardware">
+  <class name="darsena_hardware/SistemaDarsena" type="darsena_hardware::SistemaDarsena" base_class_type="hardware_interface::SystemInterface">
+    <description>Dársena como sistema de ros2_control: estado de /joint_states, consignas a /joint_commands con el sello del tiempo simulado.</description>
+  </class>
+</library>

@@ -117,9 +117,13 @@ class PickPlace(Node):
     def poner_escena(self, e):
         # la mesa, 1 cm más baja en la escena de planificación: margen para las puntas de los dedos al agarrar
         objetos = [self.caja_colision('mesa', (0, 0, 0.72), (0.6, 0.4, 0.02))]
+        # las paredes de la caja, 3 cm más bajas: margen para los dedos del URDF (más anchos que los de la pinza
+        # simulada) al soltar; si no, un roce deja el brazo en un estado de partida en colisión y MoveIt no planifica
         for o in e['mundo']['objetos']:
             if o['nombre'].startswith('caja'):
-                objetos.append(self.caja_colision(o['nombre'], o['pos'], o['tamano']))
+                sx, sy, sz = o['tamano']
+                bajar = 0.015 if o['nombre'] != 'caja_fondo' else 0.0
+                objetos.append(self.caja_colision(o['nombre'], (o['pos'][0], o['pos'][1], o['pos'][2] - bajar), (sx, sy, sz - bajar)))
         ps = PlanningScene(is_diff=True)
         ps.world.collision_objects = objetos
         for _ in range(3):
@@ -199,14 +203,21 @@ def main():
     ok = True
     for i, p in enumerate(piezas):
         x, y, z = en_base(p['pos'])
+        # cada pieza en su hueco de una rejilla de 5 × 2 dentro de la caja (si se
+        # sueltan todas en el centro desde arriba, rebotan, se apilan y alguna sale por encima de la pared); las
+        # puntas de los dedos quedan justo por encima de la pared (soltada a unos 7 cm del fondo)
+        hx = caja[0] + (-0.1 + 0.05 * (i % 5))
+        hy = caja[1] + (-0.04 if i < 5 else 0.04)
         pasos = [
             ('abrir', lambda: n.pinza_a(ABIERTA)),
             ('encima', lambda: n.ir_ptp((x, y, z + TCP + 0.12))),
             ('bajar', lambda: n.ir((x, y, z + TCP), 'pilz_industrial_motion_planner', 'LIN', 1)),
             ('cerrar', lambda: n.pinza_a(CERRADA)),
             ('subir', lambda: n.ir((x, y, z + TCP + 0.12), 'pilz_industrial_motion_planner', 'LIN', 1)),
-            ('a la caja', lambda: n.ir_ptp(en_base((caja[0], caja[1], caja[2] + TCP + 0.16)))),
+            ('a la caja', lambda: n.ir_ptp(en_base((hx, hy, caja[2] + TCP + 0.16)))),
+            ('bajar a su hueco', lambda: n.ir(en_base((hx, hy, caja[2] + TCP + 0.09)), 'pilz_industrial_motion_planner', 'LIN', 1)),
             ('soltar', lambda: n.pinza_a(ABIERTA)),
+            ('salir de la caja', lambda: n.ir(en_base((hx, hy, caja[2] + TCP + 0.16)), 'pilz_industrial_motion_planner', 'LIN', 1)),
         ]
         for intento in range(3):
             fallo = next((nombre for nombre, paso in pasos if paso() is False), None)
