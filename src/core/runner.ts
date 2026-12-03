@@ -2,17 +2,18 @@
 // interfaz (Node). No depende del DOM ni de Three.js.
 import { Sim } from './sim';
 import { Rng } from './rng';
-import { ForceTorque, Gps, Imu, Lidar, MEMS_IMU, Touch, WRIST_FT } from './sensors';
+import { ForceTorque, Gps, Imu, Lidar, Lidar3D, MEMS_IMU, Touch, VLP16, WRIST_FT } from './sensors';
 import { ackermannArena, armTable, diffDriveRoom, quadArena, quadrupedBench } from './scenes';
 import { BRAZO_URDF } from './robots/brazo';
 import { TrajectoryFollower } from './trajectory';
 import { mesaRpo, orbitaReal, orbitaRpo, RpoLab, RpoSalida, valvulasPara } from './rpo';
 import { Fallos } from './fallos';
 import { Command, STOP, Vehicle, vehicleFor } from './vehicles';
-import { encodeMagneticField, encodeQuaternionStamped, encodeVector3Stamped, encodeFloat32, encodeWrenchStamped, encodeBool, encodePoseStamped, encodeRange, encodeClock, encodeJointState, TrajectoryPoint, encodeImu, encodeLaserScan, encodeNavSatFix, encodeOdometry, encodeTf, Tf, toTime, TYPES } from '../ros/msgs';
+import { encodePointCloud2, encodeMagneticField, encodeQuaternionStamped, encodeVector3Stamped, encodeFloat32, encodeWrenchStamped, encodeBool, encodePoseStamped, encodeRange, encodeClock, encodeJointState, TrajectoryPoint, encodeImu, encodeLaserScan, encodeNavSatFix, encodeOdometry, encodeTf, Tf, toTime, TYPES } from '../ros/msgs';
 
 export const SCENES: Record<string, () => string> = {
   diferencial: () => diffDriveRoom(),
+  diferencial_3d: () => diffDriveRoom(0.002, true),
   ackermann: () => ackermannArena(),
   dron: () => quadArena(),
   brazo: () => armTable(BRAZO_URDF),
@@ -58,6 +59,10 @@ export class SimRunner {
   private registro: string[] | null = null;
   /** Última medida de cada topic del laboratorio RPO y de la IMU: para usarlas sin ROS (RL, Monte Carlo). */
   readonly ultimas = new Map<string, RpoSalida>();
+  /** Lidar 3D giratorio (escena diferencial_3d), o null. */
+  lidar3d: Lidar3D | null = null;
+  /** Última nube completa del lidar 3D (para la vista). */
+  ultimaNube: { stamp: number; xyz: Float32Array } | null = null;
   ultimaImu: { stamp: number; gyro: Float64Array; accel: Float64Array } | null = null;
   /** Fallos inyectados (por ROS, la interfaz o un test), programados en tiempo simulado. */
   readonly fallos: Fallos
@@ -87,6 +92,11 @@ export class SimRunner {
       frames.push({ child: 'base_footprint', p: [0, 0, -sim.bodyPose('robot').p[2]], q: [0, 0, 0, 1] }); // REP-105
       if (sim.sites.has('lidar')) frames.push({ child: 'laser', p: rel('lidar'), q: [0, 0, 0, 1] });
       if (sim.sites.has('imu')) frames.push({ child: 'imu_link', p: rel('imu'), q: [0, 0, 0, 1] });
+      if (sim.sites.has('lidar3d')) frames.push({ child: 'lidar3d', p: rel('lidar3d'), q: [0, 0, 0, 1] });
+      if (sim.sites.has('rgbd')) {
+        frames.push({ child: 'rgbd_link', p: rel('rgbd'), q: [0, 0, 0, 1] });
+        frames.push({ child: 'rgbd_optical', p: rel('rgbd'), q: [-0.5, 0.5, -0.5, 0.5] }); // z adelante, x derecha, y abajo
+      }
       if (sim.sites.has('camara')) {
         frames.push({ child: 'camera_link', p: rel('camara'), q: [0, 0, 0, 1] });
         frames.push({ child: 'camera_optical', p: rel('camara'), q: [-0.5, 0.5, -0.5, 0.5] }); // z adelante, x derecha, y abajo
@@ -122,6 +132,7 @@ export class SimRunner {
     const runner = new SimRunner(sim, scene, vehicleFor(sim, rng.fork('vehiculo')), lab, imu, lidar, gps, ft, tacto, fallos);
     // en órbita «de verdad», el giróscopo mide el giro inercial: el del caza en LVLH más el del propio LVLH
     if (imu && lab?.espacio) imu.giroExtra = () => lab.espacio!.giroMarco();
+    if (sim.sites.has('lidar3d')) runner.lidar3d = new Lidar3D({ site: 'lidar3d', body: 'robot', ...VLP16 }, rng.fork('lidar3d'));
     return runner;
   }
 
@@ -279,6 +290,11 @@ export class SimRunner {
       if (sc) {
         this.lastScan = sc.value.ranges;
         this.publish('/scan', TYPES.LaserScan, encodeLaserScan({ stamp: toTime(sc.stamp), frame: 'laser', angleMin: sc.value.angleMin, angleInc: sc.value.angleInc, ranges: sc.value.ranges, rangeMin: 0.08, rangeMax: 12, scanTime: 0.1 }), sc.stamp);
+      }
+      const nube = this.lidar3d?.poll(s);
+      if (nube) {
+        this.ultimaNube = { stamp: nube.stamp, xyz: nube.value.xyz };
+        this.publish('/lidar3d/points', TYPES.PointCloud2, encodePointCloud2({ stamp: toTime(nube.stamp), frame: 'lidar3d', xyz: nube.value.xyz, canal: nube.value.canal }), nube.stamp);
       }
       const gp = this.gps?.poll(s);
       if (gp) {

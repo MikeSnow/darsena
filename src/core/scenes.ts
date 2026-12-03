@@ -34,16 +34,30 @@ export function imuBench(dt = 0.002) {
  * Robot diferencial en una habitación de 6×4 m: dos ruedas motrices, rueda loca, IMU, lidar 2D,
  * cámara y odometría. Base del hito 2 (y del ejemplo de Nav2).
  */
-export function diffDriveRoom(dt = 0.002) {
+export function diffDriveRoom(dt = 0.002, sensores3d = false) {
   const wall = (n: string, x: number, y: number, sx: number, sy: number) => `<geom name="${n}" type="box" pos="${x} ${y} 0.25" size="${sx} ${sy} 0.25" rgba="0.6 0.6 0.65 1"/>`;
-  return `<mujoco model="diferencial">
+  // escena «diferencial_3d» (hito 9): lidar 3D encima, cámara RGB-D delante y algunos objetos más que ver
+  const extras3d = sensores3d
+    ? `<geom name="caja_a" type="box" pos="2 -1.2 0.2" size="0.2 0.3 0.2" rgba="0.3 0.7 0.4 1"/>
+    <geom name="caja_b" type="box" pos="-1.5 1.1 0.15" size="0.25 0.15 0.15" euler="0 0 30" rgba="0.8 0.3 0.3 1"/>
+    <geom name="persona" type="capsule" fromto="1.8 0.3 0.1 1.8 0.3 1.5" size="0.18" rgba="0.9 0.8 0.6 1"/>
+    <geom name="rampa" type="box" pos="-1.8 -1.2 0.05" size="0.5 0.4 0.05" euler="0 8 0" rgba="0.5 0.5 0.8 1"/>`
+    : '';
+  const sensores = sensores3d
+    ? `<site name="lidar3d" pos="0 0 0.14"/>
+      <geom name="soporte_lidar3d" type="cylinder" pos="0 0 0.1" size="0.04 0.03" mass="0.3" rgba="0.15 0.15 0.15 1"/>
+      <site name="rgbd" pos="0.16 0 0.05"/>`
+    : '';
+  return `<mujoco model="${sensores3d ? 'diferencial_3d' : 'diferencial'}">
   <option timestep="${dt}" integrator="implicitfast"/>
   <worldbody>
     <light pos="0 0 4" dir="0 0 -1"/>
     <geom name="suelo" type="plane" size="5 5 0.1" rgba="0.2 0.22 0.26 1"/>
     ${wall('pared_n', 0, 2.05, 3.1, 0.05)}${wall('pared_s', 0, -2.05, 3.1, 0.05)}${wall('pared_e', 3.05, 0, 0.05, 2)}${wall('pared_o', -3.05, 0, 0.05, 2)}
     <geom name="columna" type="cylinder" pos="1.2 0.8 0.25" size="0.15 0.25" rgba="0.8 0.5 0.2 1"/>
+    ${extras3d}
     <body name="robot" pos="0 0 0.06"><freejoint name="base"/>
+      ${sensores}
       <geom name="chasis" type="box" size="0.15 0.12 0.04" mass="3" rgba="0.2 0.6 0.9 1"/>
       <site name="imu" pos="0 0 0.02"/>
       <site name="lidar" pos="0.05 0 0.07"/>

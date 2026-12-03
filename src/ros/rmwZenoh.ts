@@ -53,6 +53,10 @@ export class TypeHashes {
   get(type: string) {
     return this.map.get(type);
   }
+  /** Añade hashes que ha aprendido otra sesión (p. ej. la del Worker de física para la cámara). */
+  merge(otros: Record<string, string>) {
+    for (const [k, v] of Object.entries(otros)) if (/^RIHS01_[0-9a-f]{64}$/.test(v)) this.map.set(k, v);
+  }
   get size() {
     return this.map.size;
   }

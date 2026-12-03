@@ -259,7 +259,7 @@ Lo aprendido:
 - **La política aprendida gana al PD clásico** justo donde este falla: rumbos iniciales grandes y válvulas desiguales. Además gasta 9 veces menos Δv, porque no cotorrea las válvulas.
 - **Limitación conocida de la escena orbital**: RK4 a 20 ms va bien para la dinámica de Hill, pero mal con contactos rígidos. Un choque rápido contra el objetivo hace que MuJoCo reinicie el estado. Los episodios lo detectan (por pasos, no por tiempo, que vuelve a 0) y lo cuentan como fallo.
 
-## Hito 9 · Sensores por GPU
+## Hito 9 · Sensores por GPU: superado salvo los 30 Hz de la RGB-D en este portátil
 - **Cámara RGB-D** de 640×480 a 30 Hz, con mapa de profundidad y ruido de profundidad dependiente de la distancia.
 - **Lidar 3D** de 16 canales a 10 Hz (`PointCloud2`).
 - **Segmentación** con etiquetas por objeto, para generar datos sintéticos etiquetados.
@@ -270,6 +270,35 @@ Lo aprendido:
 | RGB-D a 30 Hz y lidar 3D a 10 Hz a la vez, diferencial | RTF 1,00 y tasas exactas en tiempo simulado |
 | Profundidad frente a la geometría | error medio < 1 cm a 2 m sin ruido |
 | Nodo ROS (`depth_image_proc`, RViz) | recibe y dibuja nube de puntos y profundidad |
+
+### Resultado
+
+Hecho (escena `diferencial_3d`: el diferencial con lidar 3D encima, cámara RGB-D delante y más objetos):
+- **Cámara RGB-D** (`src/view/rgbd.ts`), en el Worker de la cámara con WebGL2: color (`rgba8`), profundidad a lo largo del eje óptico (render target de coma flotante de un canal) y segmentación (id del geom de MuJoCo + 1 por píxel), de la misma pose y el mismo instante. 640×480, pedida a 30 Hz de tiempo simulado con contrapresión: si la foto anterior no ha vuelto, se salta (y se cuenta).
+- **Modelo de error de la profundidad** (`src/core/profundidad.ts`): σ = 1 mm + 2,5 mm·z² (del orden de una D435), 1 % de huecos, NaN fuera de 0,15–6 m y cuantización de 1 mm. La versión rápida usa tablas de normales precalculadas con la semilla (de 37 a 3 ms por foto).
+- **Lidar 3D giratorio** (`Lidar3D` en `src/core/sensors.ts`): 16 canales de −15° a +15° y 360 columnas a 10 Hz, como un VLP-16. Barre en cada paso de física el sector que le toca (36° por paso), así reparte el coste y, como uno real, una vuelta con el robot en marcha sale algo deformada. Publica `/lidar3d/points` (`PointCloud2` con x, y, z y ring).
+- **Por ROS**: `/rgbd/color/image_raw`, `/rgbd/depth/image_raw` (`32FC1`, m), `/rgbd/etiquetas` (`16UC1`), sus `camera_info` y `/lidar3d/points`, más los marcos `rgbd_link`, `rgbd_optical` y `lidar3d` en `/tf`. Las imágenes (~3 MB por foto) las publica el propio Worker de la cámara con su sesión de Zenoh, para no frenar la física.
+- **Página**: panel RGB-D con vista de color, profundidad o segmentación; nube del lidar 3D en la vista 3D; `?ros=ws://…` conecta sola al puente.
+- **Cambios respecto al plan**: el lidar 3D va en la CPU con `mj_multiRay`, no en la GPU. Es exacto, cuesta ~0,3 ms por paso repartido y funciona también sin interfaz (Node no tiene WebGL). WebGPU no ha hecho falta: WebGL2 basta.
+
+| Prueba | Resultado |
+|---|---|
+| Profundidad renderizada frente a rayos de MuJoCo (sin ruido), rejilla de 32×24 píxeles | error medio **0,34 mm**, máx. 6,6 mm (641 píxeles) ✓ |
+| Ruido de profundidad, 200 000 muestras a 0,5 · 2 · 4 m (directo y con tablas) | σ como el modelo (±5 %), sin sesgo, 1 % de huecos ✓ |
+| Lidar 3D: paredes y suelo | la pared a < 6 cm (3σ + resolución) y el suelo a la altura del lidar (±1 cm) ✓ |
+| Física con el lidar 3D | > 500 Hz ✓ |
+| RTF con la RGB-D y el lidar 3D, Edge, 45 s | **1,000** ✓ (jitter p99 4,4 ms) |
+| Fotos RGB-D por segundo, Edge, Intel UHD integrada, con la vista 3D | **8–15** ✗ (objetivo 30): cada foto cuesta 65–85 ms. Con la vista quieta (ventana tapada), 21 ms: daría para ~45 |
+| ROS: `ros2 topic hz` | `/lidar3d/points` **10,001 Hz** ✓ · `/rgbd/depth/image_raw` 6,1 Hz |
+| ROS: `depth_image_proc point_cloud_xyz_node` sobre la profundidad | publica la nube `/rgbd/points` a 6,4 Hz ✓ (RViz no se ha comprobado a ojo) |
+
+Lo aprendido:
+- **La GPU integrada es el límite.** Este portátil tiene una RTX 4070, pero Edge dibuja con la Intel UHD, y `powerPreference: 'high-performance'` no la cambia. Con la vista 3D y la cámara en la misma GPU, cada `readPixels` espera. Para los 30 Hz: en Windows, Configuración → Sistema → Pantalla → Gráficos → Microsoft Edge → «Alto rendimiento».
+- **Las lecturas asíncronas** (`readRenderTargetPixelsAsync`) dejaban fotos pendientes amontonándose hasta congelar la página: con contrapresión y lectura síncrona, la tasa baja pero nada se acumula.
+- **Las imágenes grandes no deben salir del Worker de física**: codificar y enviar 3 MB por foto lo frenaba (RTF de 0,3). Desde el Worker de la cámara, la física sigue a 1,000.
+- **Una segunda sesión de Zenoh en otro Worker no aprendía los hashes de tipo**: se los pasa la de la física cada segundo.
+- **WSL dejó de reenviar `localhost`** a mitad de sesión. La IP de WSL (`hostname -I`) funciona: `?ros=ws://<ip>:10000`.
+- `depth_image_proc` se instala con `apt install ros-jazzy-depth-image-proc`.
 
 ## Hito 10 · Escenarios y ecosistema
 - **Varios robots** en la misma escena, cada uno con su espacio de nombres ROS: dos cazas, caza con objetivo activo, enjambre de diferenciales.

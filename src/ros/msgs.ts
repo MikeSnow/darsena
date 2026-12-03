@@ -35,6 +35,7 @@ export const TYPES = {
   Vector3: 'geometry_msgs::msg::dds_::Vector3_',
   MagneticField: 'sensor_msgs::msg::dds_::MagneticField_',
   String: 'std_msgs::msg::dds_::String_',
+  PointCloud2: 'sensor_msgs::msg::dds_::PointCloud2_',
 } as const;
 export type TypeName = (typeof TYPES)[keyof typeof TYPES];
 
@@ -193,6 +194,51 @@ export function encodeImage(m: { stamp: Time; frame: string; width: number; heig
   w.u32(m.height).u32(m.width).str('rgb8').u8(0).u32(m.width * 3);
   w.u32(m.rgb.length);
   w.raw(m.rgb);
+  return w.bytes();
+}
+
+/**
+ * sensor_msgs/Image con cualquier codificación: «32FC1» (profundidad en m, NaN = sin medida), «16UC1» (etiquetas),
+ * «rgb8»… `datos` son los bytes de las filas, de arriba abajo; `paso`, los bytes por fila.
+ */
+export function encodeImageCruda(m: { stamp: Time; frame: string; width: number; height: number; encoding: string; paso: number; datos: Uint8Array }) {
+  const w = new CdrWriter(64 + m.datos.length);
+  header(w, m.stamp, m.frame);
+  w.u32(m.height).u32(m.width).str(m.encoding).u8(0).u32(m.paso);
+  w.u32(m.datos.length);
+  w.raw(m.datos);
+  return w.bytes();
+}
+
+/**
+ * sensor_msgs/PointCloud2 desordenada (height = 1): campos x, y, z (float32) y ring (uint16), 16 bytes por punto.
+ * Los puntos sin eco se quitan (is_dense = true).
+ */
+export function encodePointCloud2(m: { stamp: Time; frame: string; xyz: Float32Array; canal: Uint16Array }) {
+  const n = m.canal.length;
+  const datos = new ArrayBuffer(16 * n);
+  const dv = new DataView(datos);
+  let k = 0;
+  for (let i = 0; i < n; i++) {
+    const x = m.xyz[3 * i];
+    if (!Number.isFinite(x)) continue;
+    dv.setFloat32(16 * k, x, true);
+    dv.setFloat32(16 * k + 4, m.xyz[3 * i + 1], true);
+    dv.setFloat32(16 * k + 8, m.xyz[3 * i + 2], true);
+    dv.setUint16(16 * k + 12, m.canal[i], true);
+    k++;
+  }
+  const w = new CdrWriter(256 + 16 * k);
+  header(w, m.stamp, m.frame);
+  w.u32(1).u32(k); // height, width
+  // fields: name, offset, datatype (7 = FLOAT32, 4 = UINT16), count
+  const campos: [string, number, number][] = [['x', 0, 7], ['y', 4, 7], ['z', 8, 7], ['ring', 12, 4]];
+  w.u32(campos.length);
+  for (const [nombre, off, tipo] of campos) w.str(nombre).u32(off).u8(tipo).u32(1);
+  w.u8(0); // is_bigendian
+  w.u32(16).u32(16 * k); // point_step, row_step
+  w.u32(16 * k).raw(new Uint8Array(datos, 0, 16 * k));
+  w.u8(1); // is_dense
   return w.bytes();
 }
 
