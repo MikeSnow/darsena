@@ -428,6 +428,7 @@ Hecho (`src/modelos/`, `modelos/`):
 - **`npm run modelo`**: `lista`, `descargar` (a `modelos/.cache/`, fuera del repo: los modelos de terceros no se copian), `añadir <ruta>` (URDF, xacro con el `xacro` de ROS en WSL, MJCF o SDF; rehace las rutas `package://`; escribe ficha y escenario de prueba) y `validar`.
 - **Validador** (`validar.ts`): masas nulas, inercias no definidas positivas o que incumplen la desigualdad triangular, radios de giro < 1 mm, escala en milímetros y articulaciones sin límites, esfuerzo o amortiguamiento. Lo que no es físico se cambia por la inercia de una caja que envuelve las colisiones.
 - **OBJ** además de STL y glTF.
+- **Ejes de inercia cambiados y mallas pesadas** (añadido en el hito 17): si la colisión es claramente larga en un eje y el momento menor no está en él, se permutan los momentos. Las mallas de colisión de más de 5000 caras se chocan con su envolvente convexa de 64 vértices (`maxhullvert`) y se dibujan enteras: con 40 000 caras, compila en 301 ms en vez de 900 (`tests/validador.test.ts`).
 - Ejemplo `ejemplos\ejecutar.cmd ur5e`: el UR5e con ros2_control (`joint_trajectory_controller` por topics), con los nombres de articulación del driver de UR.
 
 | Prueba | Resultado |
