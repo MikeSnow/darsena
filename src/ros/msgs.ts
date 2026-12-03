@@ -23,6 +23,11 @@ export const TYPES = {
   CameraInfo: 'sensor_msgs::msg::dds_::CameraInfo_',
   NavSatFix: 'sensor_msgs::msg::dds_::NavSatFix_',
   JointState: 'sensor_msgs::msg::dds_::JointState_',
+  PoseStamped: 'geometry_msgs::msg::dds_::PoseStamped_',
+  Range: 'sensor_msgs::msg::dds_::Range_',
+  Bool: 'std_msgs::msg::dds_::Bool_',
+  UInt16: 'std_msgs::msg::dds_::UInt16_',
+  Float32: 'std_msgs::msg::dds_::Float32_',
   JointTrajectory: 'trajectory_msgs::msg::dds_::JointTrajectory_',
 } as const;
 export type TypeName = (typeof TYPES)[keyof typeof TYPES];
@@ -82,6 +87,26 @@ export function encodePointStamped(m: { stamp: Time; frame: string; p: ArrayLike
   header(w, m.stamp, m.frame);
   return w.f64s(m.p).bytes();
 }
+
+/** geometry_msgs/PoseStamped (cuaternión x, y, z, w). */
+export function encodePoseStamped(m: { stamp: Time; frame: string; p: ArrayLike<number>; q: ArrayLike<number> }) {
+  const w = new CdrWriter(96);
+  header(w, m.stamp, m.frame);
+  return w.f64s(m.p).f64s(m.q).bytes();
+}
+
+/** sensor_msgs/Range (radiation_type 1 = infrarrojo: un ToF). */
+export function encodeRange(m: { stamp: Time; frame: string; fov: number; min: number; max: number; range: number }) {
+  const w = new CdrWriter(64);
+  header(w, m.stamp, m.frame);
+  return w.u8(1).f32(m.fov).f32(m.min).f32(m.max).f32(m.range).bytes();
+}
+
+export const encodeBool = (b: boolean) => new CdrWriter(8).u8(b ? 1 : 0).bytes();
+export const decodeUInt16 = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength).getUint16(4, true);
+export const decodeFloat32 = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength).getFloat32(4, true);
+export const encodeUInt16 = (v: number) => new CdrWriter(8).u16(v).bytes();
+export const encodeFloat32 = (v: number) => new CdrWriter(8).f32(v).bytes();
 
 /** sensor_msgs/JointState. */
 export function encodeJointState(m: { stamp: Time; names: string[]; position: number[]; velocity: number[]; effort: number[] }) {

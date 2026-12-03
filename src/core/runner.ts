@@ -6,14 +6,17 @@ import { Gps, Imu, Lidar, MEMS_IMU } from './sensors';
 import { ackermannArena, armTable, diffDriveRoom, quadArena, quadrupedBench } from './scenes';
 import { BRAZO_URDF } from './robots/brazo';
 import { TrajectoryFollower } from './trajectory';
+import { mesaRpo, orbitaRpo, RpoLab, valvulasPara } from './rpo';
 import { Command, STOP, Vehicle, vehicleFor } from './vehicles';
-import { encodeClock, encodeJointState, TrajectoryPoint, encodeImu, encodeLaserScan, encodeNavSatFix, encodeOdometry, encodeTf, Tf, toTime, TYPES } from '../ros/msgs';
+import { encodeBool, encodePoseStamped, encodeRange, encodeClock, encodeJointState, TrajectoryPoint, encodeImu, encodeLaserScan, encodeNavSatFix, encodeOdometry, encodeTf, Tf, toTime, TYPES } from '../ros/msgs';
 
 export const SCENES: Record<string, () => string> = {
   diferencial: () => diffDriveRoom(),
   ackermann: () => ackermannArena(),
   dron: () => quadArena(),
   brazo: () => armTable(BRAZO_URDF),
+  mesa_rpo: () => mesaRpo(),
+  orbita_rpo: () => orbitaRpo(),
   cuadrupedo: () => quadrupedBench(),
 };
 
@@ -45,6 +48,8 @@ export class SimRunner {
     readonly sim: Sim,
     readonly scene: string,
     readonly vehicle: Vehicle | null,
+    /** Laboratorio RPO (mesa de aire u órbita), si la escena lo tiene. */
+    readonly lab: RpoLab | null,
     private readonly imu: Imu | null,
     private readonly lidar: Lidar | null,
     private readonly gps: Gps | null,
@@ -85,13 +90,21 @@ export class SimRunner {
       ? new Lidar({ site: 'lidar', body: 'robot', rate: 10, beams: 360, fov: 2 * Math.PI, layers: [0], rangeMin: 0.08, rangeMax: 12, sigma: 0.01, dropout: 0.02, resolution: 0.001 }, rng.fork('lidar'))
       : null;
     const gps = sim.sensors.has('gps') ? new Gps({ pos: 'gps', rate: 5, sigmaH: 0.5, sigmaV: 1.0, tau: 30, sigmaBias: 1.0, latency: 0.1 }, rng.fork('gps')) : null;
-    return new SimRunner(sim, scene, vehicleFor(sim, rng.fork('vehiculo')), imu, lidar, gps);
+    const lab = sim.bodies.has('caza') ? new RpoLab(sim, rng.fork('rpo'), sim.joints.has('caza_x') ? 'mesa' : 'orbita') : null;
+    return new SimRunner(sim, scene, vehicleFor(sim, rng.fork('vehiculo')), lab, imu, lidar, gps);
   }
 
   /** Mando desde el teclado o la interfaz. */
   setCommand(c: Command) {
     this.cmd = c;
     this.cmdFromRos = false;
+    // en el laboratorio RPO el teclado abre válvulas: fuerza en el marco del caza y par en z
+    this.lab?.ordenar(valvulasPara(c.v[0], c.v[1], c.w), false);
+  }
+
+  /** Válvulas del caza desde ROS (/caza/valvulas): una máscara de bits, con watchdog. */
+  setRosValves(mask: number) {
+    this.lab?.ordenar(mask, true);
   }
 
   /** Mando desde ROS (/cmd_vel): caduca si deja de llegar. */
@@ -111,11 +124,12 @@ export class SimRunner {
     for (let k = 0; k < n; k++) {
       if (this.cmdFromRos && s.time - this.lastCmd > CMD_TIMEOUT) this.cmd = STOP;
       this.vehicle?.apply(s, this.cmd);
+      this.lab?.aplicar();
       const targets = this.follower.sample(s.time);
       if (targets) for (const [n, q] of targets) if (s.actuators.has(n)) s.setCtrl(n, q);
       s.step();
       const im = this.imu?.poll(s);
-      if (im) this.publish('/imu', TYPES.Imu, encodeImu({ stamp: toTime(im.stamp), frame: 'imu_link', gyro: im.value.gyro, accel: im.value.accel, gyroCov: 1e-6, accelCov: 1e-4 }), im.stamp);
+      if (im) this.publish(this.lab ? '/caza/imu' : '/imu', TYPES.Imu, encodeImu({ stamp: toTime(im.stamp), frame: 'imu_link', gyro: im.value.gyro, accel: im.value.accel, gyroCov: 1e-6, accelCov: 1e-4 }), im.stamp);
       const sc = this.lidar?.poll(s);
       if (sc) {
         this.lastScan = sc.value.ranges;
@@ -137,6 +151,13 @@ export class SimRunner {
         const tfs: Tf[] = [{ stamp: st, parent: 'odom', child: 'base_link', p: [od.x, od.y, od.z], q: od.q }, ...this.staticFrames.map((f) => ({ stamp: st, parent: 'base_link', child: f.child, p: f.p, q: f.q }))];
         this.publish('/tf', TYPES.TFMessage, encodeTf(tfs), s.time);
       }
+      if (this.lab)
+        for (const o of this.lab.medir()) {
+          const st = toTime(o.stamp);
+          if (o.tipo === 'pose') this.publish(o.topic, TYPES.PoseStamped, encodePoseStamped({ stamp: st, frame: this.lab.modo === 'mesa' ? 'mesa' : 'lvlh', p: o.p!, q: o.q! }), o.stamp);
+          else if (o.tipo === 'tof') this.publish(o.topic, TYPES.Range, encodeRange({ stamp: st, frame: 'tof', fov: 0.44, min: 0.02, max: 1.2, range: o.range! }), o.stamp);
+          else this.publish(o.topic, TYPES.Bool, encodeBool(!!o.acoplado), o.stamp);
+        }
       if (this.jointNames.length && s.time + 1e-12 >= this.nextJointState) {
         this.nextJointState += 0.01; // 100 Hz
         const js = this.jointNames.map((n) => s.joint(n));

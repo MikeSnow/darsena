@@ -3,7 +3,7 @@
 //   npm run headless -- --escena diferencial --semilla 1 --ws ws://localhost:10000 [--velocidad 1] [--duracion 60]
 import { SimRunner, SCENES } from './core/runner';
 import { RosBridge } from './ros/bridge';
-import { decodeJointTrajectory, TYPES } from './ros/msgs';
+import { decodeFloat32, decodeJointTrajectory, decodeUInt16, TYPES } from './ros/msgs';
 
 const arg = (name: string, def: string) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -24,6 +24,10 @@ await ros.onTwist('/cmd_vel', (t) => runner.setRosCommand({ v: [t.linear[0], t.l
 await ros.subscribe('/darsena/trayectoria', TYPES.JointTrajectory, (b) => {
   const t = decodeJointTrajectory(b);
   runner.followTrajectory(t.names, t.points);
+});
+await ros.subscribe('/caza/valvulas', TYPES.UInt16, (b) => runner.setRosValves(decodeUInt16(b)));
+await ros.subscribe('/caza/rueda', TYPES.Float32, (b) => {
+  if (runner.lab) runner.lab.rueda = decodeFloat32(b);
 });
 console.log(`Dársena sin interfaz · escena ${scene} · semilla ${seed} · ${url} · ×${speed}`);
 

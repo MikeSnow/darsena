@@ -16,7 +16,7 @@ npm test           # física frente a soluciones analíticas, estadística de se
 npm run bench      # rendimiento de la física en Node
 npm run headless   # la misma simulación sin navegador, conectada a ROS 2 (--escena, --semilla, --velocidad, --duracion)
 ```
-Escenas: robot diferencial, coche Ackermann 1:10, cuadricóptero, brazo de 6 GDL con pinza (cargado desde URDF) y cuadrúpedo. Se conduce con <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o las flechas; el dron, además, con <kbd>R</kbd>/<kbd>F</kbd> (subir y bajar) y <kbd>Q</kbd>/<kbd>E</kbd> (de lado).
+Escenas: robot diferencial, coche Ackermann 1:10, cuadricóptero, brazo de 6 GDL con pinza (cargado desde URDF), laboratorio RPO (mesa de aire y órbita con Hill) y cuadrúpedo. Se conduce con <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o las flechas; el dron, además, con <kbd>R</kbd>/<kbd>F</kbd> (subir y bajar) y <kbd>Q</kbd>/<kbd>E</kbd> (de lado).
 
 ## Puente ROS 2 (opcional)
 1. Una sola vez, en WSL. No hace falta la contraseña de `sudo`: la primera parte entra como root.
@@ -35,6 +35,7 @@ Ejemplos (en WSL, con `source /opt/ros/jazzy/setup.bash` y `export RMW_IMPLEMENT
 - `python3 ejemplos/sesgo_imu.py`: estima el sesgo y el ruido del giróscopo simulado.
 - `bash ejemplos/nav2/lanzar.sh [diferencial|ackermann]` + `python3 ejemplos/nav2/ir_a.py 2.0 -1.0`: Nav2 con SLAM. El coche usa Smac Hybrid-A\* y Regulated Pure Pursuit.
 - `ros2 launch ejemplos/brazo/moveit.launch.py` + `python3 ejemplos/brazo/coger.py`: MoveIt 2 coge el cubo de la mesa (escena «brazo»).
+- `python3 ejemplos/rpo/acoplar.py`: acoplamiento con válvulas todo/nada y rueda de reacción, en la mesa de aire o en órbita (API en [`docs/api-rpo.md`](docs/api-rpo.md), la misma que la del robot real del subproyecto 04-robot-rpo).
 - `python3 ejemplos/eco.py` + `npm run e2e`: mide la latencia del puente. Resultado de referencia: ≈ 0,9 ms por sentido.
 
 Dársena también publica `/camera/image_raw` y `/camera/camera_info`: una cámara de 320×240 con distorsión y ruido.

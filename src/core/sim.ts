@@ -97,6 +97,11 @@ export class Sim {
     for (let i = 0; i < n; i++) this.mj.mj_step(this.model, this.data);
   }
 
+  /** Recalcula posiciones, sensores y demás derivados tras cambiar qpos/qvel a mano (no avanza el tiempo). */
+  forward() {
+    this.mj.mj_forward(this.model, this.data);
+  }
+
   reset() {
     this.mj.mj_resetData(this.model, this.data);
     this.mj.mj_forward(this.model, this.data);
