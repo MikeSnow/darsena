@@ -76,5 +76,23 @@ Problemas resueltos por el camino:
 - MuJoCo no admite `quat` junto con `fullinertia`.
 - MoveItPy se cae con `use_sim_time` por la QoS de `/clock`. El ejemplo usa la acción `/move_action` de `move_group`, la misma que RViz.
 
-## Hitos 4 y 5
-Pendientes.
+## Hito 4 · Laboratorio RPO: superado
+- **Mesa de aire** (`mesa_rpo`): vidrio de 60×60 cm.
+  - Caza de 1,5 kg con 8 válvulas de CO₂ de 0,2 N, rueda de reacción, IMU, ToF y sonda.
+  - Objetivo con puerto de acople.
+  - Cojinetes de aire modelados como un plano sin rozamiento con algo de arrastre del aire.
+- **Órbita** (`orbita_rpo`): el mismo caza en 6 GDL, con 12 válvulas, en el marco de Hill de un objetivo en LEO de 400 km. La aceleración de Clohessy-Wiltshire se aplica en cada paso.
+- **API común** con el robot real del subproyecto 04-robot-rpo: [`docs/api-rpo.md`](api-rpo.md).
+
+| Prueba | Resultado |
+|---|---|
+| `ejemplos/rpo/acoplar.py` en la mesa (desde una esquina) | Acopla en 14,5 s |
+| El mismo script, sin cambios, en órbita (3 m en V-bar) | Acopla en 85 s |
+| Tests (`tests/rpo.test.ts`) | Dos válvulas dan a = 2F/m (±3 %); par puro sin desplazamiento; la rueda gira el cuerpo al revés; deriva libre de media órbita igual a la solución cerrada de CW (< 5 cm tras cientos de metros); acople detectado |
+
+Problemas resueltos por el camino:
+- La rueda, 1 cm por encima del plano de las válvulas, subía el centro de masas: en 6 GDL cada empuje hacía volcar al caza. Ahora está en el plano.
+- Tras cambiar `qpos` a mano hay que llamar a `forward()` antes de leer posiciones o sensores.
+
+## Hito 5 · Integración en Próxima
+Pendiente.

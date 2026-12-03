@@ -4,7 +4,7 @@ import { SCENES, SimRunner } from './core/runner';
 import type { RosBridge } from './ros/bridge';
 import { buildScene, GeomInfo, placeMeshes } from './view/meshes';
 import { DEFAULT_CAMERA, RenderedCamera } from './view/camera';
-import { decodeJointTrajectory, encodeCameraInfo, encodeImage, toTime, TYPES } from './ros/msgs';
+import { decodeFloat32, decodeJointTrajectory, decodeUInt16, encodeCameraInfo, encodeImage, toTime, TYPES } from './ros/msgs';
 
 export { SCENES };
 export type { GeomInfo };
@@ -148,6 +148,10 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
         await b.subscribe('/darsena/trayectoria', TYPES.JointTrajectory, (cdr) => {
           const t = decodeJointTrajectory(cdr);
           runner?.followTrajectory(t.names, t.points);
+        });
+        await b.subscribe('/caza/valvulas', TYPES.UInt16, (cdr) => runner?.setRosValves(decodeUInt16(cdr)));
+        await b.subscribe('/caza/rueda', TYPES.Float32, (cdr) => {
+          if (runner?.lab) runner.lab.rueda = decodeFloat32(cdr);
         });
         await b.onTwist('/cmd_vel', (tw) => runner?.setRosCommand({ v: [tw.linear[0], tw.linear[1], tw.linear[2]], w: tw.angular[2] }));
       }
