@@ -6,6 +6,8 @@ import { DEFAULT_CAMERA } from './view/camera';
 import type { ACamara, DeCamara } from './camara.worker';
 import { encodeCameraInfo, encodeImage, toTime, TYPES } from './ros/msgs';
 import { RGBD } from './view/rgbd';
+import { GrabadorMcap } from './ros/mcap';
+import type { Publisher } from './core/runner';
 import { conectarMandos } from './ros/mandos';
 import { Bucle, EstadoBucle, ModoReloj, plataformaWorker } from './tiempo/bucle';
 
@@ -23,6 +25,7 @@ export type ToWorker =
   | { t: 'ros'; url: string | null }
   | { t: 'grabar'; on: boolean }
   | { t: 'fallo'; texto: string }
+  | { t: 'mcap'; on: boolean }
   | { t: 'rgbd'; vista: 'color' | 'profundidad' | 'etiquetas'; medir: boolean };
 
 export type FromWorker =
@@ -34,6 +37,7 @@ export type FromWorker =
   | { t: 'nube'; xyz: Float32Array }
   | { t: 'bench'; steps: number; ms: number; hz: number }
   | { t: 'csv'; text: string; scene: string }
+  | { t: 'mcap'; bytes: Uint8Array; scene: string; resumen: string }
   | { t: 'error'; msg: string };
 
 let runner: SimRunner | null = null;
@@ -63,19 +67,33 @@ const post = (m: FromWorker, transfer: Transferable[] = []) => (self as unknown 
 async function load(scene: string, seed: number) {
   runner?.dispose();
   runner = await SimRunner.create(scene, seed);
-  runner.ros = ros;
+  runner.ros = publicador();
   if (bucle.modo === 'lockstep') runner.setLockstep(periodoLockstep);
   bucle.vaciarEstadisticas();
   bucle.resincronizar();
   const sim = runner.sim;
   const m = sim.model as unknown as Record<string, ArrayLike<number> & number>;
   const geoms: GeomInfo[] = [];
-  for (let i = 0; i < m.ngeom; i++)
+  const arr = <T>(k: string) => m[k] as unknown as T;
+  for (let i = 0; i < m.ngeom; i++) {
+    const type = arr<Int32Array>('geom_type')[i];
+    let malla: GeomInfo['malla'];
+    if (type === 7) {
+      // malla: sus vértices y caras, del modelo ya compilado (MuJoCo las recentra; la pose del geom lo tiene en cuenta)
+      const id = arr<Int32Array>('geom_dataid')[i];
+      const va = arr<Int32Array>('mesh_vertadr')[id];
+      const vn = arr<Int32Array>('mesh_vertnum')[id];
+      const fa = arr<Int32Array>('mesh_faceadr')[id];
+      const fn = arr<Int32Array>('mesh_facenum')[id];
+      malla = { v: Float32Array.from(arr<Float32Array>('mesh_vert').slice(3 * va, 3 * (va + vn))), f: Uint32Array.from(arr<Int32Array>('mesh_face').slice(3 * fa, 3 * (fa + fn))) };
+    }
     geoms.push({
-      type: (m.geom_type as unknown as Int32Array)[i],
-      size: Array.from((m.geom_size as unknown as Float64Array).slice(3 * i, 3 * i + 3)),
-      rgba: Array.from((m.geom_rgba as unknown as Float32Array).slice(4 * i, 4 * i + 4)),
+      type,
+      size: Array.from(arr<Float64Array>('geom_size').slice(3 * i, 3 * i + 3)),
+      rgba: Array.from(arr<Float32Array>('geom_rgba').slice(4 * i, 4 * i + 4)),
+      malla,
     });
+  }
   camNext = Infinity;
   rgbdNext = Infinity;
   rgbdN = 0;
@@ -168,6 +186,19 @@ function pedirFoto(r: SimRunner) {
 /** URL del puente ROS (para conectar también la cámara si se crea después). */
 let rosUrl: string | null = null;
 let siguientesHashes = 0;
+/** Grabación MCAP en curso (todo lo que publica la simulación, con ROS o sin él). */
+let mcap: GrabadorMcap | null = null;
+/** Lo que publica la simulación: al puente ROS, a la grabación MCAP o a los dos (null si ninguno: no se codifica nada). */
+function publicador(): Publisher | null {
+  if (!mcap) return ros;
+  const g = mcap;
+  return {
+    publish(topic, type, payload, stampNs) {
+      g.escribir(topic, type, payload, stampNs);
+      return ros ? ros.publish(topic, type, payload, stampNs) : Promise.resolve(false);
+    },
+  };
+}
 let ultimaNubeEnviada: SimRunner['ultimaNube'] = null;
 
 /** Un paso de física con sensores, ROS y la cámara renderizada (10 Hz de tiempo simulado). */
@@ -231,6 +262,15 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
     else if (m.t === 'rgbd') {
       vistaRgbd = m.vista;
       medirProfundidad = m.medir;
+    } else if (m.t === 'mcap') {
+      if (m.on) mcap = new GrabadorMcap();
+      else if (mcap) {
+        const g = mcap;
+        mcap = null;
+        const bytes = g.cerrar();
+        post({ t: 'mcap', bytes, scene: runner?.scene ?? '', resumen: [...g.cuentas].map(([t, n]) => `${t} ${n}`).join(' · ') }, [bytes.buffer]);
+      }
+      if (runner) runner.ros = publicador();
     } else if (m.t === 'fallo') {
       const error = runner?.inyectarFallo(m.texto);
       if (error) post({ t: 'error', msg: error });
@@ -260,14 +300,14 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
       camara?.postMessage({ t: 'ros', url: m.url } satisfies ACamara);
       await ros?.close();
       ros = null;
-      if (runner) runner.ros = null;
+      if (runner) runner.ros = publicador();
       if (m.url) {
         // el cliente Zenoh (con su propio WASM) solo se carga si se usa el puente
         const { RosBridge } = await import('./ros/bridge');
         const b = new RosBridge({ url: m.url, node: 'darsena' });
         await b.connect();
         ros = b;
-        if (runner) runner.ros = b;
+        if (runner) runner.ros = publicador();
         await conectarMandos(b, () => runner);
       }
     }

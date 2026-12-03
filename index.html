@@ -32,8 +32,10 @@
         <option value="ackermann">Coche Ackermann 1:10</option>
         <option value="dron">Cuadricóptero</option>
         <option value="brazo">Brazo de 6 GDL con pinza (URDF)</option>
+        <option value="brazo_mallas">Brazo de 6 GDL con colisiones de mallas STL</option>
         <option value="mesa_rpo">Laboratorio RPO: mesa de aire</option>
         <option value="orbita_rpo">Laboratorio RPO: órbita (Hill)</option>
+        <option value="orbita_dos">Laboratorio RPO: dos cazas, una estación (Hill)</option>
         <option value="orbita_real">Laboratorio RPO: órbita real (J2, arrastre, Sol, sensores)</option>
         <option value="cuadrupedo">Cuadrúpedo (rendimiento)</option>
       </select>
@@ -81,6 +83,8 @@
       <h2>Datos</h2>
       <button id="grabar-btn">● Grabar datos (CSV)</button>
       <p class="nota">Cada medida (IMU, GPS, odometría, cámara cenital) junto a su verdad: para practicar estimación en Python.</p>
+      <button id="mcap-btn">● Grabar MCAP (Foxglove, ros2 bag)</button>
+      <p class="nota" id="mcap-nota">Todos los topics que publica la escena, en CDR con su esquema, sin necesidad de ROS. Se abre en Foxglove o con <code>ros2 bag play</code>.</p>
       <h2>ROS 2 (opcional)</h2>
       <div id="local" hidden>
         <div class="stat"><span>puente (zenohd)</span><span id="local-puente">—</span></div>

@@ -21,6 +21,7 @@ npm run bench      # rendimiento de la física en Node
 npm run bench:paso # coste de cada paso (física + sensores) por escena
 npm run headless   # la misma simulación sin navegador, conectada a ROS 2
 npm run montecarlo -- --escena mesa_rpo --n 500   # campaña de acoples aleatorizados → informe HTML en bench/montecarlo/
+npm run escenario  # los escenarios de escenarios/*.json (también corren en npm test)
 ```
 
 **Aprendizaje por refuerzo** (Python en Windows, sin ROS): `npm run build:gym` y, con el entorno de `ejemplos/rl/requirements.txt`, `ejemplos/rl/entrenar.py` (PPO con 8 entornos en paralelo) y `ejemplos/rl/evaluar.py` (la política incluida acopla el 92 % de 100 mundos aleatorizados nuevos). El entorno es `ejemplos/rl/darsena_gym.py`: Gymnasium, y un `VecEnv` para Stable-Baselines3.
@@ -32,7 +33,7 @@ npm run montecarlo -- --escena mesa_rpo --n 500   # campaña de acoples aleatori
 - **Lo más rápido posible**: sin esperar a nada, para pruebas.
 
 Para lazos rápidos con ROS usa el modo sin interfaz (Node): su jitter es de centésimas de ms. En el navegador la física va a 1,00× igual, pero el planificador del Worker mete parones de varios ms (ver [hito 6](docs/hitos.md)).
-Escenas: robot diferencial (también con lidar 3D de 16 canales y cámara RGB-D con profundidad y segmentación: `diferencial_3d`), coche Ackermann 1:10, cuadricóptero, brazo de 6 GDL con pinza (cargado desde URDF), laboratorio RPO (mesa de aire, órbita con Hill y órbita «de verdad» con J2, arrastre, Sol, propelente y sensores espaciales) y cuadrúpedo. Se conduce con <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o las flechas; el dron, además, con <kbd>R</kbd>/<kbd>F</kbd> (subir y bajar) y <kbd>Q</kbd>/<kbd>E</kbd> (de lado).
+Escenas: robot diferencial (también con lidar 3D de 16 canales y cámara RGB-D con profundidad y segmentación: `diferencial_3d`), coche Ackermann 1:10, cuadricóptero, brazo de 6 GDL con pinza (cargado desde URDF), laboratorio RPO (mesa de aire, órbita con Hill, dos cazas a la vez y órbita «de verdad» con J2, arrastre, Sol, propelente y sensores espaciales), brazo con colisiones de mallas STL y cuadrúpedo. Admite URDF con mallas STL o glTF y mundos SDF sencillos. Todo lo que se publica se puede grabar en MCAP (para Foxglove o `ros2 bag`): botón «Grabar MCAP» o `npm run headless -- --mcap fichero.mcap`. Se conduce con <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o las flechas; el dron, además, con <kbd>R</kbd>/<kbd>F</kbd> (subir y bajar) y <kbd>Q</kbd>/<kbd>E</kbd> (de lado).
 
 ## Puente ROS 2 (opcional)
 1. Una sola vez, en WSL. No hace falta la contraseña de `sudo`: la primera parte entra como root.
@@ -75,6 +76,7 @@ Dársena es un submódulo de [Próxima](https://github.com/MikeSnow/proxima-acad
 ## Estructura
 - `src/core/`: simulador (`sim.ts`), sensores, ruido, escenas MJCF, grabación y repetición.
 - `src/ros/`: CDR, mensajes ROS 2, convenciones de `rmw_zenoh` y puente.
+- `src/core/mallas.ts` (STL y glTF), `src/core/sdf.ts` (mundos SDF), `src/ros/mcap.ts` (grabación MCAP), `escenarios/` (pruebas en JSON).
 - `src/core/espacio/`: mecánica orbital (fuerzas, RK4, Kepler), movimiento relativo exacto en LVLH, entorno (Sol, sombra, campo magnético), sensores espaciales y la escena `orbita_real`. `src/core/fallos.ts`: inyección de fallos.
 - `src/control/`: guiado de acople sin ROS, episodios, Monte Carlo y su informe. `src/core/aleatorizacion.ts`: aleatorización de dominio. `src/gym/servidor.ts`: entorno para Gymnasium.
 - `src/tiempo/`: bucle de tiempo real paso a paso, lockstep, jitter y latencia del lazo.

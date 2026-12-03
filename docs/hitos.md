@@ -300,7 +300,7 @@ Lo aprendido:
 - **WSL dejó de reenviar `localhost`** a mitad de sesión. La IP de WSL (`hostname -I`) funciona: `?ros=ws://<ip>:10000`.
 - `depth_image_proc` se instala con `apt install ros-jazzy-depth-image-proc`.
 
-## Hito 10 · Escenarios y ecosistema
+## Hito 10 · Escenarios y ecosistema: superado
 - **Varios robots** en la misma escena, cada uno con su espacio de nombres ROS: dos cazas, caza con objetivo activo, enjambre de diferenciales.
 - **Mallas STL/glTF** en URDF y MJCF, e importación de mundos SDF sencillos.
 - **Escenarios declarativos** (JSON): escena, semilla, fallos, duración y criterio de éxito. `npm run escenario` los ejecuta y la comprobación diaria de Atalaya también.
@@ -312,6 +312,29 @@ Lo aprendido:
 | Brazo con mallas STL | se carga, colisiona y MoveIt lo planifica |
 | Batería de escenarios en la comprobación diaria | todos en verde |
 | MCAP | Foxglove lo abre con todos los topics |
+
+### Resultado
+
+Hecho:
+- **Escenarios declarativos** (`escenarios/*.json`, `src/control/escenario.ts`): escena, semilla, aleatorización, fallos, controlador (el guiado de acople o mandos fijos en el tiempo), duración y criterio de éxito (acoplar todos los cazas, acabar cerca de un punto o una huella exacta). `npm run escenario` los ejecuta y `npm test` también: así entran en la comprobación diaria de Atalaya sin tocar `atalaya.toml`.
+- **Varios robots**: el laboratorio RPO admite un prefijo (`a_caza`, `a_valvula_0`… en MuJoCo; `/a/caza/…` en ROS). Escena `orbita_dos`: una estación con dos puertos, un caza llega por detrás y otro por delante. `acoplar.py` usa topics relativos y se lanza una vez por caza con `__ns:=/a` y `__ns:=/b` (`ejecutar.cmd dos-cazas`).
+- **Mallas** (`src/core/mallas.ts`): STL binario y ASCII y glTF binario (`.glb`, de «y arriba» a «z arriba»), incrustadas en el MJCF como mallas en línea: no hace falta el sistema de ficheros de WebAssembly. El conversor de URDF las acepta (`<mesh filename>`) y la vista las dibuja. Escena `brazo_mallas`: el brazo con todas sus colisiones como STL. `npm run urdf` escribe también `ejemplos/brazo/brazo_mallas.urdf` y sus STL, y MoveIt las usa con `DARSENA_URDF=brazo_mallas.urdf` (`ejecutar.cmd brazo-mallas`).
+- **Mundos SDF sencillos** (`src/core/sdf.ts`): modelos estáticos y sueltos con cajas, cilindros, esferas, planos y mallas, con las poses compuestas. Sin articulaciones, plugins ni sensores: para robots, URDF.
+- **MCAP** (`src/ros/mcap.ts`): todo lo que se publica, en CDR, con su esquema `ros2msg` (generado de los `.msg` de ROS 2 Jazzy: `src/tools/definiciones_ros.py` → `src/ros/definiciones.json`). Sin interfaz con `--mcap fichero.mcap` (también `--sin-ros`) y en la página con «Grabar MCAP». Las imágenes de la RGB-D (las publica el Worker de la cámara) no entran en la grabación de la página.
+- **La URL del puente se busca sola**: si WSL deja de reenviar `localhost` (pasó en esta sesión), el modo sin interfaz, el servidor local y la página usan la IP de WSL.
+- De paso: la cámara de la escena del brazo miraba al cielo (signo del cabeceo); ahora ve la mesa.
+
+| Prueba | Resultado |
+|---|---|
+| `npm run escenario`: 7 escenarios (acople en la mesa, con el mundo aleatorizado y sin ToF; en Hill; en la órbita de verdad; dos cazas; diferencial en línea recta) | 7/7 ✓, cada uno en < 0,3 s |
+| Dos cazas en la simulación (escenario) | acoplan los dos en 17 s ✓ |
+| Dos cazas por ROS (`ejecutar.cmd dos-cazas`, `/a` y `/b`) | a: acoplado en 16,7 s · b: en 13,3 s ✓ |
+| Brazo con mallas STL (`tests/mallas.test.ts`) | 10 geoms de malla; sigue sus consignas; choca con la mesa (contactos malla–mesa y no llega a la consigna) ✓ |
+| `ejecutar.cmd brazo-mallas`: MoveIt con el URDF de mallas | las 5 fases del agarre ✓ |
+| Mallas: STL binario y ASCII, `.glb` | ida y vuelta, vértices fundidos, ejes de glTF convertidos ✓ |
+| Mundo SDF con suelo, mesa estática, pelota suelta y una malla | la pelota cae y queda sobre la mesa a 0,6 m ✓ |
+| MCAP de 3 s del diferencial 3D, `ros2 bag info` | 7 topics, 1 129 mensajes, todos con su tipo ✓ |
+| El mismo MCAP leído con `rosbag2_py` y descodificado con rclpy | los 1 129 mensajes se descodifican (también la nube del lidar 3D con x, y, z y ring) ✓. Foxglove no se ha abierto aquí: usa los mismos esquemas |
 
 ## Hito 11 · Gemelo y hardware en el lazo (cuando exista el robot de 04-robot-rpo)
 - **Modo espejo**: el estado del robot real (ArUco de la webcam, IMU) llega por Zenoh y se dibuja junto al simulado, con el error entre ambos.

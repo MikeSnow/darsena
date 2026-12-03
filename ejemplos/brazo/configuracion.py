@@ -14,11 +14,18 @@ def _leer(nombre):
         return f.read()
 
 
+def _urdf():
+    """brazo.urdf, o el de DARSENA_URDF (p. ej. brazo_mallas.urdf, con las colisiones como mallas STL). Las mallas se
+    buscan en ejemplos/brazo/mallas/: la ruta se resuelve aquí, para no guardar rutas de ningún ordenador."""
+    texto = _leer(os.environ.get('DARSENA_URDF', 'brazo.urdf'))
+    return texto.replace('package://darsena/mallas/', 'file://' + os.path.join(AQUI, 'mallas') + '/')
+
+
 def parametros():
     cfg = yaml.safe_load(_leer('config.yaml'))
     ompl = yaml.safe_load(open(os.path.join(get_package_share_directory('moveit_configs_utils'), 'default_configs', 'ompl_planning.yaml')))
     return {
-        'robot_description': _leer('brazo.urdf'),
+        'robot_description': _urdf(),
         'robot_description_semantic': _leer('brazo.srdf'),
         'robot_description_kinematics': cfg['kinematics'],
         'robot_description_planning': cfg['joint_limits'],

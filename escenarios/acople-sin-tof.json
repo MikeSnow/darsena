@@ -1,0 +1,9 @@
+{
+  "nombre": "acople en la mesa con el ToF perdido (el guiado no lo usa: debe acoplar igual)",
+  "escena": "mesa_rpo",
+  "semilla": 2,
+  "controlador": "acople",
+  "fallos": ["en 2 sensor tof perdido"],
+  "duracion": 60,
+  "exito": { "acoplado": true }
+}

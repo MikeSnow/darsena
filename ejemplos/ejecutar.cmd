@@ -1,22 +1,25 @@
 @echo off
 rem Un solo comando desde Windows para cada ejemplo ROS 2 de Darsena:
-rem   ejemplos\ejecutar.cmd latencia | imu | nav2 | nav2-ackermann | brazo | acople | acople-orbita | acople-real | acople-fallo | control | lazo-1khz | lockstep
+rem   ejemplos\ejecutar.cmd latencia | imu | nav2 | nav2-ackermann | brazo | brazo-mallas | acople | acople-orbita | acople-real | acople-fallo | dos-cazas | control | lazo-1khz | lockstep
 rem Arranca el puente (si no esta en marcha), Darsena sin interfaz con la escena adecuada y la parte ROS en WSL.
 setlocal
 cd /d "%~dp0.."
 set EJEMPLO=%1
 if "%EJEMPLO%"=="" (
-  echo uso: ejemplos\ejecutar.cmd latencia ^| imu ^| nav2 ^| nav2-ackermann ^| brazo ^| acople ^| acople-orbita ^| acople-real ^| acople-fallo ^| control ^| lazo-1khz ^| lockstep
+  echo uso: ejemplos\ejecutar.cmd latencia ^| imu ^| nav2 ^| nav2-ackermann ^| brazo ^| brazo-mallas ^| acople ^| acople-orbita ^| acople-real ^| acople-fallo ^| dos-cazas ^| control ^| lazo-1khz ^| lockstep
   exit /b 2
 )
 set ESCENA=diferencial
 if "%EJEMPLO%"=="nav2-ackermann" set ESCENA=ackermann
 if "%EJEMPLO%"=="brazo" set ESCENA=brazo
+if "%EJEMPLO%"=="brazo-mallas" set ESCENA=brazo_mallas
 if "%EJEMPLO%"=="acople" set ESCENA=mesa_rpo
 if "%EJEMPLO%"=="acople-orbita" set ESCENA=orbita_rpo
 rem hito 7: orbita «de verdad» (J2, arrastre, Sol, propelente) sin fallos y con una valvula atascada
 if "%EJEMPLO%"=="acople-real" set ESCENA=orbita_real
 if "%EJEMPLO%"=="acople-fallo" set ESCENA=orbita_real
+rem hito 10: dos cazas a la vez, cada uno en su espacio de nombres (/a y /b)
+if "%EJEMPLO%"=="dos-cazas" set ESCENA=orbita_dos
 set EXTRA=--duracion 900
 rem hito 6: ros2_control a 500 Hz y lazo cerrado a 1 kHz con medida de latencia
 if "%EJEMPLO%"=="control" set ESCENA=brazo

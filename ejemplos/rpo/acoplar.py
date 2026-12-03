@@ -11,6 +11,7 @@ Guiado en dos fases:
   2. aproximación final por el eje del puerto a 2 cm/s hasta que la sonda entra.
 
   python3 ejemplos/rpo/acoplar.py
+  python3 ejemplos/rpo/acoplar.py --ros-args -r __ns:=/a      # un caza de orbita_dos (topics relativos: /a/caza/…)
 """
 import math
 import sys
@@ -61,12 +62,12 @@ class Acople(Node):
         self.fase = 1
         self.acoplado = False
         self.t_fase2 = None
-        self.create_subscription(PoseStamped, '/caza/pose_cenital', self.pose_caza, 10)
-        self.create_subscription(PoseStamped, '/objetivo/pose_cenital', lambda m: setattr(self, 'obj', m), 10)
-        self.create_subscription(Imu, '/caza/imu', lambda m: setattr(self, 'w', m.angular_velocity.z), 50)
-        self.create_subscription(Bool, '/acople', self.al_acoplar, 10)
-        self.valv = self.create_publisher(UInt16, '/caza/valvulas', 10)
-        self.rueda = self.create_publisher(Float32, '/caza/rueda', 10)
+        self.create_subscription(PoseStamped, 'caza/pose_cenital', self.pose_caza, 10)
+        self.create_subscription(PoseStamped, 'objetivo/pose_cenital', lambda m: setattr(self, 'obj', m), 10)
+        self.create_subscription(Imu, 'caza/imu', lambda m: setattr(self, 'w', m.angular_velocity.z), 50)
+        self.create_subscription(Bool, 'acople', self.al_acoplar, 10)
+        self.valv = self.create_publisher(UInt16, 'caza/valvulas', 10)
+        self.rueda = self.create_publisher(Float32, 'caza/rueda', 10)
         self.create_timer(0.05, self.control)  # 20 Hz (tiempo simulado)
 
     def pose_caza(self, m):
@@ -125,7 +126,8 @@ def main():
     rclpy.init()
     n = Acople()
     t0 = time.time()
-    limite = float(sys.argv[1]) if len(sys.argv) > 1 else 240.0  # s; en órbita la aproximación de 3 m tarda ~1,5 min
+    args = rclpy.utilities.remove_ros_args(sys.argv)  # sin --ros-args (p. ej. -r __ns:=/a)
+    limite = float(args[1]) if len(args) > 1 else 240.0  # s; en órbita la aproximación de 3 m tarda ~1,5 min
     while rclpy.ok() and not n.acoplado and time.time() - t0 < limite:
         rclpy.spin_once(n, timeout_sec=0.05)
     for _ in range(10):

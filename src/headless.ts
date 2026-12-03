@@ -2,13 +2,15 @@
 // Útil para trabajar con ROS (Nav2, rosbag, pruebas) sin abrir el navegador, y para la CI.
 //   npm run headless -- --escena diferencial --semilla 1 --ws ws://localhost:10000
 //     [--modo real|lockstep|rapido] [--periodo 0.002] [--velocidad 1] [--duracion 60] [--js-hz 100] [--eco]
-//     [--informe fichero.json] [--sin-ros] [--dt 0.001]
+//     [--informe fichero.json] [--sin-ros] [--dt 0.001] [--mcap grabacion.mcap]
 import { writeFileSync } from 'node:fs';
 import { SimRunner, SCENES } from './core/runner';
 import { RosBridge } from './ros/bridge';
 import { conectarMandos } from './ros/mandos';
 import { Bucle, ModoReloj, plataformaNode } from './tiempo/bucle';
 import { MedidorLazo } from './tiempo/lazo';
+import { urlPuente } from './ros/url';
+import { GrabadorMcap } from './ros/mcap';
 
 const arg = (name: string, def: string) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -16,7 +18,8 @@ const arg = (name: string, def: string) => {
 };
 const scene = arg('escena', 'diferencial');
 const seed = Number(arg('semilla', '1'));
-const url = arg('ws', 'ws://localhost:10000');
+// --ws: URL del puente; por defecto, la que responda (localhost o, si WSL dejó de reenviarlo, la IP de WSL)
+const url = process.argv.includes('--ws') ? arg('ws', '') : await urlPuente();
 const speed = Number(arg('velocidad', '1'));
 const duration = Number(arg('duracion', 'Infinity'));
 const modo = arg('modo', 'real') as ModoReloj;
@@ -38,10 +41,13 @@ const ros = new RosBridge({ url, node: 'darsena' });
 if (!sinRos) await ros.connect();
 // lazo: cada /joint_states publicado espera su /joint_commands (con el mismo sello)
 const lazo = new MedidorLazo();
+// --mcap: graba todo lo que se publica (para Foxglove o `ros2 bag play`), haya ROS o no
+const mcap = process.argv.includes('--mcap') ? new GrabadorMcap() : null;
 runner.ros = {
   publish(topic, type, payload, stampNs) {
     if (topic === '/joint_states') lazo.publicado(Number(stampNs) / 1e9, performance.now());
-    return ros.publish(topic, type, payload, stampNs);
+    mcap?.escribir(topic, type, payload, stampNs);
+    return sinRos ? Promise.resolve(false) : ros.publish(topic, type, payload, stampNs);
   },
 };
 if (!sinRos) await conectarMandos(ros, () => runner, (stamp) => lazo.respuesta(stamp, performance.now()));
@@ -92,6 +98,10 @@ const fin = async () => {
   const r = { escena: scene, semilla: seed, modo, t: runner.sim.time, huella: runner.sim.hash(), bucle: e, lazo: lazo.resumen(), ros: ros.status() };
   console.log(`fin · t = ${r.t.toFixed(3)} s · huella ${r.huella} · jitter total p50 ${e.jitterTotal.p50.toFixed(2)} p99 ${e.jitterTotal.p99.toFixed(2)} máx ${e.jitterTotal.max.toFixed(2)} ms · resincronizaciones ${e.resincronizaciones}`);
   if (informe) writeFileSync(informe, JSON.stringify(r, null, 2));
+  if (mcap) {
+    writeFileSync(arg('mcap', 'grabacion.mcap'), mcap.cerrar());
+    console.log(`MCAP: ${arg('mcap', 'grabacion.mcap')} · ${[...mcap.cuentas].map(([t, n]) => `${t} ${n}`).join(' · ')}${mcap.sinDefinicion.size ? ` · sin definición: ${[...mcap.sinDefinicion].join(', ')}` : ''}`);
+  }
   await ros.close();
   process.exit(abortar ? 1 : 0);
 };

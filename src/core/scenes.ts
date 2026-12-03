@@ -1,5 +1,6 @@
 // Escenas MJCF de serie. Convención: z arriba, x adelante; los sites de sensores siguen la convención ROS (x adelante, y izquierda, z arriba).
 import { parseUrdf, urdfToMjcf } from './urdf';
+import type { Malla } from './mallas';
 
 /** Péndulo simple (masa casi puntual) para comprobar la física frente a T = 2π√(L/g). */
 export function pendulum(L = 1, dt = 0.0005) {
@@ -182,9 +183,9 @@ export function quadArena(dt = 0.002) {
  * La mesa mide 0,40 m de alto; la base del brazo está en el origen, sobre la mesa.
  */
 export const MESA_Z = 0.4;
-export function armTable(urdf: string, dt = 0.002) {
+export function armTable(urdf: string, dt = 0.002, mallas?: Record<string, Malla>) {
   const r = parseUrdf(urdf);
-  const m = urdfToMjcf(r, { basePos: [0, 0, MESA_Z], fingerFriction: '2 0.05 0.002' });
+  const m = urdfToMjcf(r, { basePos: [0, 0, MESA_Z], fingerFriction: '2 0.05 0.002', mallas });
   // sensores de fuerza que el URDF no describe: fuerza/par en la muñeca (entre mano y brida) y tacto en cada dedo
   const conSite = (cuerpo: string, site: string) => {
     const i = m.bodies.indexOf(`<body name="${cuerpo}"`);
@@ -199,6 +200,9 @@ export function armTable(urdf: string, dt = 0.002) {
   <!-- URDF usa radianes: sin esto MJCF leería los límites de las articulaciones en grados -->
   <compiler angle="radian"/>
   <option timestep="${dt}" integrator="implicitfast" cone="elliptic" impratio="10"/>
+  ${m.assets ? `<asset>
+    ${m.assets}
+  </asset>` : ''}
   <worldbody>
     <light pos="0 0 3" dir="0 0 -1"/>
     <geom name="suelo" type="plane" size="4 4 0.1" rgba="0.2 0.22 0.26 1"/>
@@ -207,7 +211,7 @@ ${m.bodies}
     <body name="cubo" pos="0.45 0 ${MESA_Z + 0.02}"><freejoint/>
       <geom name="cubo" type="box" size="0.02 0.02 0.02" mass="0.05" friction="1.5 0.05 0.002" condim="4" rgba="0.95 0.6 0.1 1"/>
     </body>
-    <site name="camara" pos="0.9 0 0.9" euler="0 0.61 3.1416"/>
+    <site name="camara" pos="0.9 0 0.9" euler="0 -0.61 3.1416"/>
   </worldbody>
   <actuator>
     ${m.actuators}

@@ -26,3 +26,6 @@
 *.bat text eol=crlf
 *.wasm binary
 *.png binary
+*.stl binary
+*.glb binary
+*.mcap binary

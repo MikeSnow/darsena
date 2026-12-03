@@ -1,0 +1,8 @@
+{
+  "nombre": "dos cazas acoplan a la vez en los dos puertos de la estación (orbita_dos)",
+  "escena": "orbita_dos",
+  "semilla": 1,
+  "controlador": "acople",
+  "duracion": 120,
+  "exito": { "acoplado": true }
+}

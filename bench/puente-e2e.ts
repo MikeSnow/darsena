@@ -2,11 +2,12 @@
 // Requiere el puente arrancado (puente/arrancar.cmd) y el nodo ejemplos/eco.py.
 // Mide la latencia ida y vuelta de un Twist (/darsena/ping → eco → /darsena/pong) y comprueba que ROS recibe /clock.
 //   npx vite-node bench/puente-e2e.ts   (o: npx tsx bench/puente-e2e.ts)
+import { urlPuente } from '../src/ros/url';
 import { Config, Session } from '@eclipse-zenoh/zenoh-ts';
 import { attachment, dataKey, parseLiveliness, TypeHashes } from '../src/ros/rmwZenoh';
 import { decodeTwist, encodeClock, encodeTwist, toTime, TYPES } from '../src/ros/msgs';
 
-const URL = process.env.DARSENA_WS ?? 'ws://localhost:10000';
+const URL = process.env.DARSENA_WS ?? (await urlPuente());
 const N = Number(process.env.N ?? 200);
 
 const session = await Session.open(new Config(URL));
