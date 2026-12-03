@@ -2,7 +2,7 @@
 # Parte ROS de cada ejemplo (la llama ejecutar.cmd desde Windows). Espera al puente y a Dársena y lanza el ejemplo.
 set -eo pipefail
 cd "$(dirname "$0")/.."
-EJEMPLO="${1:?uso: ejecutar_wsl.sh <imu|eco|nav2|nav2-ackermann|brazo|brazo-mallas|acople|acople-orbita|acople-real|acople-fallo|dos-cazas|control|ur5e|sensores|nav2-recarga|lazo-1khz>}"
+EJEMPLO="${1:?uso: ejecutar_wsl.sh <imu|eco|nav2|nav2-ackermann|brazo|brazo-mallas|acople|acople-orbita|acople-real|acople-fallo|dos-cazas|control|ur5e|sensores|nav2-recarga|cubesat|servicio|ur5e-pick|crazyflie|go2|turtlebot3|estacion|inspeccion|lazo-1khz>}"
 set +u
 source /opt/ros/jazzy/setup.bash
 set -u
@@ -40,6 +40,26 @@ case "$EJEMPLO" in
     until grep -q "Managed nodes are active" /tmp/darsena_nav2.log 2>/dev/null; do sleep 1; done
     python3 ejemplos/nav2/ir_a.py 2.2 1.5 || RES=$?
     ;;
+  cubesat) python3 ejemplos/cubesat/control.py --hasta 11400 || RES=$? ;;
+  servicio) python3 ejemplos/servicio/capturar.py || RES=$? ;;
+  crazyflie) python3 ejemplos/crazyflie/puntos.py || RES=$? ;;
+  go2) python3 ejemplos/go2/andar.py || RES=$? ;;
+  inspeccion) python3 ejemplos/rpo/inspeccion.py --hasta 6200 || RES=$? ;;
+  turtlebot3)
+    # hito 13: TurtleBot3 Burger (URDF oficial) con Nav2 y SLAM en el almacén; meta al otro lado de las estanterías
+    setsid bash ejemplos/nav2/lanzar.sh turtlebot3 > /tmp/darsena_nav2.log 2>&1 &
+    until grep -q "Managed nodes are active" /tmp/darsena_nav2.log 2>/dev/null; do sleep 1; done
+    python3 ejemplos/nav2/ir_a.py 2.6 0.6 4.8 -0.2 5.6 -2.3 || RES=$?
+    ;;
+  ur5e-pick)
+    # hito 13: UR5e + Robotiq con MoveIt 2 (configuración de ur_moveit_config) y ros2_control
+    set +u
+    source "$HOME/darsena_ws/install/setup.bash"
+    set -u
+    ros2 launch ejemplos/ur5e/moveit.launch.py > /tmp/darsena_ur5e.log 2>&1 &
+    until grep -q "You can start planning now" /tmp/darsena_ur5e.log 2>/dev/null; do sleep 1; done
+    python3 ejemplos/ur5e/pick_place.py || RES=$?
+    ;;
   nav2-recarga)
     # hito 14: Nav2 navegando mientras se cambia el escenario y Dársena lo recarga en caliente
     setsid bash ejemplos/nav2/lanzar.sh diferencial > /tmp/darsena_nav2.log 2>&1 &
@@ -59,7 +79,7 @@ case "$EJEMPLO" in
     until grep -q "relevo listo" /tmp/darsena_moveit.log 2>/dev/null && grep -q "You can start planning now" /tmp/darsena_moveit.log; do sleep 1; done
     python3 ejemplos/brazo/coger.py || RES=$?
     ;;
-  acople | acople-orbita | acople-real) python3 ejemplos/rpo/acoplar.py || RES=$? ;;
+  acople | acople-orbita | acople-real | estacion) python3 ejemplos/rpo/acoplar.py || RES=$? ;;
   dos-cazas)
     # un guiado por caza, cada uno en su espacio de nombres; los dos deben acoplar
     python3 ejemplos/rpo/acoplar.py 240 --ros-args -r __ns:=/a > /tmp/darsena_a.log 2>&1 &

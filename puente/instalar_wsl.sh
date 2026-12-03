@@ -9,6 +9,7 @@
 # ros2_control (hito 6), aparte:
 #   paquetes (como root):                 wsl -d Ubuntu-24.04 -u root -- env SOLO=control-apt bash puente/instalar_wsl.sh
 #   topic_based_ros2_control (tu usuario): wsl -d Ubuntu-24.04 -- env SOLO=control bash puente/instalar_wsl.sh
+# Ejemplos del hito 13 (UR5e con MoveIt, TurtleBot3), como root: wsl -d Ubuntu-24.04 -u root -- env SOLO=ejemplos-apt bash puente/instalar_wsl.sh
 set -euo pipefail
 SOLO="${SOLO:-todo}"
 SUDO=sudo
@@ -17,6 +18,12 @@ ZENOH_VERSION="${ZENOH_VERSION:-1.10.2}"   # debe coincidir con la versión de @
 if [ "$SOLO" = control-apt ]; then
   echo "· ros2_control, ros2_controllers y compilador (para topic_based_ros2_control)"
   $SUDO apt-get -o DPkg::Lock::Timeout=900 install -y -q ros-jazzy-ros2-control ros-jazzy-ros2-controllers build-essential cmake python3-colcon-common-extensions git
+  exit 0
+fi
+if [ "$SOLO" = ejemplos-apt ]; then
+  # hito 13: descripciones oficiales de UR (URDF, MoveIt), de la pinza Robotiq y del TurtleBot3
+  echo "· ur_description, ur_moveit_config, robotiq_description y turtlebot3_description"
+  $SUDO apt-get -o DPkg::Lock::Timeout=900 install -y -q ros-jazzy-ur-description ros-jazzy-ur-moveit-config ros-jazzy-robotiq-description ros-jazzy-turtlebot3-description
   exit 0
 fi
 if [ "$SOLO" = control ]; then

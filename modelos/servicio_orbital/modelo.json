@@ -1,0 +1,18 @@
+{
+  "id": "servicio_orbital",
+  "nombre": "Servicio en órbita: brazo de 6 GDL y satélite cliente",
+  "categoria": "espacio",
+  "descripcion": "Satélite de servicio de 420 kg con un brazo de 6 GDL y efector con pestillo, y un cliente de 156 kg con agarradera que llega derivando. Todo flota libre.",
+  "origen": {
+    "tipo": "propio"
+  },
+  "licencia": "MIT",
+  "atribucion": "Dársena",
+  "formato": "mjcf",
+  "entrada": "servicio.xml",
+  "ficheros": [
+    "servicio.xml"
+  ],
+  "raiz": "servicio",
+  "incluir": true
+}

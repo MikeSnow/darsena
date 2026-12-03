@@ -301,6 +301,15 @@ export function encodeMagneticField(m: { stamp: Time; frame: string; b: ArrayLik
 }
 
 /** geometry_msgs/Vector3. */
+/** geometry_msgs/PoseStamped: frame_id, posición y cuaternión (x, y, z, w). */
+export function decodePoseStamped(b: Uint8Array): { frame: string; p: [number, number, number]; q: [number, number, number, number] } {
+  const r = new CdrReader(b);
+  r.i32();
+  r.u32();
+  const frame = r.str();
+  return { frame, p: [r.f64(), r.f64(), r.f64()], q: [r.f64(), r.f64(), r.f64(), r.f64()] };
+}
+
 export function decodeVector3(b: Uint8Array): [number, number, number] {
   const r = new CdrReader(b);
   return [r.f64(), r.f64(), r.f64()];

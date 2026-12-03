@@ -1,0 +1,53 @@
+{
+  "id": "turtlebot3_burger",
+  "nombre": "TurtleBot3 Burger",
+  "categoria": "movil",
+  "descripcion": "Robot móvil diferencial de ROBOTIS (1 kg, 22 cm/s, lidar LDS-01). URDF oficial de turtlebot3_description; sus colisiones son primitivas, así que no hacen falta las mallas visuales.",
+  "origen": {
+    "tipo": "github",
+    "repo": "ROBOTIS-GIT/turtlebot3",
+    "carpeta": "turtlebot3_description",
+    "commit": "0c0be84e3f5c3194fb2adea8426a58a96060eab5",
+    "solo": [
+      "urdf/turtlebot3_burger.urdf"
+    ]
+  },
+  "licencia": "Apache-2.0",
+  "atribucion": "ROBOTIS Co., Ltd. (turtlebot3_description).",
+  "formato": "urdf",
+  "entrada": "urdf/turtlebot3_burger.urdf",
+  "ficheros": [
+    "urdf/turtlebot3_burger.urdf"
+  ],
+  "movil": {
+    "diferencial": {
+      "izquierda": "wheel_left_joint",
+      "derecha": "wheel_right_joint",
+      "radio": 0.033,
+      "via": 0.16,
+      "velMax": 6.7,
+      "parMax": 1.5
+    }
+  },
+  "parches": [
+    {
+      "buscar": "${namespace}",
+      "poner": "",
+      "motivo": "Espacio de nombres de xacro (vacío, el de su launch por defecto)"
+    },
+    {
+      "buscar": "<box size=\"0.030 0.009 0.020\"/>",
+      "poner": "<sphere radius=\"0.0075\"/>",
+      "motivo": "La rueda loca es una bola; la caja de colisión del URDF se arrastra por el suelo"
+    }
+  ],
+  "sensores": [
+    {
+      "tipo": "lds01",
+      "site": "base_scan"
+    }
+  ],
+  "ros": {
+    "marcoBase": "base_link"
+  }
+}

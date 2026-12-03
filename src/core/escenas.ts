@@ -3,7 +3,7 @@
 import { ackermannArena, armTable, diffDriveRoom, quadArena, quadrupedBench } from './scenes';
 import { BRAZO_URDF } from './robots/brazo';
 import { urdfConMallas } from './mallas';
-import { mesaRpo, orbitaDos, orbitaReal, orbitaRpo } from './rpo';
+import { mesaRpo, orbitaDos, orbitaEstacion, orbitaReal, orbitaRpo } from './rpo';
 
 export const SCENES: Record<string, () => string> = {
   diferencial: () => diffDriveRoom(),
@@ -20,5 +20,6 @@ export const SCENES: Record<string, () => string> = {
   orbita_rpo: () => orbitaRpo(),
   orbita_real: () => orbitaReal(),
   orbita_dos: () => orbitaDos(),
+  orbita_estacion: () => orbitaEstacion(),
   cuadrupedo: () => quadrupedBench(),
 };

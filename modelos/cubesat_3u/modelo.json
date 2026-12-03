@@ -1,0 +1,13 @@
+{
+  "id": "cubesat_3u",
+  "nombre": "CubeSat 3U con paneles desplegables",
+  "categoria": "espacio",
+  "descripcion": "3U de 4,4 kg: cuatro paneles con bisagra de muelle y tope, tres ruedas de reacción de ±2 mN·m, IMU, magnetómetro y sensor solar del catálogo; magnetopares de 0,2 A·m².",
+  "origen": { "tipo": "propio" },
+  "licencia": "MIT",
+  "atribucion": "Dársena",
+  "formato": "mjcf",
+  "entrada": "cubesat.xml",
+  "ficheros": ["cubesat.xml"],
+  "raiz": "cubesat"
+}

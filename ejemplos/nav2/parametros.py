@@ -2,6 +2,7 @@
 
   python3 parametros.py diferencial > /tmp/nav2_diferencial.yaml
   python3 parametros.py ackermann   > /tmp/nav2_ackermann.yaml
+  python3 parametros.py turtlebot3  > /tmp/nav2_turtlebot3.yaml
 
 - diferencial: los de serie (MPPI + NavFn).
 - ackermann: no puede girar sobre sí mismo, así que planificador Smac Hybrid-A* (respeta el radio de giro
@@ -54,5 +55,15 @@ if vehiculo == 'ackermann':
     ros('controller_server')['general_goal_checker']['yaw_goal_tolerance'] = 3.14
     for cm in ('local_costmap', 'global_costmap'):
         p[cm][cm]['ros__parameters']['robot_radius'] = 0.3
+
+if vehiculo == 'turtlebot3':
+    # TurtleBot3 Burger: 10,5 cm de radio y 0,22 m/s (los de su configuración de Nav2 en turtlebot3_navigation2)
+    for cm in ('local_costmap', 'global_costmap'):
+        p[cm][cm]['ros__parameters']['robot_radius'] = 0.12
+    fp = ros('controller_server')['FollowPath']
+    if 'vx_max' in fp:
+        fp['vx_max'], fp['vx_min'], fp['wz_max'] = 0.22, -0.22, 2.0
+    vs = ros('velocity_smoother')
+    vs['max_velocity'], vs['min_velocity'] = [0.22, 0.0, 2.0], [-0.22, 0.0, -2.0]
 
 yaml.safe_dump(p, sys.stdout, sort_keys=False)

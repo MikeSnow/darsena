@@ -1,12 +1,12 @@
 @echo off
 rem Un solo comando desde Windows para cada ejemplo ROS 2 de Darsena:
-rem   ejemplos\ejecutar.cmd latencia | imu | nav2 | nav2-ackermann | brazo | brazo-mallas | acople | acople-orbita | acople-real | acople-fallo | dos-cazas | control | ur5e | sensores | nav2-recarga | lazo-1khz | lockstep
+rem   ejemplos\ejecutar.cmd latencia | imu | nav2 | nav2-ackermann | brazo | brazo-mallas | acople | acople-orbita | acople-real | acople-fallo | dos-cazas | control | ur5e | sensores | nav2-recarga | cubesat | servicio | ur5e-pick | crazyflie | go2 | turtlebot3 | estacion | inspeccion | lazo-1khz | lockstep
 rem Arranca el puente (si no esta en marcha), Darsena sin interfaz con la escena adecuada y la parte ROS en WSL.
 setlocal
 cd /d "%~dp0.."
 set EJEMPLO=%1
 if "%EJEMPLO%"=="" (
-  echo uso: ejemplos\ejecutar.cmd latencia ^| imu ^| nav2 ^| nav2-ackermann ^| brazo ^| brazo-mallas ^| acople ^| acople-orbita ^| acople-real ^| acople-fallo ^| dos-cazas ^| control ^| ur5e ^| sensores ^| nav2-recarga ^| lazo-1khz ^| lockstep
+  echo uso: ejemplos\ejecutar.cmd latencia ^| imu ^| nav2 ^| nav2-ackermann ^| brazo ^| brazo-mallas ^| acople ^| acople-orbita ^| acople-real ^| acople-fallo ^| dos-cazas ^| control ^| ur5e ^| sensores ^| nav2-recarga ^| cubesat ^| servicio ^| ur5e-pick ^| crazyflie ^| go2 ^| turtlebot3 ^| estacion ^| inspeccion ^| lazo-1khz ^| lockstep
   exit /b 2
 )
 set ESCENA=diferencial
@@ -17,6 +17,10 @@ if "%EJEMPLO%"=="acople" set ESCENA=mesa_rpo
 if "%EJEMPLO%"=="acople-orbita" set ESCENA=orbita_rpo
 rem hito 7: orbita «de verdad» (J2, arrastre, Sol, propelente) sin fallos y con una valvula atascada
 if "%EJEMPLO%"=="acople-real" set ESCENA=orbita_real
+rem hito 13: el caza acopla en una maqueta de estacion en orbita real
+if "%EJEMPLO%"=="estacion" set ESCENA=orbita_estacion
+rem hito 13: inspeccion en orbita relativa natural (lockstep a 1 s: una orbita en un par de minutos)
+if "%EJEMPLO%"=="inspeccion" set ESCENA=orbita_estacion
 if "%EJEMPLO%"=="acople-fallo" set ESCENA=orbita_real
 rem hito 10: dos cazas a la vez, cada uno en su espacio de nombres (/a y /b)
 if "%EJEMPLO%"=="dos-cazas" set ESCENA=orbita_dos
@@ -34,6 +38,23 @@ if "%EJEMPLO%"=="sensores" set ESCENA=modelo:mastil_sensores
 rem hito 14: recarga en caliente con Nav2 en marcha (sobre una copia del escenario de la habitacion)
 if "%EJEMPLO%"=="nav2-recarga" copy /y escenarios\escena-diferencial.json bench\.recarga-nav2.json >nul
 if "%EJEMPLO%"=="nav2-recarga" set EXTRA=--duracion 900 --escenario bench\.recarga-nav2.json
+rem hito 13: CubeSat 3U con su software de vuelo en ROS (lockstep a 1 s: 2 orbitas en un par de minutos)
+if "%EJEMPLO%"=="cubesat" set EXTRA=--duracion 11500 --modo lockstep --periodo 1 --escenario escenarios\cubesat-sol.json
+rem hito 13: servicio en orbita (brazo en un satelite libre que captura otro que deriva)
+if "%EJEMPLO%"=="servicio" set EXTRA=--duracion 900 --escenario escenarios\servicio-captura.json
+if "%EJEMPLO%"=="inspeccion" set EXTRA=--duracion 6300 --modo lockstep --periodo 1
+rem hito 13: UR5e con Robotiq y MoveIt 2, pick and place de 10 piezas
+if "%EJEMPLO%"=="ur5e-pick" call npm run modelo -- descargar ur5e robotiq_2f85
+if "%EJEMPLO%"=="ur5e-pick" set EXTRA=--duracion 1800 --js-hz 500 --escenario escenarios\ur5e-pick-place.json
+rem hito 13: Crazyflie con el autopiloto de su firmware, por puntos de paso
+if "%EJEMPLO%"=="crazyflie" call npm run modelo -- descargar crazyflie
+if "%EJEMPLO%"=="crazyflie" set EXTRA=--duracion 900 --escenario escenarios\crazyflie-puntos.json
+rem hito 13: Unitree Go2 de pie y al trote con /cmd_vel
+if "%EJEMPLO%"=="go2" call npm run modelo -- descargar go2
+if "%EJEMPLO%"=="go2" set EXTRA=--duracion 900 --escenario escenarios\go2-marcha.json
+rem hito 13: TurtleBot3 con Nav2 y SLAM en un almacen
+if "%EJEMPLO%"=="turtlebot3" call npm run modelo -- descargar turtlebot3_burger
+if "%EJEMPLO%"=="turtlebot3" set EXTRA=--duracion 900 --escenario escenarios\turtlebot3-almacen.json
 if "%EJEMPLO%"=="lazo-1khz" set EXTRA=--duracion 70 --dt 0.001 --js-hz 1000 --informe bench\.lazo.json
 if exist bench\.lazo.json del bench\.lazo.json
 

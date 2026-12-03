@@ -443,7 +443,7 @@ Lo aprendido:
 - **Los brazos necesitan compensación de gravedad** (`gravcomp` en sus cuerpos), como hacen sus controladores reales: sin ella el servo de posición se queda 0,015 rad por debajo con el peso del brazo.
 - **Al cargar en el Worker, el bucle tiene que ceder el turno**: si no, el `fetch` de los ficheros no avanza.
 
-## Hito 13 · Catálogo de ejemplos realistas
+## Hito 13 · Catálogo de ejemplos realistas: hecho
 Cada uno con su escenario, su ejemplo ROS 2 con `ejecutar.cmd` y su test:
 - **Terrestres**:
   - **UR5e con MoveIt 2 y ros2_control**: coger y dejar piezas con una pinza Robotiq; mismos controladores que el driver real de UR.
@@ -463,6 +463,49 @@ Cada uno con su escenario, su ejemplo ROS 2 con `ejecutar.cmd` y su test:
 | UR5e: pick and place con MoveIt | 10 de 10 piezas |
 | CubeSat: detumbling desde 10°/s | < 0,1°/s en 2 órbitas, solo con magnetopares |
 | Brazo en órbita | el momento angular del conjunto se conserva (< 0,1 %) y la captura funciona |
+
+### Resultado
+Catálogo en [`ejemplos.md`](ejemplos.md): nueve ejemplos con escenario, `ejecutar.cmd` y test. Los cuatro terrestres son `ur5e-pick`, `turtlebot3`, `go2` y `crazyflie`. Los cuatro de espacio son `cubesat`, `servicio`, `estacion` e `inspeccion`. El de la mesa de aire es `acople`.
+
+| Prueba | Resultado |
+|---|---|
+| Cada ejemplo con `ejecutar.cmd <ejemplo>` | los nueve terminan con éxito de un solo comando ✓ |
+| UR5e: pick and place con MoveIt | 10 de 10 piezas en la caja, dos rondas seguidas (~50 s cada una) ✓ |
+| CubeSat: detumbling desde 10°/s | 0,017°/s a las 2 órbitas solo con magnetopares, con el giróscopo real (sesgo de ±0,5°/s, estimado por TRIAD); por ROS, frenado en t = 6854 s y +z al Sol a 0,24° ✓ |
+| Brazo en órbita | capturado en t = 44,7 s; momento angular del conjunto conservado al 0,0031 % (test) y 0,0008 % (ROS); el centro de masas no se mueve al mover el brazo ✓ |
+
+Nuevo para los ejemplos:
+- **Biblioteca**:
+  - modelos compuestos (una pinza montada en el `attachment_site` de un brazo con `<attach>`);
+  - modelos que son una escena (`incluir`, con `<include>`);
+  - parches documentados a MJCF y URDF de terceros;
+  - robots móviles URDF con ruedas de velocidad;
+  - alias de articulación (el nombre del driver real);
+  - postura inicial;
+  - descargas de cualquier repositorio de GitHub con commit fijo (y sin la API, si la ficha ya tiene la lista).
+- **Escenarios**: velocidades iniciales, zonas vigiladas (`/darsena/zona/<nombre>`), puntos de paso, integrador (RK4 en vuelo libre) y los criterios `giroMax`, `apuntadoSol`, `captura`, `enZona`, `puntosDePaso` e `inspeccion`.
+- **Laboratorios**:
+  - CubeSat: órbita, IGRF, Sol, magnetopares y sensor solar grueso por las corrientes de las caras;
+  - servicio en órbita: servo cartesiano con `mj_jacSite`, pestillo con la pose relativa del instante y momento del conjunto con los sensores de subárbol;
+  - autopiloto del Crazyflie (PID de posición con antisaturación y control geométrico en SO(3));
+  - marcha del Go2;
+  - impulso fino del caza (`/caza/impulso`).
+
+Lo aprendido:
+- **El sesgo de encendido de un giróscopo MEMS (±0,5°/s) es mayor que el giro al que hay que frenar un CubeSat (0,1°/s)**: sin estimarlo, el detumbling se queda en 0,35°/s. Con la actitud por TRIAD (Sol y campo frente a sus referencias a bordo) baja a 0,017°/s.
+- **Con el Sol fuera del campo del sensor fino no hay apuntado**: hace falta el sensor grueso de todo el cielo, como en los CubeSat reales (las corrientes de las células).
+- **En vuelo libre, el integrador decide la conservación**: con `implicitfast` el momento angular varía un 0,18 % en la captura; con RK4, un 0,003 %.
+- **Una soldadura de MuJoCo sin `relpose` usa la pose relativa del modelo inicial**: al activarla arrastraría al cliente de golpe; hay que escribir en `eq_data` la del instante.
+- **El `attach` de MuJoCo hereda el `compiler` por defecto (grados)**: el MJCF propio necesita `angle="radian"` o los topes de 1,57 se quedan en 1,57°.
+- **En LEO una órbita de inspección no se cierra sola**: el arrastre diferencial y J2 la deforman en una vuelta (hasta 78 m); con una corrección cada 1/8 de órbita queda entre 1 y 3 m con 12 mm/s.
+- **Los ejes del UR de ROS no son los de su DH**: `base_link` está girado 180° respecto a la base del controlador (la de la DH y la de Menagerie); sin tenerlo en cuenta el brazo va a las piezas simétricas.
+- **Planificar con la IK sembrada en el estado actual y PTP evita los saltos de muñeca** que hacían chocar los dedos con el antebrazo con OMPL.
+- **En lockstep, el `/clock` de la frontera puede llegar antes que las medidas de ese instante**: el controlador tiene que esperar a tenerlas.
+
+Pendiente:
+- La versión del Go2 es una marcha en lazo abierto (va a la mitad de la velocidad pedida), no una política entrenada.
+- El dron usa el estado verdadero, no el estimador de su firmware.
+- La pinza en MoveIt solo cuenta para colisiones: no se adjunta la pieza a la planificación.
 
 ## Hito 14 · Gestor de escenarios: hecho
 - **Escenario v2** (JSON):

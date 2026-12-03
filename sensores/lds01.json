@@ -1,0 +1,10 @@
+{
+  "id": "lds01",
+  "tipo": "lidar2d",
+  "fabricante": "Hitachi-LG Data Storage",
+  "modelo": "LDS-01 (lidar del TurtleBot3)",
+  "fuente": ["Hoja de datos LDS-01 (HLS-LFCD2): 360 muestras por vuelta a 300 rpm, 0,12–3,5 m, ±15 mm hasta 0,5 m y ±5 % hasta 3,5 m", "hls_lfcd_lds_driver: /scan en el marco base_scan"],
+  "estimados": ["huecos"],
+  "parametros": { "hz": 5, "muestras_por_vuelta": 360, "alcance_min_m": 0.12, "alcance_max_m": 3.5, "precision_m": 0.0075, "precision_relativa": 0.025, "resolucion_m": 0.001, "huecos": 0.01 },
+  "ros": { "driver": "hls_lfcd_lds_driver (TurtleBot3)", "topics": [{ "rol": "scan", "nombre": "/scan", "tipo": "sensor_msgs/msg/LaserScan", "frame_id": "base_scan", "hz": 5, "qos": "sensor_data" }] }
+}

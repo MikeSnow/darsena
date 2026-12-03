@@ -3,6 +3,7 @@
 import { Sim } from './sim';
 import { Rng } from './rng';
 import { ACKERMANN, QUAD } from './scenes';
+import { MarchaGo2 } from './cuadrupedo';
 
 export interface Command {
   /** Velocidad lineal en el marco del vehículo (x adelante, y izquierda, z arriba) [m/s]. */
@@ -228,9 +229,35 @@ function invert4(A: number[][]): number[][] {
   return M.map((r) => r.slice(n));
 }
 
-export function vehicleFor(sim: Sim, rng: Rng): Vehicle | null {
+/**
+ * Diferencial de un modelo de la biblioteca (Ficha.movil.diferencial, p. ej. el TurtleBot3): ruedas con actuadores
+ * de velocidad y odometría de sus encoders, como el driver real (turtlebot3_node: /cmd_vel → ruedas, /odom).
+ */
+export class DiffDriveFicha extends WheelOdom implements Vehicle {
+  readonly kind = 'diferencial';
+  constructor(
+    rng: Rng,
+    private readonly d: { izquierda: string; derecha: string; radio: number; via: number },
+  ) {
+    super(rng, 30, 0.01);
+  }
+  apply(sim: Sim, c: Command) {
+    sim.setCtrl(this.d.izquierda, (c.v[0] - (c.w * this.d.via) / 2) / this.d.radio);
+    sim.setCtrl(this.d.derecha, (c.v[0] + (c.w * this.d.via) / 2) / this.d.radio);
+  }
+  protected rates(sim: Sim) {
+    const n = () => 1 + this.slip * this.rng.gauss();
+    const vl = sim.joint(this.d.izquierda).v * this.d.radio * n();
+    const vr = sim.joint(this.d.derecha).v * this.d.radio * n();
+    return { v: (vl + vr) / 2, w: (vr - vl) / this.d.via };
+  }
+}
+
+export function vehicleFor(sim: Sim, rng: Rng, diferencial?: { izquierda: string; derecha: string; radio: number; via: number }): Vehicle | null {
+  if (diferencial) return new DiffDriveFicha(rng, diferencial);
   if (sim.actuators.has('motor_izq')) return new DiffDrive(rng);
   if (sim.actuators.has('direccion_i')) return new Ackermann(rng);
   if (sim.actuators.has('m1')) return new Quadrotor(sim, rng);
+  if (sim.actuators.has('FL_hip') && sim.actuators.has('RR_calf')) return new MarchaGo2(sim);
   return null;
 }

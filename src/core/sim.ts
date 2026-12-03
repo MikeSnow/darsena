@@ -204,6 +204,20 @@ export class Sim {
     }
   }
 
+  /** Jacobianos de posición y de rotación de un site (3 × nv cada uno, por filas): mj_jacSite. */
+  jacSite(site: string): { jacp: Float64Array; jacr: Float64Array } {
+    const nv = (this.model as unknown as { nv: number }).nv;
+    const jp = new this.mj.DoubleBuffer(3 * nv);
+    const jr = new this.mj.DoubleBuffer(3 * nv);
+    try {
+      this.mj.mj_jacSite(this.model, this.data, jp, jr, this.sites.get(site)!);
+      return { jacp: Float64Array.from(jp.GetView() as Float64Array), jacr: Float64Array.from(jr.GetView() as Float64Array) };
+    } finally {
+      jp.delete();
+      jr.delete();
+    }
+  }
+
   /** Estado completo para guardar/restaurar (tiempo, posiciones, velocidades, actuadores, mando). */
   snapshot() {
     return {

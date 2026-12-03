@@ -1,0 +1,38 @@
+{
+  "id": "go2",
+  "nombre": "Unitree Go2",
+  "categoria": "cuadrupedo",
+  "descripcion": "Cuadrúpedo de 15 kg con 12 articulaciones. MJCF de MuJoCo Menagerie.",
+  "origen": {
+    "tipo": "menagerie",
+    "carpeta": "unitree_go2",
+    "commit": "79a68d43c43bf2a2b281495be4c0fe7759506db2"
+  },
+  "licencia": "BSD-3-Clause",
+  "atribucion": "Unitree Robotics. MJCF de MuJoCo Menagerie (Google DeepMind).",
+  "formato": "mjcf",
+  "entrada": "go2.xml",
+  "ficheros": [
+    "assets/base_0.obj",
+    "assets/base_1.obj",
+    "assets/base_2.obj",
+    "assets/base_3.obj",
+    "assets/base_4.obj",
+    "assets/calf_0.obj",
+    "assets/calf_1.obj",
+    "assets/calf_mirror_0.obj",
+    "assets/calf_mirror_1.obj",
+    "assets/foot.obj",
+    "assets/hip_0.obj",
+    "assets/hip_1.obj",
+    "assets/thigh_0.obj",
+    "assets/thigh_1.obj",
+    "assets/thigh_mirror_0.obj",
+    "assets/thigh_mirror_1.obj",
+    "go2.xml",
+    "go2_mjx.xml",
+    "scene.xml",
+    "scene_mjx.xml"
+  ],
+  "raiz": "base"
+}

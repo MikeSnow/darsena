@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "nombre": "acople a la maqueta de estación en órbita real",
+  "descripcion": "El guiado PD acopla el caza en el puerto de la estación con J2, arrastre, Sol y propelente.",
+  "categoria": "espacio",
+  "mundo": {
+    "tipo": "predefinido",
+    "escena": "orbita_estacion"
+  },
+  "semilla": 1,
+  "controlador": "acople",
+  "duracion": 120,
+  "exito": {
+    "acoplado": true
+  }
+}

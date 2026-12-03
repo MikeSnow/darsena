@@ -1,0 +1,47 @@
+<!-- CubeSat 3U (hito 13): 10 × 10 × 34 cm y unos 4 kg, con cuatro paneles solares desplegables (bisagra con muelle
+     de torsión y tope a 90°, como los de los CubeSat reales), tres ruedas de reacción (una por eje) y una IMU.
+     Los magnetopares no son piezas: el laboratorio (src/core/espacio/cubesat.ts) aplica su par m × B al cuerpo.
+     Plegados, los paneles van contra las caras laterales; desplegados quedan en el plano xy, con la normal en ±z:
+     para cargar, +z apunta al Sol. -->
+<mujoco model="cubesat_3u">
+  <compiler angle="radian"/>
+  <default>
+    <default class="panel">
+      <joint type="hinge" range="0 1.5708" limited="true" stiffness="0.02" springref="1.5708" damping="0.004" armature="1e-5"/>
+      <geom type="box" size="0.002 0.048 0.165" mass="0.15" rgba="0.12 0.2 0.45 1" contype="0" conaffinity="0"/>
+    </default>
+    <default class="rueda">
+      <joint type="hinge" damping="1e-7" armature="0"/>
+      <geom type="cylinder" size="0.022 0.008" mass="0.13" rgba="0.75 0.75 0.78 1" contype="0" conaffinity="0"/>
+    </default>
+  </default>
+  <worldbody>
+    <body name="cubesat">
+      <freejoint name="cubesat"/>
+      <geom name="estructura" type="box" size="0.05 0.05 0.17" mass="3.0" rgba="0.8 0.8 0.82 1"/>
+      <site name="imu" pos="0 0 0"/>
+      <site name="sol" pos="0 0 0.17"/>
+      <body name="rueda_x" pos="0.02 0 -0.1"><joint name="rueda_x" class="rueda" axis="1 0 0"/><geom class="rueda" euler="0 1.5708 0"/></body>
+      <body name="rueda_y" pos="0 0.02 -0.1"><joint name="rueda_y" class="rueda" axis="0 1 0"/><geom class="rueda" euler="1.5708 0 0"/></body>
+      <body name="rueda_z" pos="0 0 -0.13"><joint name="rueda_z" class="rueda" axis="0 0 1"/><geom class="rueda"/></body>
+      <!-- bisagras en el borde superior de cada cara; el panel cuelga hacia −z y se abre hacia fuera -->
+      <body name="panel_px" pos="0.053 0 0.17"><joint name="bisagra_px" class="panel" axis="0 -1 0"/><geom class="panel" pos="0 0 -0.165"/></body>
+      <body name="panel_mx" pos="-0.053 0 0.17"><joint name="bisagra_mx" class="panel" axis="0 1 0"/><geom class="panel" pos="0 0 -0.165"/></body>
+      <body name="panel_py" pos="0 0.053 0.17"><joint name="bisagra_py" class="panel" axis="1 0 0"/><geom class="panel" pos="0 0 -0.165" euler="0 0 1.5708"/></body>
+      <body name="panel_my" pos="0 -0.053 0.17"><joint name="bisagra_my" class="panel" axis="-1 0 0"/><geom class="panel" pos="0 0 -0.165" euler="0 0 1.5708"/></body>
+    </body>
+  </worldbody>
+  <actuator>
+    <!-- ruedas pequeñas de CubeSat: ±2 mN·m -->
+    <motor name="rueda_x" joint="rueda_x" ctrlrange="-0.002 0.002" ctrllimited="true"/>
+    <motor name="rueda_y" joint="rueda_y" ctrlrange="-0.002 0.002" ctrllimited="true"/>
+    <motor name="rueda_z" joint="rueda_z" ctrlrange="-0.002 0.002" ctrllimited="true"/>
+  </actuator>
+  <sensor>
+    <gyro name="cubesat_giro" site="imu"/>
+    <accelerometer name="cubesat_acel" site="imu"/>
+    <jointvel name="vel_rueda_x" joint="rueda_x"/>
+    <jointvel name="vel_rueda_y" joint="rueda_y"/>
+    <jointvel name="vel_rueda_z" joint="rueda_z"/>
+  </sensor>
+</mujoco>

@@ -74,7 +74,23 @@ function cazaXml(modo: 'mesa' | 'orbita', camaraNav = false, p = '', poseOrbita 
     </body>`;
 }
 
-function objetivoXml(modo: 'mesa' | 'orbita') {
+/**
+ * Maqueta de estación (hito 13) alrededor del objetivo: módulos a lo largo de su eje y (a los lados del puerto, que
+ * mira por +x), un nodo, una celosía y cuatro alas de paneles. Sin colisión (salvo el nodo y el puerto, que son
+ * el objetivo de siempre): no estorba al pasillo de aproximación y acoplar.py vale tal cual.
+ */
+const ESTACION = `
+      <geom name="est_modulo_a" type="cylinder" fromto="0 0.075 0 0 0.42 0" size="0.05" rgba="0.82 0.82 0.85 1" contype="0" conaffinity="0" mass="0.001"/>
+      <geom name="est_modulo_b" type="cylinder" fromto="0 -0.075 0 0 -0.36 0" size="0.05" rgba="0.82 0.82 0.85 1" contype="0" conaffinity="0" mass="0.001"/>
+      <geom name="est_nodo_b" type="sphere" pos="0 -0.39 0" size="0.055" rgba="0.75 0.75 0.78 1" contype="0" conaffinity="0" mass="0.001"/>
+      <geom name="est_celosia" type="box" pos="0 0.48 0" size="0.012 0.012 0.6" rgba="0.55 0.55 0.58 1" contype="0" conaffinity="0" mass="0.001"/>
+      <geom name="est_panel_1" type="box" pos="-0.17 0.48 0.48" size="0.15 0.002 0.1" rgba="0.15 0.22 0.45 1" contype="0" conaffinity="0" mass="0.001"/>
+      <geom name="est_panel_2" type="box" pos="0.17 0.48 0.48" size="0.15 0.002 0.1" rgba="0.15 0.22 0.45 1" contype="0" conaffinity="0" mass="0.001"/>
+      <geom name="est_panel_3" type="box" pos="-0.17 0.48 -0.48" size="0.15 0.002 0.1" rgba="0.15 0.22 0.45 1" contype="0" conaffinity="0" mass="0.001"/>
+      <geom name="est_panel_4" type="box" pos="0.17 0.48 -0.48" size="0.15 0.002 0.1" rgba="0.15 0.22 0.45 1" contype="0" conaffinity="0" mass="0.001"/>
+      <geom name="est_radiador" type="box" pos="0 -0.22 0.12" size="0.002 0.08 0.06" rgba="0.92 0.92 0.92 1" contype="0" conaffinity="0" mass="0.001"/>`;
+
+function objetivoXml(modo: 'mesa' | 'orbita', estacion = false) {
   const joint =
     modo === 'mesa'
       ? '<joint name="obj_x" type="slide" axis="1 0 0" damping="0.002"/><joint name="obj_y" type="slide" axis="0 1 0" damping="0.002"/><joint name="obj_th" type="hinge" axis="0 0 1" damping="0.0002"/>'
@@ -85,7 +101,7 @@ function objetivoXml(modo: 'mesa' | 'orbita') {
       <geom name="objetivo" type="cylinder" size="0.075 0.03" mass="1.5" rgba="0.85 0.75 0.2 1"/>
       <geom name="puerto" type="box" pos="0.085 0 0" size="0.01 0.025 0.02" mass="0.02" rgba="0.3 0.3 0.3 1"/>
       <site name="puerto" pos="0.095 0 0" size="0.004"/>
-      <site name="marca_objetivo" pos="0 0 0.031" size="0.03" type="box" rgba="1 1 1 1"/>
+      <site name="marca_objetivo" pos="0 0 0.031" size="0.03" type="box" rgba="1 1 1 1"/>${estacion ? ESTACION : ''}
     </body>`;
 }
 
@@ -124,16 +140,16 @@ export function mesaRpo(dt = 0.002) {
  * Modo orbital: sin gravedad y sin mesa; el caza (6 GDL, 12 válvulas) se mueve en el marco de Hill del objetivo
  * (x radial, y a lo largo de la órbita, z normal). La aceleración de Hill se aplica en cada paso (OrbitalHill).
  */
-export function orbitaRpo(dt = 0.02, real = false) {
+export function orbitaRpo(dt = 0.02, real = false, estacion = false) {
   // «real»: la cámara va en el morro del caza (navegación relativa, con la luz del Sol); si no, cenital a 6 m
-  return `<mujoco model="${real ? 'orbita_real' : 'orbita_rpo'}">
+  return `<mujoco model="${estacion ? 'orbita_estacion' : real ? 'orbita_real' : 'orbita_rpo'}">
   <compiler angle="radian"/>
   <option timestep="${dt}" integrator="RK4" gravity="0 0 0"><flag contact="enable"/></option>
   <worldbody>
     <light pos="0 0 10" dir="0 0 -1"/>
     ${real ? '' : '<site name="camara" pos="0 0 6" xyaxes="0 0 -1 0 1 0"/>'}
     ${cazaXml('orbita', real)}
-    ${objetivoXml('orbita')}
+    ${objetivoXml('orbita', estacion)}
   </worldbody>
   <actuator>
     ${VALVULAS.map((_, i) => `<motor name="valvula_${i}" site="valvula_${i}" gear="0 0 ${EMPUJE} 0 0 0" ctrlrange="0 1" ctrllimited="true"/>`).join('\n    ')}
@@ -204,6 +220,11 @@ export function orbitaDos(dt = 0.02) {
  */
 export function orbitaReal(dt = 0.02) {
   return orbitaRpo(dt, true);
+}
+
+/** La órbita «de verdad» con una maqueta de estación alrededor del puerto (hito 13). */
+export function orbitaEstacion(dt = 0.02) {
+  return orbitaRpo(dt, true, true);
 }
 
 /** Movimiento medio del objetivo (órbita circular de 400 km). */
@@ -323,6 +344,14 @@ export class RpoLab {
    * Antes de cada paso: válvulas (con las atascadas y el propelente que quede), rueda (parada o saturada) y, en
    * órbita, la aceleración relativa (CW o la exacta) y los pares externos.
    */
+  /** Impulso pendiente (Δv en el marco del caza) y Δv total pedido así [m/s]. */
+  private impulsoPendiente: number[] | null = null;
+  impulsos = 0;
+  /** Pide un impulso Δv [m/s] en el marco del caza (solo en órbita): se aplica en el paso siguiente. */
+  impulso(dv: ArrayLike<number>) {
+    this.impulsoPendiente = [dv[0], dv[1], dv[2]];
+  }
+
   aplicar() {
     const s = this.sim;
     if (this.desdeRos && s.time - this.ultimaOrden > WATCHDOG) this.mascara = 0;
@@ -349,7 +378,18 @@ export class RpoLab {
       const v = s.sensor(this.n('vel_caza'));
       const a = this.espacio ? this.espacio.aceleracion(p, v, this.masa) : hillAccel(p, v);
       const f = s.data.xfrc_applied as Float64Array;
-      for (let k = 0; k < 3; k++) f[6 * this.cazaId + k] = this.masa * a[k];
+      // impulso pedido al controlador de propulsión (/caza/impulso): Δv en el marco del caza, en un solo paso
+      // (como un controlador que temporiza las válvulas en milisegundos: por debajo del paso de la física)
+      const dv = this.impulsoPendiente;
+      this.impulsoPendiente = null;
+      const R = s.data.xmat as Float64Array;
+      const o = 9 * this.cazaId;
+      const dvMundo = dv ? [0, 1, 2].map((r) => R[o + 3 * r] * dv[0] + R[o + 3 * r + 1] * dv[1] + R[o + 3 * r + 2] * dv[2]) : [0, 0, 0];
+      if (dv) {
+        this.impulsos += Math.hypot(dv[0], dv[1], dv[2]);
+        if (this.espacio) this.espacio.dv += Math.hypot(dv[0], dv[1], dv[2]);
+      }
+      for (let k = 0; k < 3; k++) f[6 * this.cazaId + k] = this.masa * (a[k] + dvMundo[k] / s.dt);
       if (this.espacio) {
         const tau = this.espacio.pares();
         for (let k = 0; k < 3; k++) f[6 * this.cazaId + 3 + k] = tau[k];
