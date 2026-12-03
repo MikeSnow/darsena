@@ -123,7 +123,8 @@ def main():
     rclpy.init()
     n = Acople()
     t0 = time.time()
-    while rclpy.ok() and not n.acoplado and time.time() - t0 < 120:
+    limite = float(sys.argv[1]) if len(sys.argv) > 1 else 240.0  # s; en órbita la aproximación de 3 m tarda ~1,5 min
+    while rclpy.ok() and not n.acoplado and time.time() - t0 < limite:
         rclpy.spin_once(n, timeout_sec=0.05)
     for _ in range(10):
         rclpy.spin_once(n, timeout_sec=0.05)
