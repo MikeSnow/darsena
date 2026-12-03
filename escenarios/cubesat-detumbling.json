@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "nombre": "CubeSat 3U: detumbling desde 10°/s solo con magnetopares",
+  "descripcion": "Sale del lanzador girando a 10°/s, despliega los paneles y se frena con los magnetopares (ley B-cross) en menos de 2 órbitas.",
+  "categoria": "espacio",
+  "mundo": { "tipo": "espacio", "paso": 0.02 },
+  "modelos": [{ "id": "cubesat_3u" }],
+  "inicial": [{ "cuerpo": "cubesat", "w": [0.1043, -0.1252, 0.0626] }],
+  "controlador": "cubesat",
+  "duracion": 11400,
+  "exito": { "giroMax": 0.1 }
+}

@@ -11,7 +11,7 @@
 //   "duracion": 5, "exito": { "quieto": true }
 // }
 import { SCENES } from '../core/escenas';
-import { escenaConModelos, lector, rpyAQuat, type Colocacion, type Lector } from '../modelos/biblioteca';
+import { escenaConModelos, lector, rpyAQuat, type Colocacion, type Ficha, type Lector } from '../modelos/biblioteca';
 import { leerSensor } from '../sensores/catalogo';
 import { sensoresMjcf, type Montaje } from '../sensores/montaje';
 import type { Escenario, Exito } from '../control/escenario';
@@ -33,9 +33,22 @@ export interface Primitiva {
 export type Mundo =
   /** Una escena generada por código (src/core/escenas.ts), tal cual. */
   | { tipo: 'predefinido'; escena: string }
-  | { tipo: 'terrestre'; gravedad?: number; suelo?: { tamano?: [number, number]; color?: [number, number, number, number] }; objetos?: Primitiva[]; paso?: number }
+  | { tipo: 'terrestre'; gravedad?: number; suelo?: { tamano?: [number, number]; color?: [number, number, number, number] }; objetos?: Primitiva[]; paso?: number; integrador?: Integrador }
   /** Sin gravedad local ni suelo; luz del Sol (dirección en el mundo). */
-  | { tipo: 'espacio'; sol?: [number, number, number]; objetos?: Primitiva[]; paso?: number };
+  | { tipo: 'espacio'; sol?: [number, number, number]; objetos?: Primitiva[]; paso?: number; integrador?: Integrador };
+
+/**
+ * Integrador de MuJoCo: implicitfast (por defecto: estable con contactos y amortiguamiento) o RK4 (más preciso
+ * en vuelo libre: conserva mejor el momento de un sistema sin fuerzas exteriores).
+ */
+export type Integrador = 'implicitfast' | 'RK4' | 'Euler' | 'implicit';
+
+export interface Zona {
+  nombre: string;
+  prefijo: string;
+  min: [number, number, number];
+  max: [number, number, number];
+}
 
 export interface SensorExtra {
   /** id del catálogo (sensores/<id>.json). */
@@ -57,9 +70,17 @@ export interface EscenarioV2 {
   mundo: Mundo;
   modelos?: Colocacion[];
   sensores?: SensorExtra[];
+  /**
+   * Zonas que se vigilan: cuántos cuerpos cuyo nombre empieza por `prefijo` tienen su centro dentro de la caja
+   * [min, max] (p. ej. piezas en su caja). Se publica en /darsena/zona/<nombre> (std_msgs/UInt16) y vale de
+   * criterio de éxito («enZona»).
+   */
+  zonas?: Zona[];
+  /** Velocidades iniciales de cuerpos libres: lineal en el mundo [m/s] y angular en el cuerpo [rad/s]. */
+  inicial?: { cuerpo: string; v?: [number, number, number]; w?: [number, number, number] }[];
   semilla?: number;
   aleatorizar?: boolean;
-  controlador?: 'acople' | 'ninguno';
+  controlador?: 'acople' | 'cubesat' | 'cubesat-sol' | 'captura' | 'ninguno';
   mandos?: Escenario['mandos'];
   fallos?: string[];
   duracion?: number;
@@ -114,7 +135,10 @@ export function validarEscenario(x: unknown, opciones: { modelos?: string[]; sen
     if (!SCENES[m.escena as string]) err.push(`mundo.escena: «${String(m.escena)}» no existe (hay: ${Object.keys(SCENES).join(', ')})`);
   } else if (m.tipo === 'terrestre' || m.tipo === 'espacio') {
     if (m.gravedad !== undefined && !esNum(m.gravedad)) err.push('mundo.gravedad: un número (m/s²)');
-    if (m.paso !== undefined && !(esNum(m.paso) && (m.paso as number) > 0 && (m.paso as number) <= 0.01)) err.push('mundo.paso: entre 0 y 0,01 s');
+    if (m.integrador !== undefined && !['implicitfast', 'RK4', 'Euler', 'implicit'].includes(m.integrador as string)) err.push('mundo.integrador: implicitfast, RK4, Euler o implicit');
+    // en el espacio, sin contactos, se puede ir con pasos más largos (actitud de un satélite: 20 ms)
+    const pasoMax = m.tipo === 'espacio' ? 0.05 : 0.01;
+    if (m.paso !== undefined && !(esNum(m.paso) && (m.paso as number) > 0 && (m.paso as number) <= pasoMax)) err.push(`mundo.paso: entre 0 y ${String(pasoMax).replace('.', ',')} s`);
     ((m.objetos as unknown[]) ?? []).forEach((p, i) => {
       const q = p as Record<string, unknown>;
       if (!['box', 'sphere', 'cylinder', 'capsule'].includes(q.tipo as string)) err.push(`mundo.objetos[${i}].tipo: box, sphere, cylinder o capsule`);
@@ -139,10 +163,26 @@ export function validarEscenario(x: unknown, opciones: { modelos?: string[]; sen
     if (q.rpy !== undefined && !esVec(q.rpy, 3)) err.push(`sensores[${i}].rpy: tres ángulos [rad]`);
   });
   if (o.duracion !== undefined && !(esNum(o.duracion) && (o.duracion as number) > 0)) err.push('duracion: segundos (> 0)');
-  if (o.controlador !== undefined && !['acople', 'ninguno'].includes(o.controlador as string)) err.push('controlador: acople o ninguno');
+  if (o.controlador !== undefined && !['acople', 'cubesat', 'cubesat-sol', 'captura', 'ninguno'].includes(o.controlador as string)) err.push('controlador: acople, cubesat, cubesat-sol, captura o ninguno');
+  ((o.inicial as unknown[]) ?? []).forEach((p, i) => {
+    const q = p as Record<string, unknown>;
+    if (typeof q.cuerpo !== 'string') err.push(`inicial[${i}].cuerpo: falta`);
+    if (q.v !== undefined && !esVec(q.v, 3)) err.push(`inicial[${i}].v: tres números [m/s]`);
+    if (q.w !== undefined && !esVec(q.w, 3)) err.push(`inicial[${i}].w: tres números [rad/s]`);
+  });
   if (o.exito !== undefined) {
     const e = o.exito as Record<string, unknown>;
-    if (!('acoplado' in e || 'posicion' in e || 'huella' in e || 'quieto' in e)) err.push('exito: acoplado, posicion, huella o quieto');
+    if (!['acoplado', 'posicion', 'huella', 'quieto', 'giroMax', 'apuntadoSol', 'captura', 'enZona'].some((k) => k in e)) err.push('exito: acoplado, posicion, huella, quieto, giroMax, apuntadoSol, captura o enZona');
+  }
+  ((o.zonas as unknown[]) ?? []).forEach((p, i) => {
+    const q = p as Record<string, unknown>;
+    if (typeof q.nombre !== 'string' || !/^[a-z0-9_]+$/.test(q.nombre)) err.push(`zonas[${i}].nombre: minúsculas, números y _ (va en el topic)`);
+    if (typeof q.prefijo !== 'string') err.push(`zonas[${i}].prefijo: falta`);
+    if (!esVec(q.min, 3) || !esVec(q.max, 3)) err.push(`zonas[${i}]: min y max, tres números cada uno`);
+  });
+  if (o.exito !== undefined && 'enZona' in (o.exito as object)) {
+    const z = (o.exito as { enZona: { zona: string } }).enZona;
+    if (!((o.zonas as Zona[]) ?? []).some((x) => x.nombre === z.zona)) err.push(`exito.enZona.zona: «${z.zona}» no está en zonas`);
   }
   return err;
 }
@@ -174,6 +214,12 @@ export interface EscenaConstruida {
   keyframe: boolean;
   /** Hay modelos de la biblioteca (sus articulaciones van en /joint_states). */
   conModelos: boolean;
+  inicial?: EscenarioV2['inicial'];
+  zonas?: Zona[];
+  /** Posturas iniciales de los modelos (Ficha.postura). */
+  posturas?: Record<string, number>;
+  /** Articulaciones con el nombre del driver real (fichas de los modelos, ver Ficha.alias). */
+  alias?: NonNullable<Ficha['alias']>;
 }
 
 /** Sensores extra fijos en el mundo: un soporte con un site por sensor (la primera RGB-D se llama «rgbd»). */
@@ -219,7 +265,9 @@ export async function construirEscena(def: string | EscenarioV2, l: Lector = lec
     xml = xml.replace(/<\/worldbody>/, `${frames}\n    ${extra.cuerpos}\n  </worldbody>`);
     xml = /<asset>/.test(xml) ? xml.replace(/<asset>/, `<asset>${assets}`) : xml.replace(/<worldbody>/, `<asset>${assets}</asset>\n  <worldbody>`);
     if (sensores) xml = /<sensor>/.test(xml) ? xml.replace(/<sensor>/, `<sensor>${sensores}`) : xml.replace(/<\/mujoco>\s*$/, `<sensor>${sensores}</sensor>\n</mujoco>`);
-    return { xml, archivos: c?.archivos, montajes, base: m.escena, keyframe: modelos.length > 0, conModelos: modelos.length > 0 };
+    const alias = Object.assign({}, ...(c?.modelos ?? []).map((x) => x.ficha.alias ?? {}));
+    const posturas = Object.assign({}, ...(c?.modelos ?? []).map((x) => x.ficha.postura ?? {}));
+    return { xml, archivos: c?.archivos, montajes, base: m.escena, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas };
   }
   const espacio = m.tipo === 'espacio';
   const g = espacio ? 0 : (m.gravedad ?? 9.81);
@@ -233,12 +281,14 @@ export async function construirEscena(def: string | EscenarioV2, l: Lector = lec
   ]
     .filter(Boolean)
     .join('\n    ');
-  const opciones = `<option timestep="${m.paso ?? 0.002}" integrator="implicitfast" gravity="0 0 ${-g}"/>`;
+  const opciones = `<option timestep="${m.paso ?? 0.002}" integrator="${m.integrador ?? 'implicitfast'}" gravity="0 0 ${-g}"/>`;
   const c = await escenaConModelos(modelos, mundo, opciones, l);
   const montajes = [...c.montajes, ...extra.montajes];
   // sensores de los modelos (ya en c.xml) y los extra
   let xml = c.xml;
   const sx = sensoresMjcf(extra.montajes);
   if (sx) xml = /<sensor>/.test(xml) ? xml.replace(/<sensor>/, `<sensor>${sx}`) : xml.replace(/<\/mujoco>\s*$/, `<sensor>${sx}</sensor>\n</mujoco>`);
-  return { xml, archivos: c.archivos, montajes, base: null, keyframe: modelos.length > 0, conModelos: modelos.length > 0 };
+  const alias = Object.assign({}, ...c.modelos.map((x) => x.ficha.alias ?? {}));
+  const posturas = Object.assign({}, ...c.modelos.map((x) => x.ficha.postura ?? {}));
+  return { xml, archivos: c.archivos, montajes, base: null, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas };
 }

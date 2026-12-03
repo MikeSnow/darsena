@@ -8,11 +8,13 @@ import { RpoLab, RpoSalida, valvulasPara } from './rpo';
 import { Fallos } from './fallos';
 import { construirEscena, type EscenaConstruida, type EscenarioV2 } from '../escenarios/escenario';
 import { SensoresMontados, type Montaje } from '../sensores/montaje';
+import { LabCubesat, type MedidaCubesat } from './espacio/cubesat';
+import { LabServicio } from './espacio/servicio';
 import { lidar3dDesdeParametros, topicDe, type FichaSensor } from '../sensores/catalogo';
 import vlp16 from '../../sensores/vlp16.json';
 const VLP16_FICHA = vlp16 as unknown as FichaSensor;
 import { Command, STOP, Vehicle, vehicleFor } from './vehicles';
-import { encodePointCloud2, encodeMagneticField, encodeQuaternionStamped, encodeVector3Stamped, encodeFloat32, encodeWrenchStamped, encodeBool, encodePoseStamped, encodeRange, encodeClock, encodeJointState, TrajectoryPoint, encodeImu, encodeLaserScan, encodeNavSatFix, encodeOdometry, encodeTf, Tf, toTime, TYPES } from '../ros/msgs';
+import { encodeUInt16, encodePointCloud2, encodeMagneticField, encodeQuaternionStamped, encodeVector3Stamped, encodeFloat32, encodeWrenchStamped, encodeBool, encodePoseStamped, encodeRange, encodeClock, encodeJointState, TrajectoryPoint, encodeImu, encodeLaserScan, encodeNavSatFix, encodeOdometry, encodeTf, Tf, toTime, TYPES } from '../ros/msgs';
 
 export { SCENES } from './escenas';
 
@@ -59,6 +61,12 @@ export class SimRunner {
    * sellos de relojBase + sim.time, así /clock sigue adelante aunque la nueva simulación empiece en 0.
    */
   relojBase = 0;
+  /** Servicio en órbita (hito 13): brazo en un satélite libre que captura otro. */
+  servicio: LabServicio | null = null;
+  /** Laboratorio del CubeSat (hito 13), si la escena lo tiene. */
+  cubesat: LabCubesat | null = null;
+  /** Últimas medidas del CubeSat (para usarlas sin ROS: tests, el escenario). */
+  readonly ultimasCubesat = new Map<string, MedidaCubesat>();
   /** Sensores del catálogo montados en los modelos de la escena (hito 15). */
   montados: SensoresMontados | null = null;
 
@@ -125,7 +133,7 @@ export class SimRunner {
     this.staticFrames = frames;
     // 2 = slide, 3 = hinge (las libres y las esféricas no van en JointState); solo en escenas con brazo
     // brazos (el propio y los de la biblioteca de modelos): las articulaciones con actuador, en /joint_states
-    this.jointNames = sim.actuators.has('art_1') ? [...sim.joints].filter(([, j]) => j.type >= 2).map(([n]) => n) : construida.conModelos ? [...sim.actuadorDe.keys()] : [];
+    this.jointNames = sim.actuators.has('art_1') ? [...sim.joints].filter(([, j]) => j.type >= 2).map(([n]) => n) : construida.conModelos ? [...sim.actuadorDe.keys(), ...Object.keys(construida.alias ?? {})] : [];
   }
 
   /** Actuador de una articulación (por su nombre, o el de un actuador con el mismo nombre), o null. */
@@ -150,6 +158,14 @@ export class SimRunner {
     const scene = typeof def === 'string' ? def : def.nombre;
     const sim = await Sim.fromXml(c.xml, c.archivos);
     const montajes: Montaje[] = c.montajes;
+    // postura inicial de los modelos que la dan en su ficha (articulación → valor; también su consigna)
+    for (const [j, q] of Object.entries(c.posturas ?? {}))
+      if (sim.joints.has(j)) {
+        sim.qpos[sim.joints.get(j)!.qpos] = q;
+        const a = sim.actuadorDe.get(j) ?? (sim.actuators.has(j) ? j : null);
+        if (a) sim.setCtrl(a, q);
+      }
+    if (c.posturas && Object.keys(c.posturas).length) sim.forward();
     if (c.keyframe) {
       // postura inicial: el primer keyframe de los modelos (en Menagerie, «home»), posiciones y consignas
       const m = sim.model as unknown as { nkey: number; nq: number; nu: number; key_qpos: Float64Array; key_ctrl: Float64Array };
@@ -159,6 +175,16 @@ export class SimRunner {
         sim.forward();
       }
     }
+    // velocidades iniciales de los cuerpos libres (escenarios v2): lineal en el mundo, angular en el cuerpo
+    for (const x of c.inicial ?? []) {
+      const m = sim.model as unknown as { jnt_bodyid: Int32Array; jnt_type: Int32Array };
+      const b = sim.bodies.get(x.cuerpo);
+      const j = [...sim.joints.values()].find((_, i) => m.jnt_type[i] === 0 && m.jnt_bodyid[i] === b);
+      if (b === undefined || !j) throw new Error(`inicial: «${x.cuerpo}» no es un cuerpo libre`);
+      if (x.v) sim.qvel.set(x.v, j.dof);
+      if (x.w) sim.qvel.set(x.w, j.dof + 3);
+    }
+    if (c.inicial?.length) sim.forward();
     const rng = new Rng(seed);
     const imu = sim.sensors.has('giro') ? new Imu({ gyro: 'giro', accel: 'acel', rate: 200, ...MEMS_IMU }, rng) : null;
     const lidar = sim.sites.has('lidar')
@@ -185,6 +211,8 @@ export class SimRunner {
     // el lidar 3D de las escenas es una VLP-16 del catálogo (sensores/vlp16.json): su hoja de datos y su driver
     if (sim.sites.has('lidar3d')) runner.lidar3d = new Lidar3D({ site: 'lidar3d', body: 'robot', ...lidar3dDesdeParametros(VLP16_FICHA.parametros) }, rng.fork('lidar3d'));
     if (montajes.length) runner.montados = new SensoresMontados(sim, montajes, rng.fork('catalogo'));
+    if (sim.bodies.has('cubesat')) runner.cubesat = new LabCubesat(sim, rng.fork('cubesat'));
+    if (sim.bodies.has('servicio') && sim.bodies.has('cliente')) runner.servicio = new LabServicio(sim, rng.fork('servicio'));
     return runner;
   }
 
@@ -263,6 +291,9 @@ export class SimRunner {
     this.follower.stop();
     const s = this.sim;
     names.forEach((j, i) => {
+      // alias (p. ej. la articulación de la pinza Robotiq con el nombre de su driver): consigna escalada
+      const a = this.construida.alias?.[j];
+      if (a && i < position.length && Number.isFinite(position[i])) return s.setCtrl(a.actuador, position[i] * a.escala);
       const n = this.actuador(j);
       if (!n) return;
       if (i < position.length && Number.isFinite(position[i])) s.setCtrl(n, position[i]);
@@ -298,6 +329,55 @@ export class SimRunner {
   /** Dipolo de los magnetopares del caza (escena orbita_real) [A·m², cuerpo]. */
   setMagnetopar(m: ArrayLike<number>) {
     if (this.lab?.espacio) this.lab.espacio.magnetopar = [m[0], m[1], m[2]];
+    if (this.cubesat) this.cubesat.magnetopar = [m[0], m[1], m[2]];
+    this.mandoRos();
+  }
+
+  /** Velocidad del efector del servicio en órbita desde ROS (/servicio/velocidad_efector), en la base. */
+  setVelocidadEfector(v: ArrayLike<number>, w: ArrayLike<number>) {
+    if (this.servicio) this.servicio.velocidad = { v: [v[0], v[1], v[2]], w: [w[0], w[1], w[2]] };
+    this.mandoRos();
+  }
+  /** Cerrar el pestillo del efector (/servicio/capturar): devuelve por qué no, o null si ha capturado. */
+  capturarServicio(): string | null {
+    this.mandoRos();
+    return this.servicio ? this.servicio.capturar() : 'no hay servicio en órbita en la escena';
+  }
+
+  /** Cuerpos de cada zona vigilada del escenario que tienen su centro dentro (ver EscenarioV2.zonas). */
+  enZona(nombre: string): number {
+    const z = this.construida.zonas?.find((x) => x.nombre === nombre);
+    if (!z) return 0;
+    let n = 0;
+    for (const [b] of this.sim.bodies)
+      if (b.startsWith(z.prefijo)) {
+        const p = this.sim.bodyPose(b).p;
+        if ([0, 1, 2].every((i) => p[i] >= z.min[i] && p[i] <= z.max[i])) n++;
+      }
+    return n;
+  }
+  private siguienteZonas = 0;
+
+  private siguienteServicio = 0;
+  /** Servicio en órbita: cámara (10 Hz), efector, momento del conjunto y estado del pestillo (10 Hz). */
+  private publicarServicio() {
+    const l = this.servicio!;
+    const s = this.sim;
+    const cam = l.camara(); // la cámara se mide aquí, una vez por paso; el guiado usa la última
+    const q = (R: number[]) => matAQuatXyzw(R);
+    if (cam) this.publish('/servicio/agarradera', TYPES.PoseStamped, encodePoseStamped({ stamp: toTime(s.time), frame: 'servicio', p: cam.p, q: q(cam.R) }), s.time);
+    if (s.time + 1e-9 < this.siguienteServicio) return;
+    this.siguienteServicio = s.time + 0.1;
+    const st = toTime(s.time);
+    const e = l.efector;
+    this.publish('/servicio/efector', TYPES.PoseStamped, encodePoseStamped({ stamp: st, frame: 'servicio', p: e.p, q: q(e.R) }), s.time);
+    this.publish('/servicio/momento', TYPES.Vector3Stamped, encodeVector3Stamped({ stamp: st, frame: 'inercial', v: l.momento().L }), s.time);
+    this.publish('/servicio/capturado', TYPES.Bool, encodeBool(l.capturado), s.time);
+  }
+
+  /** Par de las ruedas de reacción del CubeSat desde ROS (/cubesat/ruedas) [N·m]. */
+  setRuedasCubesat(t: ArrayLike<number>) {
+    if (this.cubesat) this.cubesat.ruedas = [t[0], t[1], t[2]];
     this.mandoRos();
   }
 
@@ -324,10 +404,34 @@ export class SimRunner {
       const targets = this.follower.sample(s.time);
       if (targets)
         for (const [j, q] of targets) {
+          const a = this.construida.alias?.[j];
+          if (a) {
+            s.setCtrl(a.actuador, q * a.escala);
+            continue;
+          }
           const n = this.actuador(j);
           if (n) s.setCtrl(n, q);
         }
+      this.cubesat?.aplicar();
+      this.servicio?.aplicar();
       s.step();
+      if (this.servicio) this.publicarServicio();
+      if (this.cubesat)
+        for (const m of this.cubesat.medir()) {
+          this.ultimasCubesat.set(m.tipo, m);
+          const st = toTime(m.stamp);
+          if (m.tipo === 'imu') this.publish('/cubesat/imu', TYPES.Imu, encodeImu({ stamp: st, frame: 'cubesat', gyro: m.gyro, accel: m.accel, gyroCov: 1e-8, accelCov: 1e-6 }), m.stamp);
+          else if (m.tipo === 'mag') this.publish('/cubesat/mag', TYPES.MagneticField, encodeMagneticField({ stamp: st, frame: 'cubesat', b: m.b, varianza: 2.25e-16 }), m.stamp);
+          else if (m.tipo === 'sol' && m.s) this.publish('/cubesat/sol', TYPES.Vector3Stamped, encodeVector3Stamped({ stamp: st, frame: 'cubesat', v: m.s }), m.stamp);
+          else if (m.tipo === 'sol_grueso' && m.s) this.publish('/cubesat/sol_grueso', TYPES.Vector3Stamped, encodeVector3Stamped({ stamp: st, frame: 'cubesat', v: m.s }), m.stamp);
+        }
+      // referencias a bordo (efemérides del Sol e IGRF en la posición del GPS), en ECI, a 1 Hz
+      if (this.cubesat && Math.round(s.time / s.dt) % Math.max(1, Math.round(1 / s.dt)) === 0) {
+        const ref = this.cubesat.referencias;
+        const st = toTime(s.time);
+        this.publish('/cubesat/ref_sol', TYPES.Vector3Stamped, encodeVector3Stamped({ stamp: st, frame: 'eci', v: ref.sol }), s.time);
+        this.publish('/cubesat/ref_campo', TYPES.Vector3Stamped, encodeVector3Stamped({ stamp: st, frame: 'eci', v: ref.campo }), s.time);
+      }
       this.montados?.poll(s, (topic, dds, payload, t) => this.publish(topic, dds, payload, t));
       const im = this.imu?.poll(s);
       if (im) {
@@ -405,9 +509,13 @@ export class SimRunner {
           else if (o.tipo === 'gnss') this.publish(o.topic, TYPES.Odometry, encodeOdometry({ stamp: st, frame: 'eci', child: 'caza', p: o.r, q: [0, 0, 0, 1], v: o.vel, w: [0, 0, 0], poseVar: 25, twistVar: 0.0025 }), o.stamp);
           else if (o.tipo === 'escalar') this.publish(o.topic, TYPES.Float32, encodeFloat32(o.valor), o.stamp);
         }
+      if (this.construida.zonas?.length && s.time + 1e-9 >= this.siguienteZonas) {
+        this.siguienteZonas = s.time + 0.5;
+        for (const z of this.construida.zonas) this.publish(`/darsena/zona/${z.nombre}`, TYPES.UInt16, encodeUInt16(this.enZona(z.nombre)), s.time);
+      }
       if (this.jointNames.length && s.time + 1e-12 >= this.nextJointState) {
         this.nextJointState += this.jointStatePeriod;
-        const js = this.jointNames.map((n) => s.joint(n));
+        const js = this.jointNames.map((n) => s.joint(this.construida.alias?.[n]?.articulacion ?? n));
         this.publish('/joint_states', TYPES.JointState, encodeJointState({ stamp: toTime(s.time), names: this.jointNames, position: js.map((j) => j.q), velocity: js.map((j) => j.v), effort: [] }), s.time);
       }
       // /clock a 50 Hz sea cual sea el paso (antes, cada 10 pasos: 5 Hz en órbita, con pasos de 20 ms, y los
@@ -419,4 +527,24 @@ export class SimRunner {
   dispose() {
     this.sim.dispose();
   }
+}
+
+/** Matriz de rotación (por filas) → cuaternión (x, y, z, w) de ROS. */
+function matAQuatXyzw(R: ArrayLike<number>): [number, number, number, number] {
+  const t = R[0] + R[4] + R[8];
+  let w, x, y, z;
+  if (t > 0) {
+    const s = Math.sqrt(t + 1) * 2;
+    [w, x, y, z] = [s / 4, (R[7] - R[5]) / s, (R[2] - R[6]) / s, (R[3] - R[1]) / s];
+  } else if (R[0] > R[4] && R[0] > R[8]) {
+    const s = Math.sqrt(1 + R[0] - R[4] - R[8]) * 2;
+    [w, x, y, z] = [(R[7] - R[5]) / s, s / 4, (R[1] + R[3]) / s, (R[2] + R[6]) / s];
+  } else if (R[4] > R[8]) {
+    const s = Math.sqrt(1 + R[4] - R[0] - R[8]) * 2;
+    [w, x, y, z] = [(R[2] - R[6]) / s, (R[1] + R[3]) / s, s / 4, (R[5] + R[7]) / s];
+  } else {
+    const s = Math.sqrt(1 + R[8] - R[0] - R[4]) * 2;
+    [w, x, y, z] = [(R[3] - R[1]) / s, (R[2] + R[6]) / s, (R[5] + R[7]) / s, s / 4];
+  }
+  return [x, y, z, w];
 }

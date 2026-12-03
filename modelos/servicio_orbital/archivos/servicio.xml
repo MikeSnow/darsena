@@ -1,0 +1,80 @@
+<!-- Servicio en órbita (hito 13): un satélite de servicio de 400 kg con un brazo de 6 GDL (tipo los de captura:
+     hombro de 2 ejes, codo, muñeca de 3) y un satélite cliente de 150 kg que deriva y gira, con su agarradera.
+     Nada está anclado: al mover el brazo, la base se mueve (conservación del momento). El efector del brazo se
+     engancha a la agarradera (restricción «soldada» que el laboratorio activa al capturar, como un efector con
+     pestillos). Sin gravedad: es el espacio. -->
+<mujoco model="servicio_orbital">
+  <compiler angle="radian"/>
+  <default>
+    <joint damping="2" armature="0.5"/>
+    <position kp="800" kv="120" forcelimited="true" forcerange="-60 60"/>
+    <default class="eslabon">
+      <geom type="capsule" size="0.06" rgba="0.85 0.85 0.88 1" contype="1" conaffinity="1"/>
+    </default>
+  </default>
+  <worldbody>
+    <body name="servicio" pos="0 0 0">
+      <freejoint name="servicio"/>
+      <geom name="servicio_cuerpo" type="box" size="0.6 0.6 0.6" mass="400" rgba="0.75 0.62 0.25 1"/>
+      <geom name="servicio_panel_a" type="box" size="0.02 1.6 0.5" pos="0 -2.25 0" mass="10" rgba="0.12 0.2 0.45 1" contype="0" conaffinity="0"/>
+      <geom name="servicio_panel_b" type="box" size="0.02 1.6 0.5" pos="0 2.25 0" mass="10" rgba="0.12 0.2 0.45 1" contype="0" conaffinity="0"/>
+      <site name="camara_nav" pos="0.61 0 0.3"/>
+      <!-- brazo en la cara +x -->
+      <body name="hombro" pos="0.62 0 0.2">
+        <joint name="hombro_giro" type="hinge" axis="1 0 0" range="-3.1 3.1"/>
+        <geom class="eslabon" fromto="0 0 0 0.12 0 0" mass="8"/>
+        <body name="brazo" pos="0.12 0 0">
+          <joint name="hombro_elev" type="hinge" axis="0 1 0" range="-2.6 2.6"/>
+          <geom class="eslabon" fromto="0 0 0 1.0 0 0" mass="12"/>
+          <body name="antebrazo" pos="1.0 0 0">
+            <joint name="codo" type="hinge" axis="0 1 0" range="-2.8 2.8"/>
+            <geom class="eslabon" fromto="0 0 0 0.9 0 0" size="0.05" mass="9"/>
+            <body name="muneca1" pos="0.9 0 0">
+              <joint name="muneca_elev" type="hinge" axis="0 1 0" range="-2.6 2.6"/>
+              <geom class="eslabon" fromto="0 0 0 0.12 0 0" size="0.045" mass="3"/>
+              <body name="muneca2" pos="0.12 0 0">
+                <joint name="muneca_giro" type="hinge" axis="0 0 1" range="-2.6 2.6"/>
+                <geom class="eslabon" fromto="0 0 0 0.1 0 0" size="0.045" mass="2"/>
+                <body name="efector" pos="0.1 0 0">
+                  <joint name="muneca_rot" type="hinge" axis="1 0 0" range="-3.1 3.1"/>
+                  <geom name="efector" type="cylinder" fromto="0 0 0 0.12 0 0" size="0.07" mass="4" rgba="0.3 0.3 0.33 1"/>
+                  <site name="garra" pos="0.13 0 0"/>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+    <!-- cliente: llega derivando (velocidad inicial en el escenario) -->
+    <body name="cliente" pos="4.2 0.4 0.9" euler="0 0 3.1416">
+      <freejoint name="cliente"/>
+      <geom name="cliente_cuerpo" type="box" size="0.45 0.45 0.45" mass="150" rgba="0.55 0.58 0.62 1"/>
+      <geom name="cliente_panel" type="box" size="0.02 1.1 0.4" pos="0 0 0.9" euler="1.5708 0 0" mass="5" rgba="0.12 0.2 0.45 1" contype="0" conaffinity="0"/>
+      <!-- agarradera (grapple fixture) en la cara que mira al servicio -->
+      <geom name="agarradera" type="cylinder" fromto="0.45 0 0 0.6 0 0" size="0.03" mass="1" rgba="0.9 0.9 0.2 1"/>
+      <!-- eje x hacia fuera del cliente: el efector entra en sentido contrario -->
+      <site name="agarradera" pos="0.62 0 0"/>
+    </body>
+  </worldbody>
+  <equality>
+    <!-- el pestillo: une el efector con la agarradera tal como estén al cerrarse (relpose por defecto: la de ese instante) -->
+    <weld name="pestillo" body1="efector" body2="cliente" active="false" solref="0.02 1"/>
+  </equality>
+  <actuator>
+    <position name="hombro_giro" joint="hombro_giro"/>
+    <position name="hombro_elev" joint="hombro_elev"/>
+    <position name="codo" joint="codo"/>
+    <position name="muneca_elev" joint="muneca_elev" kp="300" kv="40" forcerange="-25 25"/>
+    <position name="muneca_giro" joint="muneca_giro" kp="300" kv="40" forcerange="-25 25"/>
+    <position name="muneca_rot" joint="muneca_rot" kp="300" kv="40" forcerange="-25 25"/>
+  </actuator>
+  <sensor>
+    <subtreecom name="com_servicio" body="servicio"/>
+    <subtreelinvel name="v_servicio" body="servicio"/>
+    <subtreeangmom name="L_servicio" body="servicio"/>
+    <subtreecom name="com_cliente" body="cliente"/>
+    <subtreelinvel name="v_cliente" body="cliente"/>
+    <subtreeangmom name="L_cliente" body="cliente"/>
+  </sensor>
+</mujoco>

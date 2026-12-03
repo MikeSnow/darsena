@@ -1,0 +1,28 @@
+{
+  "id": "robotiq_2f85",
+  "nombre": "Robotiq 2F-85",
+  "categoria": "pinza",
+  "descripcion": "Pinza paralela adaptativa de 85 mm de carrera. MJCF de MuJoCo Menagerie, con su mecanismo de dedos y su tendón.",
+  "origen": {
+    "tipo": "menagerie",
+    "carpeta": "robotiq_2f85",
+    "commit": "79a68d43c43bf2a2b281495be4c0fe7759506db2"
+  },
+  "licencia": "BSD-2-Clause",
+  "atribucion": "Robotiq. MJCF de MuJoCo Menagerie (Google DeepMind).",
+  "formato": "mjcf",
+  "entrada": "2f85.xml",
+  "ficheros": [
+    "2f85.xml",
+    "assets/base.stl",
+    "assets/base_mount.stl",
+    "assets/coupler.stl",
+    "assets/driver.stl",
+    "assets/follower.stl",
+    "assets/pad.stl",
+    "assets/silicone_pad.stl",
+    "assets/spring_link.stl",
+    "scene.xml"
+  ],
+  "raiz": "base_mount"
+}

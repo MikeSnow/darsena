@@ -1,0 +1,47 @@
+{
+  "id": "ur5e_robotiq",
+  "nombre": "UR5e con pinza Robotiq 2F-85",
+  "categoria": "brazo",
+  "descripcion": "El UR5e de Menagerie con la Robotiq 2F-85 montada en su brida (attachment_site). En ROS, con los nombres de articulación del driver de UR y del de Robotiq.",
+  "origen": {
+    "tipo": "propio"
+  },
+  "licencia": "BSD-3-Clause (UR5e) y BSD-2-Clause (2F-85)",
+  "atribucion": "ROS Industrial Consortium (UR5e) y ROS-Industrial (Robotiq 2F-85); MJCF de MuJoCo Menagerie.",
+  "formato": "mjcf",
+  "entrada": "ur5e.xml",
+  "ficheros": [],
+  "compuesto": {
+    "base": "ur5e",
+    "herramienta": "robotiq_2f85",
+    "site": "attachment_site",
+    "prefijo": "g_"
+  },
+  "alias": {
+    "robotiq_85_left_knuckle_joint": {
+      "actuador": "g_fingers_actuator",
+      "articulacion": "g_right_driver_joint",
+      "escala": 318.75
+    }
+  },
+  "ros": {
+    "articulaciones": [
+      "shoulder_pan_joint",
+      "shoulder_lift_joint",
+      "elbow_joint",
+      "wrist_1_joint",
+      "wrist_2_joint",
+      "wrist_3_joint"
+    ],
+    "efector": "attachment_site",
+    "marcoBase": "base"
+  },
+  "postura": {
+    "shoulder_pan_joint": 0,
+    "shoulder_lift_joint": -1.5708,
+    "elbow_joint": 1.5708,
+    "wrist_1_joint": -1.5708,
+    "wrist_2_joint": -1.5708,
+    "wrist_3_joint": 0
+  }
+}

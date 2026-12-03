@@ -30,6 +30,15 @@ export async function conectarMandos(ros: RosBridge, runner: () => SimRunner | n
   }
   // escena orbita_real: magnetopares del caza (dipolo en A·m², en el cuerpo)
   await ros.subscribe('/caza/magnetopar', TYPES.Vector3, (b) => runner()?.setMagnetopar(decodeVector3(b)));
+  // CubeSat (hito 13): dipolo de los magnetopares [A·m²] y par de las ruedas [N·m], en el cuerpo
+  await ros.subscribe('/cubesat/magnetopar', TYPES.Vector3, (b) => runner()?.setMagnetopar(decodeVector3(b)));
+  // servicio en órbita (hito 13): velocidad del efector (geometry_msgs/Twist, en la base) y cierre del pestillo
+  await ros.onTwist('/servicio/velocidad_efector', (t) => runner()?.setVelocidadEfector(t.linear, t.angular));
+  await ros.subscribe('/servicio/capturar', TYPES.Bool, () => {
+    const motivo = runner()?.capturarServicio();
+    if (motivo) console.warn(`/servicio/capturar: ${motivo}`);
+  });
+  await ros.subscribe('/cubesat/ruedas', TYPES.Vector3, (b) => runner()?.setRuedasCubesat(decodeVector3(b)));
   // fallos programados (texto, ver src/core/fallos.ts): «en 30 valvula 2 abierta»
   await ros.subscribe('/darsena/fallo', TYPES.String, (b) => {
     const error = runner()?.inyectarFallo(decodeString(b));

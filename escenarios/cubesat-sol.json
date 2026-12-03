@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "nombre": "CubeSat 3U: detumbling y apuntado de los paneles al Sol",
+  "descripcion": "Desde 10°/s: magnetopares hasta frenar (y estimar el sesgo del giróscopo) y luego ruedas de reacción para apuntar +z, la normal de los paneles, al Sol.",
+  "categoria": "espacio",
+  "mundo": { "tipo": "espacio", "paso": 0.02 },
+  "modelos": [{ "id": "cubesat_3u" }],
+  "inicial": [{ "cuerpo": "cubesat", "w": [0.1043, -0.1252, 0.0626] }],
+  "controlador": "cubesat-sol",
+  "duracion": 11400,
+  "exito": { "apuntadoSol": { "errorMax": 5 } }
+}

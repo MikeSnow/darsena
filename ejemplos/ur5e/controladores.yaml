@@ -1,0 +1,30 @@
+# ros2_control del UR5e con Robotiq en Dársena (hito 13): los mismos nombres de controlador que el driver real de
+# UR (scaled_joint_trajectory_controller; aquí un joint_trajectory_controller, que tiene la misma acción) y el
+# GripperActionController de la pinza, como el driver de Robotiq. Así la configuración de MoveIt de UR
+# (ur_moveit_config) vale sin cambios.
+controller_manager:
+  ros__parameters:
+    update_rate: 500
+    use_sim_time: true
+    scaled_joint_trajectory_controller:
+      type: joint_trajectory_controller/JointTrajectoryController
+    robotiq_gripper_controller:
+      type: position_controllers/GripperActionController
+
+scaled_joint_trajectory_controller:
+  ros__parameters:
+    joints: [shoulder_pan_joint, shoulder_lift_joint, elbow_joint, wrist_1_joint, wrist_2_joint, wrist_3_joint]
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]
+    allow_nonzero_velocity_at_trajectory_end: false
+    constraints:
+      goal_time: 3.0
+      stopped_velocity_tolerance: 0.05
+
+robotiq_gripper_controller:
+  ros__parameters:
+    joint: robotiq_85_left_knuckle_joint
+    allow_stalling: true
+    goal_tolerance: 0.02
+    stall_timeout: 0.5
+    stall_velocity_threshold: 0.01

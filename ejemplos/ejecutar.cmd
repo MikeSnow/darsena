@@ -1,12 +1,12 @@
 @echo off
 rem Un solo comando desde Windows para cada ejemplo ROS 2 de Darsena:
-rem   ejemplos\ejecutar.cmd latencia | imu | nav2 | nav2-ackermann | brazo | brazo-mallas | acople | acople-orbita | acople-real | acople-fallo | dos-cazas | control | ur5e | sensores | nav2-recarga | lazo-1khz | lockstep
+rem   ejemplos\ejecutar.cmd latencia | imu | nav2 | nav2-ackermann | brazo | brazo-mallas | acople | acople-orbita | acople-real | acople-fallo | dos-cazas | control | ur5e | sensores | nav2-recarga | cubesat | servicio | ur5e-pick | lazo-1khz | lockstep
 rem Arranca el puente (si no esta en marcha), Darsena sin interfaz con la escena adecuada y la parte ROS en WSL.
 setlocal
 cd /d "%~dp0.."
 set EJEMPLO=%1
 if "%EJEMPLO%"=="" (
-  echo uso: ejemplos\ejecutar.cmd latencia ^| imu ^| nav2 ^| nav2-ackermann ^| brazo ^| brazo-mallas ^| acople ^| acople-orbita ^| acople-real ^| acople-fallo ^| dos-cazas ^| control ^| ur5e ^| sensores ^| nav2-recarga ^| lazo-1khz ^| lockstep
+  echo uso: ejemplos\ejecutar.cmd latencia ^| imu ^| nav2 ^| nav2-ackermann ^| brazo ^| brazo-mallas ^| acople ^| acople-orbita ^| acople-real ^| acople-fallo ^| dos-cazas ^| control ^| ur5e ^| sensores ^| nav2-recarga ^| cubesat ^| servicio ^| ur5e-pick ^| lazo-1khz ^| lockstep
   exit /b 2
 )
 set ESCENA=diferencial
@@ -34,6 +34,13 @@ if "%EJEMPLO%"=="sensores" set ESCENA=modelo:mastil_sensores
 rem hito 14: recarga en caliente con Nav2 en marcha (sobre una copia del escenario de la habitacion)
 if "%EJEMPLO%"=="nav2-recarga" copy /y escenarios\escena-diferencial.json bench\.recarga-nav2.json >nul
 if "%EJEMPLO%"=="nav2-recarga" set EXTRA=--duracion 900 --escenario bench\.recarga-nav2.json
+rem hito 13: CubeSat 3U con su software de vuelo en ROS (lockstep a 1 s: 2 orbitas en un par de minutos)
+if "%EJEMPLO%"=="cubesat" set EXTRA=--duracion 11500 --modo lockstep --periodo 1 --escenario escenarios\cubesat-sol.json
+rem hito 13: servicio en orbita (brazo en un satelite libre que captura otro que deriva)
+if "%EJEMPLO%"=="servicio" set EXTRA=--duracion 900 --escenario escenarios\servicio-captura.json
+rem hito 13: UR5e con Robotiq y MoveIt 2, pick and place de 10 piezas
+if "%EJEMPLO%"=="ur5e-pick" call npm run modelo -- descargar ur5e robotiq_2f85
+if "%EJEMPLO%"=="ur5e-pick" set EXTRA=--duracion 1800 --js-hz 500 --escenario escenarios\ur5e-pick-place.json
 if "%EJEMPLO%"=="lazo-1khz" set EXTRA=--duracion 70 --dt 0.001 --js-hz 1000 --informe bench\.lazo.json
 if exist bench\.lazo.json del bench\.lazo.json
 

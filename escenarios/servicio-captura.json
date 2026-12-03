@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "nombre": "Servicio en órbita: el brazo captura un satélite que deriva",
+  "descripcion": "Satélite de servicio y cliente flotando libres; el cliente llega a 2 cm/s y gira a 0,5°/s. El brazo se acerca con la cámara de navegación, cierra el pestillo y el momento angular del conjunto se conserva.",
+  "categoria": "espacio",
+  "mundo": { "tipo": "espacio", "paso": 0.005, "integrador": "RK4" },
+  "modelos": [{ "id": "servicio_orbital" }],
+  "inicial": [{ "cuerpo": "cliente", "v": [-0.02, 0.003, -0.002], "w": [0.002, -0.003, 0.0087] }],
+  "controlador": "captura",
+  "duracion": 120,
+  "exito": { "captura": { "momentoMax": 0.001 } }
+}
