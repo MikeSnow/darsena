@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "nombre": "inspección: una vuelta alrededor del objetivo en órbita real",
+  "descripcion": "Desde la V-bar a 3 m, un impulso de mm/s mete al caza en la elipse 2:1 de Clohessy-Wiltshire (NMC) centrada en el objetivo; cada 1/8 de órbita corrige lo que deforman el arrastre diferencial y J2. Da la vuelta en un periodo orbital con la cámara del morro apuntándole.",
+  "categoria": "espacio",
+  "mundo": {
+    "tipo": "predefinido",
+    "escena": "orbita_estacion"
+  },
+  "semilla": 1,
+  "controlador": "inspeccion",
+  "duracion": 6200,
+  "exito": {
+    "inspeccion": {
+      "dMin": 1.0,
+      "apuntado": 0.9
+    }
+  }
+}

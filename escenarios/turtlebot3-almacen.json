@@ -1,0 +1,247 @@
+{
+ "version": 2,
+ "nombre": "TurtleBot3 en un almacén",
+ "descripcion": "TurtleBot3 Burger (URDF oficial) con su lidar LDS-01 en un almacén con estanterías: Nav2 y SLAM (ejecutar.cmd turtlebot3).",
+ "categoria": "terrestre",
+ "mundo": {
+  "tipo": "terrestre",
+  "suelo": {
+   "tamano": [
+    10,
+    8
+   ]
+  },
+  "objetos": [
+   {
+    "nombre": "pared_n",
+    "tipo": "box",
+    "tamano": [
+     4,
+     0.05,
+     0.5
+    ],
+    "pos": [
+     0,
+     3,
+     0.5
+    ],
+    "color": [
+     0.6,
+     0.6,
+     0.62,
+     1
+    ]
+   },
+   {
+    "nombre": "pared_s",
+    "tipo": "box",
+    "tamano": [
+     4,
+     0.05,
+     0.5
+    ],
+    "pos": [
+     0,
+     -3,
+     0.5
+    ],
+    "color": [
+     0.6,
+     0.6,
+     0.62,
+     1
+    ]
+   },
+   {
+    "nombre": "pared_e",
+    "tipo": "box",
+    "tamano": [
+     0.05,
+     3,
+     0.5
+    ],
+    "pos": [
+     4,
+     0,
+     0.5
+    ],
+    "color": [
+     0.6,
+     0.6,
+     0.62,
+     1
+    ]
+   },
+   {
+    "nombre": "pared_o",
+    "tipo": "box",
+    "tamano": [
+     0.05,
+     3,
+     0.5
+    ],
+    "pos": [
+     -4,
+     0,
+     0.5
+    ],
+    "color": [
+     0.6,
+     0.6,
+     0.62,
+     1
+    ]
+   },
+   {
+    "nombre": "estanteria_1",
+    "tipo": "box",
+    "tamano": [
+     1.0,
+     0.3,
+     0.9
+    ],
+    "pos": [
+     -1.8,
+     1.4,
+     0.9
+    ],
+    "color": [
+     0.55,
+     0.5,
+     0.42,
+     1
+    ]
+   },
+   {
+    "nombre": "estanteria_2",
+    "tipo": "box",
+    "tamano": [
+     1.0,
+     0.3,
+     0.9
+    ],
+    "pos": [
+     -1.8,
+     -1.4,
+     0.9
+    ],
+    "color": [
+     0.55,
+     0.5,
+     0.42,
+     1
+    ]
+   },
+   {
+    "nombre": "estanteria_3",
+    "tipo": "box",
+    "tamano": [
+     1.0,
+     0.3,
+     0.9
+    ],
+    "pos": [
+     1.2,
+     1.4,
+     0.9
+    ],
+    "color": [
+     0.55,
+     0.5,
+     0.42,
+     1
+    ]
+   },
+   {
+    "nombre": "estanteria_4",
+    "tipo": "box",
+    "tamano": [
+     1.0,
+     0.3,
+     0.9
+    ],
+    "pos": [
+     1.2,
+     -1.4,
+     0.9
+    ],
+    "color": [
+     0.55,
+     0.5,
+     0.42,
+     1
+    ]
+   },
+   {
+    "nombre": "palet_1",
+    "tipo": "box",
+    "tamano": [
+     0.4,
+     0.3,
+     0.15
+    ],
+    "pos": [
+     3.0,
+     0.0,
+     0.15
+    ],
+    "color": [
+     0.7,
+     0.55,
+     0.3,
+     1
+    ]
+   },
+   {
+    "nombre": "columna_1",
+    "tipo": "cylinder",
+    "tamano": [
+     0.15,
+     1.0
+    ],
+    "pos": [
+     -0.3,
+     0.0,
+     1.0
+    ],
+    "color": [
+     0.6,
+     0.6,
+     0.62,
+     1
+    ]
+   }
+  ]
+ },
+ "modelos": [
+  {
+   "id": "turtlebot3_burger",
+   "pos": [
+    -3.2,
+    0,
+    0
+   ]
+  }
+ ],
+ "mandos": [
+  {
+   "t": 1,
+   "v": [
+    0.15,
+    0,
+    0
+   ]
+  }
+ ],
+ "duracion": 5,
+ "exito": {
+  "posicion": {
+   "cuerpo": "base_footprint",
+   "cerca": [
+    -2.6,
+    0
+   ],
+   "radio": 0.15
+  }
+ }
+}

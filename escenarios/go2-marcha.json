@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "nombre": "Unitree Go2: de pie y al trote",
+  "descripcion": "Se pone de pie y trota hacia delante con un mando de velocidad, como el «sport mode» del robot real (/cmd_vel).",
+  "categoria": "terrestre",
+  "mundo": { "tipo": "terrestre" },
+  "modelos": [{ "id": "go2", "pos": [0, 0, 0.35] }],
+  "mandos": [{ "t": 2, "v": [0.4, 0, 0] }],
+  "duracion": 12,
+  "exito": { "posicion": { "cuerpo": "base", "cerca": [2.2, 0], "radio": 0.7 } }
+}

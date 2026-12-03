@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "nombre": "Crazyflie: recorrido por puntos de paso",
+  "descripcion": "Despega y recorre un cuadrado a 1 m de altura (con un punto a 1,5 m) con el autopiloto de su firmware: PID de posición y control geométrico de actitud.",
+  "categoria": "terrestre",
+  "mundo": { "tipo": "terrestre" },
+  "modelos": [{ "id": "crazyflie" }],
+  "controlador": "puntos",
+  "puntosDePaso": [
+    { "p": [0, 0, 1] }, { "p": [1, 0, 1] }, { "p": [1, 1, 1.5], "yaw": 1.5708 }, { "p": [0, 1, 1] }, { "p": [0, 0, 1] }, { "p": [0, 0, 0.15] }
+  ],
+  "duracion": 25,
+  "exito": { "puntosDePaso": { "tolerancia": 0.1 } }
+}

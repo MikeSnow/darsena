@@ -18,6 +18,7 @@ import { GuiadoAcople, HZ_GUIADO } from './acople';
 import { aV2, type EscenarioV2 } from '../escenarios/escenario';
 import { ControlCubesat } from './cubesat';
 import { GuiadoCaptura } from './captura';
+import { GuiadoInspeccion } from './inspeccion';
 import { norma, res } from '../core/espacio/vec';
 
 export interface Escenario {
@@ -41,6 +42,10 @@ export type Exito =
   | { quieto: true }
   /** Que el giro del CubeSat acabe por debajo de giroMax [°/s] (detumbling). */
   | { giroMax: number }
+  /** Inspección: una vuelta completa alrededor del objetivo, sin acercarse más de dMin y apuntándole (±10°). */
+  | { inspeccion: { dMin: number; apuntado: number } }
+  /** Que el dron pase por todos los puntos de paso (a menos de `tolerancia` [m], 0,5 s seguidos). */
+  | { puntosDePaso: { tolerancia: number } }
   /** Que haya al menos n cuerpos en una zona vigilada del escenario (p. ej. las piezas en su caja). */
   | { enZona: { zona: string; n: number } }
   /** Que el brazo capture al cliente y el momento angular del conjunto se conserve (error relativo máximo). */
@@ -79,7 +84,15 @@ export async function correrEscenario(entrada: Escenario | EscenarioV2): Promise
   // servicio en órbita: guiado de captura a 50 Hz y vigilancia del momento angular en cada paso
   const captura = e.controlador === 'captura' && r.servicio ? new GuiadoCaptura() : null;
   const cadaCaptura = Math.max(1, Math.round(0.02 / s.dt));
+  const inspeccion = e.controlador === 'inspeccion' && r.lab ? new GuiadoInspeccion() : null;
   const L0 = r.servicio?.momento().L;
+  // dron: va al siguiente punto de paso cuando lleva 0,5 s a menos de la tolerancia del actual
+  const puntos = e.controlador === 'puntos' && r.dron ? (e.puntosDePaso ?? []) : [];
+  const tolPuntos = e.exito && 'puntosDePaso' in e.exito ? e.exito.puntosDePaso.tolerancia : 0.1;
+  let punto = 0;
+  let dentroDesde = -1;
+  const tiemposPuntos: number[] = [];
+  if (puntos.length) r.dron!.objetivo = { p: [...puntos[0].p], yaw: puntos[0].yaw ?? 0 };
   let errL = 0;
   const cada = Math.max(1, Math.round(1 / HZ_GUIADO / s.dt));
   const mandos = [...(e.mandos ?? [])].sort((a, b) => a.t - b.t);
@@ -95,6 +108,19 @@ export async function correrEscenario(entrada: Escenario | EscenarioV2): Promise
     }
     if (k % cada === 0) for (const g of guiados) g.paso(r);
     if (captura && k % cadaCaptura === 0) captura.paso(r.servicio!);
+    if (inspeccion && k % cadaCubesat === 0) inspeccion.paso(r);
+    if (punto < puntos.length) {
+      const d = Math.hypot(...r.dron!.posicion.map((x, i) => x - puntos[punto].p[i]));
+      if (d < tolPuntos) {
+        if (dentroDesde < 0) dentroDesde = s.time;
+        if (s.time - dentroDesde >= 0.5) {
+          tiemposPuntos.push(dentroDesde);
+          punto++;
+          dentroDesde = -1;
+          if (punto < puntos.length) r.dron!.objetivo = { p: [...puntos[punto].p], yaw: puntos[punto].yaw ?? 0 };
+        }
+      } else dentroDesde = -1;
+    }
     if (r.servicio && L0 && k % 10 === 0) errL = Math.max(errL, norma(res(r.servicio.momento().L, L0)) / norma(L0));
     if (cubesat && k % cadaCubesat === 0) {
       const imu = r.ultimasCubesat.get('imu');
@@ -133,6 +159,15 @@ export async function correrEscenario(entrada: Escenario | EscenarioV2): Promise
     const d = Math.hypot(...x.posicion.cerca.map((c, i) => p[i] - c));
     ok = d <= x.posicion.radio;
     motivo = `${x.posicion.cuerpo} a ${d.toFixed(3)} m de ${JSON.stringify(x.posicion.cerca)} (radio ${x.posicion.radio})`;
+  } else if ('inspeccion' in x) {
+    const g = inspeccion!;
+    const vuelta = (Math.abs(g.recorrido) * 180) / Math.PI;
+    const apuntado = g.medidas ? g.apuntadas / g.medidas : 0;
+    ok = vuelta >= 360 && g.dMin >= x.inspeccion.dMin && apuntado >= x.inspeccion.apuntado;
+    motivo = `${vuelta.toFixed(0)}° alrededor del objetivo, a ${g.dMin.toFixed(2)}–${g.dMax.toFixed(2)} m, apuntándole el ${(apuntado * 100).toFixed(0)} % del tiempo; Δv ${r.lab!.impulsos * 1000 < 10 ? (r.lab!.impulsos * 1000).toFixed(2) + ' mm/s' : r.lab!.impulsos.toFixed(3) + ' m/s'}`;
+  } else if ('puntosDePaso' in x) {
+    ok = puntos.length > 0 && punto === puntos.length;
+    motivo = `${punto} de ${puntos.length} puntos de paso a menos de ${x.puntosDePaso.tolerancia * 100} cm${tiemposPuntos.length ? ` (en ${tiemposPuntos.map((t) => t.toFixed(1)).join(', ')} s)` : ''}`;
   } else if ('enZona' in x) {
     const n = r.enZona(x.enZona.zona);
     ok = n >= x.enZona.n;

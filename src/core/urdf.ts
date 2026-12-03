@@ -102,6 +102,8 @@ export interface MjcfOptions {
   fingerFriction?: string;
   /** Compensación de gravedad de los eslabones (como el controlador de un brazo real). Por defecto sí. */
   gravComp?: boolean;
+  /** Un site en el origen de cada eslabón, con su nombre (para montar sensores del catálogo). */
+  sitios?: boolean;
   /** Colisiones del robot consigo mismo (por defecto no: solo con el entorno, como en la mayoría de simuladores). */
   selfCollide?: boolean;
   /**
@@ -178,7 +180,8 @@ export function urdfToMjcf(r: UrdfRobot, o: MjcfOptions = {}) {
     }
     const kids = r.joints.filter((x) => x.parent === link).map((x) => body(x.child, x, indent + '  ')).join('\n');
     const gc = o.gravComp === false ? '' : ' gravcomp="1"';
-    return `${indent}<body name="${link}" pos="${v(pos)}" quat="${v(quat)}"${gc}>${jointXml}${inertial(L)}${geoms(L)}\n${kids}\n${indent}</body>`;
+    const sitio = o.sitios ? `<site name="${link}"/>` : '';
+    return `${indent}<body name="${link}" pos="${v(pos)}" quat="${v(quat)}"${gc}>${jointXml}${inertial(L)}${geoms(L)}${sitio}\n${kids}\n${indent}</body>`;
   };
   const actuators = r.actuated
     .map((name) => {

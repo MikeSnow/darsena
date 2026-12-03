@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "nombre": "escena orbita_estacion",
+  "descripcion": "La órbita «de verdad» (J2, arrastre, Sol, propelente, sensores de actitud) con una maqueta de estación alrededor del puerto: el caza acopla con acoplar.py.",
+  "categoria": "espacio",
+  "mundo": {
+    "tipo": "predefinido",
+    "escena": "orbita_estacion"
+  },
+  "duracion": 2
+}

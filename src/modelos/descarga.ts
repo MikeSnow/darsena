@@ -19,10 +19,14 @@ async function listarGithub(repo: string, carpeta: string, commit: string): Prom
 }
 
 export async function descargar(f: Ficha) {
-  if (f.origen.tipo !== 'menagerie') return console.log(`${f.id}: propio, no hay nada que descargar`);
+  if (f.origen.tipo !== 'menagerie' && f.origen.tipo !== 'github') return console.log(`${f.id}: propio, no hay nada que descargar`);
   const { carpeta, commit } = f.origen;
-  const repo = 'google-deepmind/mujoco_menagerie';
-  const todos = (await listarGithub(repo, carpeta, commit)).map((p) => p.slice(carpeta.length + 1));
+  const repo = f.origen.tipo === 'github' ? f.origen.repo : 'google-deepmind/mujoco_menagerie';
+  const solo = f.origen.tipo === 'github' ? f.origen.solo : undefined;
+  // con la lista de ficheros de la ficha (la de la primera descarga), directamente de raw.githubusercontent.com: la
+  // API de GitHub sin autenticar tiene un límite de 60 peticiones por hora (compartido en los runners de la CI)
+  const conocidos = f.ficheros.length ? [...f.ficheros, ...(f.origen.tipo === 'menagerie' ? ['LICENSE'] : [])] : null;
+  const todos = solo ?? conocidos ?? (await listarGithub(repo, carpeta, commit)).map((p) => p.slice(carpeta.length + 1));
   // fuera las imágenes de presentación y la documentación (no las texturas de assets/)
   const utiles = todos.filter((p) => !/^[^/]+\.(png|jpg|gif|md)$/i.test(p) || /^LICENSE/i.test(p));
   const dir = carpetaModelo(f);

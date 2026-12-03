@@ -20,7 +20,17 @@ export interface Ficha {
   categoria: Categoria;
   descripcion?: string;
   /** De dónde sale: MuJoCo Menagerie (fijado a un commit), un paquete ROS (xacro) o propio (en el repo). */
-  origen: { tipo: 'menagerie'; carpeta: string; commit: string } | { tipo: 'propio' } | { tipo: 'url'; base: string };
+  origen:
+    | { tipo: 'menagerie'; carpeta: string; commit: string }
+    /** Un repositorio de GitHub fijado a un commit; `solo`: los ficheros que hacen falta (sin mallas visuales…). */
+    | { tipo: 'github'; repo: string; carpeta: string; commit: string; solo?: string[] }
+    | { tipo: 'propio' }
+    | { tipo: 'url'; base: string };
+  /**
+   * Robot móvil (URDF): base libre y sin compensación de gravedad. `diferencial`: las ruedas, su radio y la vía;
+   * llevan actuadores de velocidad y Dársena las mueve con /cmd_vel y publica su odometría, como el driver real.
+   */
+  movil?: { diferencial?: { izquierda: string; derecha: string; radio: number; via: number; velMax: number; parMax: number } };
   licencia: string;
   atribucion: string;
   formato: 'mjcf' | 'urdf' | 'sdf';
@@ -45,6 +55,11 @@ export interface Ficha {
    * actuador de la pinza (consigna = posición × escala) y la articulación que se lee para su estado.
    */
   alias?: Record<string, { actuador: string; articulacion: string; escala: number }>;
+  /**
+   * Correcciones de texto al MJCF de terceros, cada una con su motivo (p. ej. un límite de actuador que no es el
+   * del robot real). Se aplican al cargar; el fichero descargado no se toca.
+   */
+  parches?: { buscar: string; poner: string; motivo: string; /** Sobre el URDF (por defecto) o el MJCF que sale de él. */ en?: 'mjcf' }[];
   /** Postura inicial (articulación → posición), si no la da un keyframe del modelo. */
   postura?: Record<string, number>;
   /** Pose de la base sobre el suelo [m, rad] cuando se pone solo en una escena. */
@@ -106,6 +121,10 @@ export async function cargarModelo(id: string, l: Lector = lector()): Promise<Mo
     // ella un servo de posición se queda unas centésimas por debajo de la consigna. Tiene que ir en el MJCF: MuJoCo
     // decide al compilar si la calcula.
     if (ficha.categoria === 'brazo') xml = xml.replace(/<body\b(?![^>]*gravcomp)/g, '<body gravcomp="1"');
+    for (const p of ficha.parches ?? []) {
+      if (!xml.includes(p.buscar)) throw new Error(`${id}: el parche «${p.motivo}» no encuentra «${p.buscar}»`);
+      xml = xml.split(p.buscar).join(p.poner);
+    }
     // OBJ → STL en memoria: MuJoCo duplica los vértices del OBJ por cada coordenada de textura (el UR5e pasa de 64 000
     // a 358 000) y la compilación tarda 6 veces más; los modelos colorean por material, no usan texturas
     if (!/<texture\b/.test(xml))
@@ -124,22 +143,39 @@ export async function cargarModelo(id: string, l: Lector = lector()): Promise<Mo
   // URDF (ya expandido si venía de xacro) o SDF: a MJCF, con las mallas en línea
   const mallas: Record<string, Malla> = {};
   for (const f of ficha.ficheros) if (MALLA.test(f)) mallas[f] = leerMalla(f, archivos.get(`${id}/${f}`)!);
-  const fuente = texto(archivos.get(`${id}/${ficha.entrada}`)!);
+  let fuente = texto(archivos.get(`${id}/${ficha.entrada}`)!);
+  const parchear = (t: string, en?: 'mjcf') => {
+    for (const p of (ficha.parches ?? []).filter((x) => x.en === en)) {
+      if (!t.includes(p.buscar)) throw new Error(`${id}: el parche «${p.motivo}» no encuentra «${p.buscar}»`);
+      t = t.split(p.buscar).join(p.poner);
+    }
+    return t;
+  };
+  fuente = parchear(fuente);
   let xml: string;
   let raiz: string;
   if (ficha.formato === 'urdf') {
     const v = validarUrdf(fuente);
     const r = parseUrdf(v.urdf);
-    const m = urdfToMjcf(r, { mallas, gravComp: true });
+    const movil = !!ficha.movil;
+    const m = urdfToMjcf(r, { mallas, gravComp: !movil, freeBase: movil, sitios: true });
+    let actuadores = m.actuators;
+    // ruedas de un diferencial: actuadores de velocidad (como los motores de un robot móvil), no servos de posición
+    const d = ficha.movil?.diferencial;
+    if (d)
+      for (const rueda of [d.izquierda, d.derecha])
+        actuadores = actuadores.replace(new RegExp(`<position name="${rueda}"[^>]*/>`), `<velocity name="${rueda}" joint="${rueda}" kv="${d.parMax}" ctrlrange="${-d.velMax} ${d.velMax}" forcerange="${-d.parMax} ${d.parMax}"/>`);
     xml = `<mujoco model="${id}">
   <compiler angle="radian"/>
   ${m.assets ? `<asset>${m.assets}</asset>` : ''}
   <worldbody>
 ${m.bodies}
   </worldbody>
-  <actuator>${m.actuators}</actuator>
+  <actuator>${actuadores}</actuator>
   ${m.equality ? `<equality>${m.equality}</equality>` : ''}
+  ${m.sensors ? `<sensor>${m.sensors}</sensor>` : ''}
 </mujoco>`;
+    xml = parchear(xml, 'mjcf');
     raiz = r.root;
   } else {
     const m = sdfAMjcf(fuente, mallas);

@@ -10,6 +10,7 @@ import { construirEscena, type EscenaConstruida, type EscenarioV2 } from '../esc
 import { SensoresMontados, type Montaje } from '../sensores/montaje';
 import { LabCubesat, type MedidaCubesat } from './espacio/cubesat';
 import { LabServicio } from './espacio/servicio';
+import { AutopilotoCrazyflie } from './dron';
 import { lidar3dDesdeParametros, topicDe, type FichaSensor } from '../sensores/catalogo';
 import vlp16 from '../../sensores/vlp16.json';
 const VLP16_FICHA = vlp16 as unknown as FichaSensor;
@@ -61,6 +62,9 @@ export class SimRunner {
    * sellos de relojBase + sim.time, así /clock sigue adelante aunque la nueva simulación empiece en 0.
    */
   relojBase = 0;
+  /** Autopiloto del Crazyflie (hito 13): consigna de posición desde ROS o el escenario. */
+  dron: AutopilotoCrazyflie | null = null;
+  private siguienteDron = 0;
   /** Servicio en órbita (hito 13): brazo en un satélite libre que captura otro. */
   servicio: LabServicio | null = null;
   /** Laboratorio del CubeSat (hito 13), si la escena lo tiene. */
@@ -130,6 +134,26 @@ export class SimRunner {
         frames.push({ child: 'camara_optical', p: rel('camara'), q: [-0.5, 0.5, -0.5, 0.5] }); // z adelante, x derecha, y abajo
       }
     }
+    // robot móvil de la biblioteca: base_link → marco de cada sensor montado (el frame_id de su driver)
+    const d = construida.diferencial;
+    if (d && sim.bodies.has(d.base)) {
+      const b = sim.bodyPose(d.base);
+      const [w, x, y, z] = [b.q[0], b.q[1], b.q[2], b.q[3]];
+      const Rb = [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y), 2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x), 2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)];
+      // base_footprint (REP-105): lo piden el collision_monitor y los costmaps de Nav2; en el URDF es su raíz
+      if (sim.bodies.has('base_footprint') && d.base !== 'base_footprint') {
+        const f = sim.bodyPose('base_footprint').p;
+        const dp = [f[0] - b.p[0], f[1] - b.p[1], f[2] - b.p[2]];
+        frames.push({ child: 'base_footprint', p: [0, 1, 2].map((c) => Rb[c] * dp[0] + Rb[3 + c] * dp[1] + Rb[6 + c] * dp[2]), q: [0, 0, 0, 1] });
+      }
+      for (const m of construida.montajes) {
+        const t = m.ficha.ros.topics.find((x) => x.frame_id);
+        if (!t || !sim.sites.has(m.site)) continue;
+        const p = sim.sitePos(m.site);
+        const dp = [p[0] - b.p[0], p[1] - b.p[1], p[2] - b.p[2]];
+        frames.push({ child: t.frame_id!, p: [0, 1, 2].map((c) => Rb[c] * dp[0] + Rb[3 + c] * dp[1] + Rb[6 + c] * dp[2]), q: [0, 0, 0, 1] });
+      }
+    }
     this.staticFrames = frames;
     // 2 = slide, 3 = hinge (las libres y las esféricas no van en JointState); solo en escenas con brazo
     // brazos (el propio y los de la biblioteca de modelos): las articulaciones con actuador, en /joint_states
@@ -192,7 +216,7 @@ export class SimRunner {
       : null;
     const gps = sim.sensors.has('gps') ? new Gps({ pos: 'gps', rate: 5, sigmaH: 0.5, sigmaV: 1.0, tau: 30, sigmaBias: 1.0, latency: 0.1 }, rng.fork('gps')) : null;
     const fallos = new Fallos();
-    const lab = sim.bodies.has('caza') ? new RpoLab(sim, rng.fork('rpo'), sim.joints.has('caza_x') ? 'mesa' : 'orbita', { fallos, espacio: c.base === 'orbita_real' }) : null;
+    const lab = sim.bodies.has('caza') ? new RpoLab(sim, rng.fork('rpo'), sim.joints.has('caza_x') ? 'mesa' : 'orbita', { fallos, espacio: c.base === 'orbita_real' || c.base === 'orbita_estacion' }) : null;
     // varios cazas (orbita_dos): uno por prefijo, cada uno con su puerto de la estación
     const labs = lab
       ? [lab]
@@ -203,7 +227,7 @@ export class SimRunner {
     const tacto = ['tacto_izq', 'tacto_der']
       .filter((n) => sim.sensors.has(n))
       .map((n) => new Touch({ sensor: n, rate: 100, relNoise: 0.05, floorNoise: 0.02, threshold: 0.1, resolution: 0.01 }, rng.fork(n)));
-    const runner = new SimRunner(sim, scene, c, vehicleFor(sim, rng.fork('vehiculo')), labs, imu, lidar, gps, ft, tacto, fallos);
+    const runner = new SimRunner(sim, scene, c, vehicleFor(sim, rng.fork('vehiculo'), c.diferencial), labs, imu, lidar, gps, ft, tacto, fallos);
     for (const l of labs)
       if (l.prefijo) runner.imusExtra.push({ imu: new Imu({ gyro: l.n('giro'), accel: l.n('acel'), rate: 200, ...MEMS_IMU }, rng.fork(`imu/${l.prefijo}`)), topic: `${l.ns}/caza/imu` });
     // en órbita «de verdad», el giróscopo mide el giro inercial: el del caza en LVLH más el del propio LVLH
@@ -212,6 +236,7 @@ export class SimRunner {
     if (sim.sites.has('lidar3d')) runner.lidar3d = new Lidar3D({ site: 'lidar3d', body: 'robot', ...lidar3dDesdeParametros(VLP16_FICHA.parametros) }, rng.fork('lidar3d'));
     if (montajes.length) runner.montados = new SensoresMontados(sim, montajes, rng.fork('catalogo'));
     if (sim.bodies.has('cubesat')) runner.cubesat = new LabCubesat(sim, rng.fork('cubesat'));
+    if (sim.bodies.has('cf2')) runner.dron = new AutopilotoCrazyflie(sim);
     if (sim.bodies.has('servicio') && sim.bodies.has('cliente')) runner.servicio = new LabServicio(sim, rng.fork('servicio'));
     return runner;
   }
@@ -333,6 +358,18 @@ export class SimRunner {
     this.mandoRos();
   }
 
+  /** Impulso (Δv en el marco del caza) desde ROS (/caza/impulso): para maniobras finas como una órbita de inspección. */
+  setImpulso(dv: ArrayLike<number>, prefijo = '') {
+    this.labDe(prefijo)?.impulso(dv);
+    this.mandoRos();
+  }
+
+  /** Consigna de posición del Crazyflie desde ROS (/crazyflie/objetivo): posición y guiñada. */
+  setObjetivoDron(p: ArrayLike<number>, q: ArrayLike<number>) {
+    if (this.dron) this.dron.objetivo = { p: [p[0], p[1], p[2]], yaw: Math.atan2(2 * (q[3] * q[2] + q[0] * q[1]), 1 - 2 * (q[1] * q[1] + q[2] * q[2])) };
+    this.mandoRos();
+  }
+
   /** Velocidad del efector del servicio en órbita desde ROS (/servicio/velocidad_efector), en la base. */
   setVelocidadEfector(v: ArrayLike<number>, w: ArrayLike<number>) {
     if (this.servicio) this.servicio.velocidad = { v: [v[0], v[1], v[2]], w: [w[0], w[1], w[2]] };
@@ -414,7 +451,17 @@ export class SimRunner {
         }
       this.cubesat?.aplicar();
       this.servicio?.aplicar();
+      this.dron?.aplicar();
       s.step();
+      if (this.dron && s.time + 1e-9 >= this.siguienteDron) {
+        // pose y odometría a 100 Hz, como las del Crazyflie con crazyswarm2 (marco «world»)
+        this.siguienteDron = s.time + 0.01;
+        const d = this.dron;
+        const st = toTime(s.time);
+        const [w, x, y, z] = d.cuaternion;
+        this.publish('/crazyflie/pose', TYPES.PoseStamped, encodePoseStamped({ stamp: st, frame: 'world', p: d.posicion, q: [x, y, z, w] }), s.time);
+        this.publish('/crazyflie/odom', TYPES.Odometry, encodeOdometry({ stamp: st, frame: 'world', child: 'cf2', p: d.posicion, q: [x, y, z, w], v: d.velocidad, w: d.omega, poseVar: 1e-4, twistVar: 1e-3 }), s.time);
+      }
       if (this.servicio) this.publicarServicio();
       if (this.cubesat)
         for (const m of this.cubesat.medir()) {

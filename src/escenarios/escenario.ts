@@ -76,11 +76,13 @@ export interface EscenarioV2 {
    * criterio de éxito («enZona»).
    */
   zonas?: Zona[];
+  /** Puntos de paso para el controlador «puntos» (dron): posición [m] y guiñada [rad]. */
+  puntosDePaso?: { p: [number, number, number]; yaw?: number }[];
   /** Velocidades iniciales de cuerpos libres: lineal en el mundo [m/s] y angular en el cuerpo [rad/s]. */
   inicial?: { cuerpo: string; v?: [number, number, number]; w?: [number, number, number] }[];
   semilla?: number;
   aleatorizar?: boolean;
-  controlador?: 'acople' | 'cubesat' | 'cubesat-sol' | 'captura' | 'ninguno';
+  controlador?: 'acople' | 'cubesat' | 'cubesat-sol' | 'captura' | 'puntos' | 'inspeccion' | 'ninguno';
   mandos?: Escenario['mandos'];
   fallos?: string[];
   duracion?: number;
@@ -163,7 +165,11 @@ export function validarEscenario(x: unknown, opciones: { modelos?: string[]; sen
     if (q.rpy !== undefined && !esVec(q.rpy, 3)) err.push(`sensores[${i}].rpy: tres ángulos [rad]`);
   });
   if (o.duracion !== undefined && !(esNum(o.duracion) && (o.duracion as number) > 0)) err.push('duracion: segundos (> 0)');
-  if (o.controlador !== undefined && !['acople', 'cubesat', 'cubesat-sol', 'captura', 'ninguno'].includes(o.controlador as string)) err.push('controlador: acople, cubesat, cubesat-sol, captura o ninguno');
+  if (o.controlador !== undefined && !['acople', 'cubesat', 'cubesat-sol', 'captura', 'puntos', 'inspeccion', 'ninguno'].includes(o.controlador as string)) err.push('controlador: acople, cubesat, cubesat-sol, captura, puntos, inspeccion o ninguno');
+  if (o.controlador === 'puntos' && !((o.puntosDePaso as unknown[]) ?? []).length) err.push('puntosDePaso: el controlador «puntos» los necesita');
+  ((o.puntosDePaso as unknown[]) ?? []).forEach((p, i) => {
+    if (!esVec((p as Record<string, unknown>).p, 3)) err.push(`puntosDePaso[${i}].p: tres números [x, y, z]`);
+  });
   ((o.inicial as unknown[]) ?? []).forEach((p, i) => {
     const q = p as Record<string, unknown>;
     if (typeof q.cuerpo !== 'string') err.push(`inicial[${i}].cuerpo: falta`);
@@ -172,7 +178,7 @@ export function validarEscenario(x: unknown, opciones: { modelos?: string[]; sen
   });
   if (o.exito !== undefined) {
     const e = o.exito as Record<string, unknown>;
-    if (!['acoplado', 'posicion', 'huella', 'quieto', 'giroMax', 'apuntadoSol', 'captura', 'enZona'].some((k) => k in e)) err.push('exito: acoplado, posicion, huella, quieto, giroMax, apuntadoSol, captura o enZona');
+    if (!['acoplado', 'posicion', 'huella', 'quieto', 'giroMax', 'apuntadoSol', 'captura', 'enZona', 'puntosDePaso', 'inspeccion'].some((k) => k in e)) err.push('exito: acoplado, posicion, huella, quieto, giroMax, apuntadoSol, captura, enZona, puntosDePaso o inspeccion');
   }
   ((o.zonas as unknown[]) ?? []).forEach((p, i) => {
     const q = p as Record<string, unknown>;
@@ -216,6 +222,8 @@ export interface EscenaConstruida {
   conModelos: boolean;
   inicial?: EscenarioV2['inicial'];
   zonas?: Zona[];
+  /** Robot móvil diferencial de la biblioteca (el primero) y su cuerpo base. */
+  diferencial?: NonNullable<NonNullable<Ficha['movil']>['diferencial']> & { base: string };
   /** Posturas iniciales de los modelos (Ficha.postura). */
   posturas?: Record<string, number>;
   /** Articulaciones con el nombre del driver real (fichas de los modelos, ver Ficha.alias). */
@@ -290,5 +298,7 @@ export async function construirEscena(def: string | EscenarioV2, l: Lector = lec
   if (sx) xml = /<sensor>/.test(xml) ? xml.replace(/<sensor>/, `<sensor>${sx}`) : xml.replace(/<\/mujoco>\s*$/, `<sensor>${sx}</sensor>\n</mujoco>`);
   const alias = Object.assign({}, ...c.modelos.map((x) => x.ficha.alias ?? {}));
   const posturas = Object.assign({}, ...c.modelos.map((x) => x.ficha.postura ?? {}));
-  return { xml, archivos: c.archivos, montajes, base: null, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas };
+  const movil = c.modelos.find((x) => x.ficha.movil?.diferencial);
+  const diferencial = movil ? { ...movil.ficha.movil!.diferencial!, base: movil.ficha.ros?.marcoBase ?? movil.raiz } : undefined;
+  return { xml, archivos: c.archivos, montajes, base: null, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas, diferencial };
 }

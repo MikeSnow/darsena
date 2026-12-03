@@ -48,6 +48,7 @@ export const RANGOS: Record<string, Rangos> = {
   },
 };
 RANGOS.orbita_real = RANGOS.orbita_rpo;
+RANGOS.orbita_estacion = RANGOS.orbita_rpo;
 
 const en = (rng: Rng, r: Rango) => r[0] + (r[1] - r[0]) * rng.next();
 
