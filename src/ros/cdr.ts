@@ -67,6 +67,13 @@ export class CdrWriter {
     this.buf[this.pos++] = 0;
     return this;
   }
+  /** Bytes tal cual (cuerpo de un uint8[] cuya longitud ya se ha escrito). */
+  raw(b: Uint8Array) {
+    this.ensure(b.length);
+    this.buf.set(b, this.pos);
+    this.pos += b.length;
+    return this;
+  }
   f64s(xs: ArrayLike<number>) {
     for (let i = 0; i < xs.length; i++) this.f64(xs[i]);
     return this;

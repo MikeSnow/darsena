@@ -6,7 +6,7 @@
 set -euo pipefail
 DEST="$HOME/.local/darsena-zenoh"
 WS_PORT="${DARSENA_WS_PORT:-10000}"
-source /opt/ros/jazzy/setup.bash
+set +u; source /opt/ros/jazzy/setup.bash; set -u   # el setup de ROS usa variables sin definir
 export RMW_IMPLEMENTATION=rmw_zenoh_cpp
 
 cleanup() { kill 0 2>/dev/null || true; }

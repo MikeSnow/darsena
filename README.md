@@ -18,7 +18,11 @@ npm run bench      # rendimiento de la física en Node
 Para conducir el robot diferencial: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o las flechas.
 
 ## Puente ROS 2 (opcional)
-1. Una sola vez, en WSL (pide la contraseña de `sudo`): `wsl -d Ubuntu-24.04 -- bash puente/instalar_wsl.sh`.
+1. Una sola vez, en WSL. No hace falta la contraseña de `sudo`: la primera parte entra como root.
+   ```
+   wsl -d Ubuntu-24.04 -u root -- env SOLO=ros bash puente/instalar_wsl.sh
+   wsl -d Ubuntu-24.04 -- env SOLO=zenoh bash puente/instalar_wsl.sh
+   ```
 2. Arrancar el puente: doble clic en `puente\arrancar.cmd`.
 3. En Dársena, pulsa «Conectar con zenohd».
 
@@ -26,7 +30,11 @@ Dársena publica `/clock`, `/imu`, `/scan`, `/odom` y `/tf`, y escucha `/cmd_vel
 
 `rmw_zenoh` solo entrega un mensaje si su clave lleva el hash exacto del tipo (RIHS01). Dársena aprende esos hashes de los tokens de presencia de los nodos ROS. Por eso un topic empieza a publicarse cuando hay al menos un nodo ROS que lo usa: por ejemplo, cualquier nodo con `use_sim_time` hace que se publique `/clock`. El panel indica qué tipos siguen esperando su hash.
 
-Ejemplo: `python3 ejemplos/sesgo_imu.py` estima el sesgo del giróscopo simulado.
+Ejemplos (en WSL, con `source /opt/ros/jazzy/setup.bash` y `export RMW_IMPLEMENTATION=rmw_zenoh_cpp`):
+- `python3 ejemplos/sesgo_imu.py`: estima el sesgo y el ruido del giróscopo simulado.
+- `python3 ejemplos/eco.py` + `npm run e2e`: mide la latencia del puente. Resultado de referencia: ≈ 0,9 ms por sentido.
+
+Dársena también publica `/camera/image_raw` y `/camera/camera_info`: una cámara de 320×240 con distorsión y ruido.
 
 ## Estructura
 - `src/core/`: simulador (`sim.ts`), sensores, ruido, escenas MJCF, grabación y repetición.

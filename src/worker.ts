@@ -4,7 +4,7 @@ import { Rng } from './core/rng';
 import { Imu, Lidar, MEMS_IMU, WheelOdometry } from './core/sensors';
 import { diffDriveRoom, quadrupedBench } from './core/scenes';
 import type { RosBridge } from './ros/bridge';
-import { encodeClock, encodeImu, encodeLaserScan, encodeOdometry, encodeTf, toTime, TYPES } from './ros/msgs';
+import { encodeCameraInfo, encodeClock, encodeImage, encodeImu, encodeLaserScan, encodeOdometry, encodeTf, toTime, TYPES } from './ros/msgs';
 
 export const SCENES: Record<string, () => string> = {
   diferencial: () => diffDriveRoom(),
@@ -17,7 +17,8 @@ export type ToWorker =
   | { t: 'twist'; v: number; w: number }
   | { t: 'speed'; speed: number; paused: boolean }
   | { t: 'bench'; steps: number }
-  | { t: 'ros'; url: string | null };
+  | { t: 'ros'; url: string | null }
+  | { t: 'image'; stamp: number; width: number; height: number; rgb: Uint8Array; fx: number; fy: number; cx: number; cy: number; dist: number[] };
 
 export interface GeomInfo {
   type: number;
@@ -26,7 +27,7 @@ export interface GeomInfo {
 }
 export type FromWorker =
   | { t: 'loaded'; geoms: GeomInfo[]; actuators: string[]; dt: number }
-  | { t: 'frame'; time: number; xpos: Float64Array; xmat: Float64Array; robot: { p: number[]; q: number[] } | null; scan: Float32Array | null; physHz: number; rtf: number; ros: ReturnType<RosBridge['status']> | null }
+  | { t: 'frame'; time: number; xpos: Float64Array; xmat: Float64Array; robot: { p: number[]; q: number[] } | null; cam: { p: number[]; R: number[] } | null; scan: Float32Array | null; physHz: number; rtf: number; ros: ReturnType<RosBridge['status']> | null }
   | { t: 'bench'; steps: number; ms: number; hz: number }
   | { t: 'error'; msg: string };
 
@@ -124,7 +125,8 @@ function tick() {
   const xmat = Float64Array.from(s.data.geom_xmat as Float64Array);
   const scan = lastScan ? Float32Array.from(lastScan) : null;
   const robot = s.bodies.has('robot') ? s.bodyPose('robot') : null;
-  post({ t: 'frame', time: s.time, xpos, xmat, robot, scan, physHz, rtf, ros: ros?.status() ?? null }, [xpos.buffer, xmat.buffer]);
+  const cam = s.sites.has('camara') ? { p: s.sitePos('camara'), R: Array.from(s.siteMat('camara')) } : null;
+  post({ t: 'frame', time: s.time, xpos, xmat, robot, cam, scan, physHz, rtf, ros: ros?.status() ?? null }, [xpos.buffer, xmat.buffer]);
 }
 
 setInterval(tick, 16);
@@ -143,6 +145,13 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
       const ms = performance.now() - t0;
       sim.restore(snap);
       post({ t: 'bench', steps: m.steps, ms, hz: (m.steps / ms) * 1000 });
+    } else if (m.t === 'image') {
+      if (ros) {
+        const st = toTime(m.stamp);
+        const ns = BigInt(Math.round(m.stamp * 1e9));
+        void ros.publish('/camera/image_raw', TYPES.Image, encodeImage({ stamp: st, frame: 'camera_optical', width: m.width, height: m.height, rgb: m.rgb }), ns);
+        void ros.publish('/camera/camera_info', TYPES.CameraInfo, encodeCameraInfo({ stamp: st, frame: 'camera_optical', width: m.width, height: m.height, fx: m.fx, fy: m.fy, cx: m.cx, cy: m.cy, dist: m.dist }), ns);
+      }
     } else if (m.t === 'ros') {
       await ros?.close();
       ros = null;

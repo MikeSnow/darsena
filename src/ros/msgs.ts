@@ -18,6 +18,8 @@ export const TYPES = {
   Odometry: 'nav_msgs::msg::dds_::Odometry_',
   Twist: 'geometry_msgs::msg::dds_::Twist_',
   PointStamped: 'geometry_msgs::msg::dds_::PointStamped_',
+  Image: 'sensor_msgs::msg::dds_::Image_',
+  CameraInfo: 'sensor_msgs::msg::dds_::CameraInfo_',
 } as const;
 export type TypeName = (typeof TYPES)[keyof typeof TYPES];
 
@@ -75,6 +77,30 @@ export function encodePointStamped(m: { stamp: Time; frame: string; p: ArrayLike
   const w = new CdrWriter(64);
   header(w, m.stamp, m.frame);
   return w.f64s(m.p).bytes();
+}
+
+/** sensor_msgs/Image en rgb8 (fila 0 arriba). */
+export function encodeImage(m: { stamp: Time; frame: string; width: number; height: number; rgb: Uint8Array }) {
+  const w = new CdrWriter(64 + m.rgb.length);
+  header(w, m.stamp, m.frame);
+  w.u32(m.height).u32(m.width).str('rgb8').u8(0).u32(m.width * 3);
+  w.u32(m.rgb.length);
+  w.raw(m.rgb);
+  return w.bytes();
+}
+
+/** sensor_msgs/CameraInfo con el modelo plumb_bob (Brown-Conrady: k1, k2, p1, p2, k3). */
+export function encodeCameraInfo(m: { stamp: Time; frame: string; width: number; height: number; fx: number; fy: number; cx: number; cy: number; dist: ArrayLike<number> }) {
+  const w = new CdrWriter(512);
+  header(w, m.stamp, m.frame);
+  w.u32(m.height).u32(m.width).str('plumb_bob');
+  w.u32(m.dist.length).f64s(m.dist);
+  w.f64s([m.fx, 0, m.cx, 0, m.fy, m.cy, 0, 0, 1]); // K
+  w.f64s([1, 0, 0, 0, 1, 0, 0, 0, 1]); // R
+  w.f64s([m.fx, 0, m.cx, 0, 0, m.fy, m.cy, 0, 0, 0, 1, 0]); // P
+  w.u32(0).u32(0); // binning
+  w.u32(0).u32(0).u32(0).u32(0).u8(0); // roi
+  return w.bytes();
 }
 
 export function decodeTwist(b: Uint8Array) {

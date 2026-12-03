@@ -14,18 +14,17 @@ ZENOH_VERSION="${ZENOH_VERSION:-1.10.2}"   # debe coincidir con la versión de @
 if [ "$SOLO" != zenoh ]; then
 
 echo "· repositorios de ROS 2"
-$SUDO apt-get update -q
-$SUDO apt-get install -y -q software-properties-common curl gnupg lsb-release unzip
-$SUDO add-apt-repository -y universe
+$SUDO apt-get -o DPkg::Lock::Timeout=900 update -q
+$SUDO apt-get -o DPkg::Lock::Timeout=900 install -y -q curl gnupg lsb-release unzip
 if [ ! -f /usr/share/keyrings/ros-archive-keyring.gpg ]; then
   $SUDO curl -sSL https://raw.githubusercontent.com/ros/rosdistro/master/ros.key -o /usr/share/keyrings/ros-archive-keyring.gpg
 fi
 echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/ros-archive-keyring.gpg] http://packages.ros.org/ros2/ubuntu $(. /etc/os-release && echo "$UBUNTU_CODENAME") main" |
   $SUDO tee /etc/apt/sources.list.d/ros2.list >/dev/null
-$SUDO apt-get update -q
+$SUDO apt-get -o DPkg::Lock::Timeout=900 update -q
 
 echo "· ROS 2 Jazzy + rmw_zenoh + herramientas de ejemplo"
-$SUDO apt-get install -y -q ros-jazzy-ros-base ros-jazzy-rmw-zenoh-cpp ros-jazzy-teleop-twist-keyboard ros-jazzy-tf2-tools
+$SUDO apt-get -o DPkg::Lock::Timeout=900 install -y -q ros-jazzy-ros-base ros-jazzy-rmw-zenoh-cpp ros-jazzy-teleop-twist-keyboard ros-jazzy-tf2-tools
 
 fi
 
