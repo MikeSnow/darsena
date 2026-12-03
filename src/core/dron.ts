@@ -2,9 +2,9 @@
 // le da una consigna de posición y guiñada, y él cierra los lazos:
 //   posición (PID): a = Kp·(p* − p) + Kd·(v* − v) + Ki·∫e + g;  empuje = m·(a · ẑ_cuerpo)
 //   actitud (control geométrico en SO(3), Lee 2010): e_R = ½·vee(R*ᵀR − RᵀR*), τ = −K_R·e_R − K_ω·ω
-// El estado sale de MuJoCo (sin el estimador de a bordo: la versión real usaría el filtro de Kalman del firmware
-// con el flow deck o el Lighthouse).
+// El estado sale del estimador de a bordo (estimador.ts: IMU y Lighthouse, como el firmware); sin él, de MuJoCo.
 import type { Sim } from './sim';
+import type { EstimadorCrazyflie } from './estimador';
 
 const G = 9.81;
 const MASA = 0.027;
@@ -41,18 +41,31 @@ export class AutopilotoCrazyflie {
     this.objetivo = { p: [p[0], p[1], p[2]], yaw: 0 };
   }
 
+  /** Estimador de a bordo (hito 17); null: el autopiloto usa el estado verdadero. */
+  estimador: EstimadorCrazyflie | null = null;
+
+  /** Estado verdadero (MuJoCo). */
+  get verdad() {
+    return {
+      p: Array.from(this.sim.qpos.subarray(this.qadr, this.qadr + 3)),
+      v: Array.from(this.sim.qvel.subarray(this.dadr, this.dadr + 3)),
+      w: Array.from(this.sim.qvel.subarray(this.dadr + 3, this.dadr + 6)),
+      q: Array.from(this.sim.qpos.subarray(this.qadr + 3, this.qadr + 7)),
+    };
+  }
+  /** Estado con el que vuela: el estimado, o el verdadero si no hay estimador. */
   get posicion(): number[] {
-    return Array.from(this.sim.qpos.subarray(this.qadr, this.qadr + 3));
+    return this.estimador ? this.estimador.estado.p : this.verdad.p;
   }
   get velocidad(): number[] {
-    return Array.from(this.sim.qvel.subarray(this.dadr, this.dadr + 3));
+    return this.estimador ? this.estimador.estado.v : this.verdad.v;
   }
   /** Velocidad angular en el cuerpo [rad/s]. */
   get omega(): number[] {
-    return Array.from(this.sim.qvel.subarray(this.dadr + 3, this.dadr + 6));
+    return this.estimador ? this.estimador.estado.w : this.verdad.w;
   }
   get cuaternion(): number[] {
-    return Array.from(this.sim.qpos.subarray(this.qadr + 3, this.qadr + 7));
+    return this.estimador ? this.estimador.estado.q : this.verdad.q;
   }
 
   /** Antes de cada paso. */
@@ -62,8 +75,8 @@ export class AutopilotoCrazyflie {
     const p = this.posicion;
     const v = this.velocidad;
     const R = matQ(this.cuaternion);
-    // ω en el cuerpo (los 3 últimos dof de la libre)
-    const w = Array.from(s.qvel.subarray(this.dadr + 3, this.dadr + 6));
+    // ω en el cuerpo (estimada: el giróscopo menos su sesgo)
+    const w = this.omega;
     // lazo de posición: aceleración deseada
     const e = [0, 1, 2].map((i) => this.objetivo.p[i] - p[i]);
     // integral con antisaturación: solo cerca de la consigna (en un desplazamiento largo se acumularía y pasaría

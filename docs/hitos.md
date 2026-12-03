@@ -510,7 +510,12 @@ Pendiente:
   - Se compensa el alabeo del cuerpo.
 
   Resultado (`tests/cuadrupedo.test.ts`): 0,403 m/s de los 0,4 pedidos, 0,600 rad/s de los 0,6 y 0,200 m/s de lado de los 0,2. Por ROS (`ejecutar.cmd go2`), 3,19 m en 8 s y 212° en 6 s. Sigue sin ser una política entrenada.
-- El dron usa el estado verdadero, no el estimador de su firmware.
+- ~~El dron usaba el estado verdadero~~: en el hito 17 vuela con un estimador de a bordo como el de su firmware (`src/core/estimador.ts`).
+  - La IMU, a 500 Hz, integra la actitud y propaga posición y velocidad.
+  - El Lighthouse corrige posición y velocidad a 100 Hz (σ = 5 mm, un Kalman por eje) y también la guiñada (σ = 1°).
+  - La inclinación se corrige con la fuerza específica esperada para la aceleración estimada, porque en vuelo el acelerómetro no la da. Se estima el sesgo del giróscopo en los tres ejes.
+
+  Resultado (`tests/dron.test.ts`): 6 de 6 puntos a menos de 10 cm de la posición verdadera. Error del estimador (RMS / máximo): posición 4,2 / 12 mm, inclinación 1,05 / 3,4°, guiñada 0,27 / 0,84°. `ejecutar.cmd crazyflie`: 6 puntos en 11,1 s, publicando en `/crazyflie/pose` la pose estimada, como crazyswarm2.
 
 ## Hito 14 · Gestor de escenarios: hecho
 - **Escenario v2** (JSON):
