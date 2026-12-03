@@ -31,7 +31,12 @@ Dársena publica `/clock`, `/imu`, `/scan`, `/gps/fix`, `/odom`, `/tf` y `/camer
 
 `rmw_zenoh` solo entrega un mensaje si su clave lleva el hash exacto del tipo (RIHS01). Dársena aprende esos hashes de los tokens de presencia de los nodos ROS. Por eso un topic empieza a publicarse cuando hay al menos un nodo ROS que lo usa: por ejemplo, cualquier nodo con `use_sim_time` hace que se publique `/clock`. El panel indica qué tipos siguen esperando su hash.
 
-Ejemplos (en WSL, con `source /opt/ros/jazzy/setup.bash` y `export RMW_IMPLEMENTATION=rmw_zenoh_cpp`):
+**Un solo comando desde Windows** por ejemplo. Arranca el puente si hace falta, Dársena sin interfaz con la escena adecuada y la parte ROS:
+```
+ejemplos\ejecutar.cmd imu | nav2 | nav2-ackermann | brazo | acople | acople-orbita
+```
+
+Ejemplos por separado (en WSL, con `source /opt/ros/jazzy/setup.bash` y `export RMW_IMPLEMENTATION=rmw_zenoh_cpp`):
 - `python3 ejemplos/sesgo_imu.py`: estima el sesgo y el ruido del giróscopo simulado.
 - `bash ejemplos/nav2/lanzar.sh [diferencial|ackermann]` + `python3 ejemplos/nav2/ir_a.py 2.0 -1.0`: Nav2 con SLAM. El coche usa Smac Hybrid-A\* y Regulated Pure Pursuit.
 - `ros2 launch ejemplos/brazo/moveit.launch.py` + `python3 ejemplos/brazo/coger.py`: MoveIt 2 coge el cubo de la mesa (escena «brazo»).
@@ -39,6 +44,9 @@ Ejemplos (en WSL, con `source /opt/ros/jazzy/setup.bash` y `export RMW_IMPLEMENT
 - `python3 ejemplos/eco.py` + `npm run e2e`: mide la latencia del puente. Resultado de referencia: ≈ 0,9 ms por sentido.
 
 Dársena también publica `/camera/image_raw` y `/camera/camera_info`: una cámara de 320×240 con distorsión y ruido.
+
+## En Próxima
+Dársena es un submódulo de [Próxima](https://github.com/MikeSnow/proxima-academia), la academia RPO. Allí tiene su propia pestaña «Simulador», con proyectos guiados que unen las lecciones con estas escenas. El botón «Grabar datos» descarga un CSV con cada medida junto a su verdad, para practicar estimación en Python sin instalar ROS.
 
 ## Estructura
 - `src/core/`: simulador (`sim.ts`), sensores, ruido, escenas MJCF, grabación y repetición.

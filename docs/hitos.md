@@ -94,5 +94,13 @@ Problemas resueltos por el camino:
 - La rueda, 1 cm por encima del plano de las válvulas, subía el centro de masas: en 6 GDL cada empuje hacía volcar al caza. Ahora está en el plano.
 - Tras cambiar `qpos` a mano hay que llamar a `forward()` antes de leer posiciones o sensores.
 
-## Hito 5 · Integración en Próxima
-Pendiente.
+## Hito 5 · Integración en Próxima: superado
+- Dársena es el submódulo `simulador/` de Próxima. `npm run build` de Próxima la compila dentro de la web y del APK; si el submódulo no está, usa la web publicada. La CI de Próxima trae el submódulo y lo compila.
+- Pestaña «Simulador» en Próxima con 6 proyectos guiados: sesgo de la IMU, deriva de la odometría, Nav2, brazo con MoveIt, acople en la mesa de aire y guiado de Hill. Cada uno enlaza a sus lecciones y abre su escena (`?escena=`). Tiene una parte sin ROS y otra con ROS, y al marcarlo hecho da XP. El Laboratorio de Próxima enlaza al simulador.
+- «Grabar datos»: un CSV con cada medida (IMU, GPS, odometría, pose cenital) junto a su verdad, para practicar estimación en Python (por ejemplo, un Kalman con la IMU simulada). En la app Android se guarda con el puente de Próxima.
+
+## Criterios comunes
+- **Un ejemplo ROS 2 por hito con un solo comando desde Windows**: `ejemplos\ejecutar.cmd <ejemplo>`. Arranca el puente si no está en marcha, Dársena sin interfaz (una sola simulación: cierra las anteriores) y la parte ROS en WSL, y devuelve el código de salida del ejemplo.
+- **Tests automáticos**: física frente a soluciones analíticas, estadística del ruido de cada sensor, repetibilidad bit a bit, latencia del puente (`npm run e2e`) y cada vehículo, brazo y laboratorio frente a su modelo.
+- **Documentación en español; repos sin datos personales**: correo noreply y el hook `pre-commit`.
+- **Atalaya**: comprobación diaria (tests, tipos y web, rendimiento ≥ 500 Hz) y release manual con la web en GitHub Pages, con los workflows públicos de `atalaya-ci`.
