@@ -15,13 +15,15 @@ export type ToWorker =
   | { t: 'twist'; v: [number, number, number]; w: number }
   | { t: 'speed'; speed: number; paused: boolean }
   | { t: 'bench'; steps: number }
-  | { t: 'ros'; url: string | null };
+  | { t: 'ros'; url: string | null }
+  | { t: 'grabar'; on: boolean };
 
 export type FromWorker =
   | { t: 'loaded'; geoms: GeomInfo[]; actuators: string[]; dt: number }
   | { t: 'frame'; time: number; xpos: Float64Array; xmat: Float64Array; robot: { p: number[]; q: number[] } | null; scan: Float32Array | null; physHz: number; rtf: number; ros: ReturnType<RosBridge['status']> | null }
   | { t: 'camera'; width: number; height: number; pixels: Uint8Array }
   | { t: 'bench'; steps: number; ms: number; hz: number }
+  | { t: 'csv'; text: string; scene: string }
   | { t: 'error'; msg: string };
 
 let runner: SimRunner | null = null;
@@ -120,7 +122,10 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
   const m = e.data;
   try {
     if (m.t === 'load') await load(m.scene, m.seed);
-    else if (m.t === 'ctrl') for (const [k, v] of Object.entries(m.values)) runner?.sim.setCtrl(k, v);
+    else if (m.t === 'grabar' && runner) {
+      if (m.on) runner.startRecording();
+      else post({ t: 'csv', text: runner.stopRecording(), scene: runner.scene });
+    } else if (m.t === 'ctrl') for (const [k, v] of Object.entries(m.values)) runner?.sim.setCtrl(k, v);
     else if (m.t === 'twist') runner?.setCommand({ v: m.v, w: m.w });
     else if (m.t === 'speed') {
       ({ speed, paused } = m);
