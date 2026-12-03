@@ -722,7 +722,7 @@ Hecho:
 | `ejecutar.cmd pausa-moveit` | lo mismo, con MoveIt planificando y moviendo el UR5e en las cuatro posturas ✓ |
 | Nav2 del robot diferencial con el tope delantero | 3 de 3 SUCCEEDED en unos 11 s (antes, 1 de 3 fallaba) ✓ |
 | Vigilante (tests) | sin avisos en las escenas diferencial, brazo, mesa RPO y cuadrúpedo, ni con el UR5e moviéndose por orden; avisa de una caja hundida en un suelo blando, de un muelle que diverge y de un controlador desbocado (a los 0,5 s) ✓ |
-| Autodescripción frente a lo publicado (tests: TurtleBot3, Go2, UR5e, diferencial) | sin diferencias de topic, tipo ni marco; tasas a ±10 %; ningún topic de sensor sin describir ✓ |
+| Autodescripción frente a lo publicado (tests: TurtleBot3, Go2, UR5e, diferencial y, con la API RPO, mesa, órbita de verdad y dos cazas) | sin diferencias de topic, tipo ni marco; tasas a ±10 %; ningún topic de sensor sin describir ✓ |
 | `ejecutar.cmd autodescripcion` (en vivo) | los 5 topics obligatorios con su tipo, marco, tasa (50, 100, 30, 30 y 5 Hz) y QoS ✓ |
 | Capas de depuración (test) | la caja de inercia de una caja maciza es la propia caja; las fuerzas normales de una caja y una bola en reposo suman su peso (49,050 N) ✓ |
 

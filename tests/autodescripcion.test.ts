@@ -6,7 +6,7 @@ import { compararContrato, leerCabecera, type Publicado } from '../src/sensores/
 import { asegurarModelo } from '../src/modelos/descarga';
 
 const rosDeDds = (t: string) => t.replace('::msg::dds_::', '/msg/').replace(/_$/, '');
-const SIN_CABECERA = new Set(['rosgraph_msgs/msg/Clock', 'tf2_msgs/msg/TFMessage', 'std_msgs/msg/UInt16', 'std_msgs/msg/String']);
+const SIN_CABECERA = new Set(['rosgraph_msgs/msg/Clock', 'tf2_msgs/msg/TFMessage', 'std_msgs/msg/UInt16', 'std_msgs/msg/String', 'std_msgs/msg/Bool', 'std_msgs/msg/Float32']);
 
 describe('autodescripción', () => {
   for (const [escenario, modelos] of [
@@ -14,6 +14,9 @@ describe('autodescripción', () => {
     ['escenario:go2-marcha', ['go2']],
     ['escenario:ur5e-pick-place', ['ur5e', 'robotiq_2f85']],
     ['diferencial', []],
+    ['mesa_rpo', []],
+    ['orbita_real', []],
+    ['orbita_dos', []],
   ] as [string, string[]][])
     it(`${escenario}: lo descrito es lo publicado`, async () => {
       for (const m of modelos) await asegurarModelo(m);

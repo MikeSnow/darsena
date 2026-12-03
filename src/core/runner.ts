@@ -462,12 +462,31 @@ export class SimRunner {
     for (const z of this.construida.zonas ?? []) topics.push({ nombre: `/darsena/zona/${z.nombre}`, tipo: 'std_msgs/msg/UInt16', qos: 'reliable', hz: 2 });
     // sensores propios de las escenas predefinidas
     if (this.imu) topics.push({ nombre: this.lab ? '/caza/imu' : '/imu', tipo: 'sensor_msgs/msg/Imu', frame_id: 'imu_link', qos: 'sensor_data' });
+    for (const x of this.imusExtra) topics.push({ nombre: x.topic, tipo: 'sensor_msgs/msg/Imu', frame_id: 'imu_link', qos: 'sensor_data' });
     if (this.lidar) topics.push({ nombre: '/scan', tipo: 'sensor_msgs/msg/LaserScan', frame_id: 'laser', qos: 'sensor_data' });
     if (this.gps) topics.push({ nombre: '/gps/fix', tipo: 'sensor_msgs/msg/NavSatFix', frame_id: 'imu_link', qos: 'sensor_data' });
     if (this.ft) topics.push({ nombre: '/ft_muneca', tipo: 'geometry_msgs/msg/WrenchStamped', frame_id: 'mano', qos: 'sensor_data' });
     if (this.lidar3d) {
       const t = topicDe(VLP16_FICHA, 'nube')!;
       topics.push({ nombre: t.nombre, tipo: t.tipo, frame_id: t.frame_id, qos: t.qos, hz: t.hz });
+    }
+    // laboratorios RPO (la API de docs/api-rpo.md): cámara cenital, ToF, acople y telemetría de actuadores; en la
+    // órbita de verdad, también los sensores de espacio
+    for (const l of this.labs) {
+      const marco = l.modo === 'mesa' ? 'mesa' : 'lvlh';
+      for (const cuerpo of ['caza', 'objetivo']) topics.push({ nombre: `${l.ns}/${cuerpo}/pose_cenital`, tipo: 'geometry_msgs/msg/PoseStamped', frame_id: marco, hz: 30 });
+      topics.push({ nombre: `${l.ns}/caza/tof`, tipo: 'sensor_msgs/msg/Range', frame_id: 'tof', hz: 50 });
+      topics.push({ nombre: `${l.ns}/caza/actuadores`, tipo: 'geometry_msgs/msg/Vector3Stamped', frame_id: 'caza' });
+      topics.push({ nombre: `${l.ns}/acople`, tipo: 'std_msgs/msg/Bool', obligatorio: false, motivo: 'solo al acoplar o soltarse' });
+      if (l.espacio)
+        for (const [n, tipo, frame_id] of [
+          ['star_tracker', 'geometry_msgs/msg/QuaternionStamped', 'eci'],
+          ['sol', 'geometry_msgs/msg/Vector3Stamped', 'caza'],
+          ['magnetometro', 'sensor_msgs/msg/MagneticField', 'caza'],
+          ['gnss', 'nav_msgs/msg/Odometry', 'eci'],
+          ['propelente', 'std_msgs/msg/Float32', undefined],
+        ] as [string, string, string | undefined][])
+          topics.push({ nombre: `${l.ns}/caza/${n}`, tipo, frame_id, obligatorio: false, motivo: 'sensor de espacio: según la órbita (eclipse, visibilidad) y su tasa' });
     }
     for (const t of this.montados?.publicados ?? []) topics.push({ nombre: t.nombre, tipo: t.tipo, frame_id: t.frame_id, encoding: t.encoding, qos: t.qos, hz: t.hz });
     topics.push({ nombre: '/darsena/avisos', tipo: 'std_msgs/msg/String', qos: 'reliable', obligatorio: false, motivo: 'solo si el vigilante ve algo' });
