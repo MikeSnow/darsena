@@ -47,10 +47,6 @@
   "contactos": {
     "agarre": [
       "pad",
-      "follower",
-      "spring_link",
-      "coupler",
-      "driver",
       "g_base"
     ]
   }
