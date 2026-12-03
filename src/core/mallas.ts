@@ -122,7 +122,8 @@ export function leerGlb(datos: Uint8Array): Malla {
 export function leerMalla(nombre: string, datos: Uint8Array): Malla {
   if (/\.stl$/i.test(nombre)) return leerStl(datos);
   if (/\.glb$/i.test(nombre)) return leerGlb(datos);
-  throw new Error(`formato de malla no soportado: ${nombre} (STL o GLB)`);
+  if (/\.obj$/i.test(nombre)) return leerObj(datos);
+  throw new Error(`formato de malla no soportado: ${nombre} (STL, OBJ o GLB)`);
 }
 
 /** <mesh> de MJCF en línea, con escala. */
@@ -195,4 +196,23 @@ export function urdfConMallas(urdf: string, prefijoRuta = 'package://darsena/mal
       }),
   );
   return { urdf: nueva, mallas, stl };
+}
+
+/** OBJ (texto): vértices «v» y caras «f» (polígonos en abanico; índices desde 1, o negativos desde el final). */
+export function leerObj(datos: Uint8Array): Malla {
+  const v: number[] = [];
+  const f: number[] = [];
+  for (const linea of new TextDecoder().decode(datos).split(/\r?\n/)) {
+    const p = linea.trim().split(/\s+/);
+    if (p[0] === 'v') v.push(Number(p[1]), Number(p[2]), Number(p[3]));
+    else if (p[0] === 'f') {
+      const idx = p.slice(1).map((x) => {
+        const i = parseInt(x.split('/')[0], 10);
+        return i < 0 ? v.length / 3 + i : i - 1;
+      });
+      for (let k = 1; k + 1 < idx.length; k++) f.push(idx[0], idx[k], idx[k + 1]);
+    }
+  }
+  if (!v.length || !f.length) throw new Error('OBJ sin vértices o sin caras');
+  return { vertices: new Float32Array(v), caras: new Uint32Array(f) };
 }

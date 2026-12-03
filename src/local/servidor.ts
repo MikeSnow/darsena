@@ -3,7 +3,7 @@
 // Además, una pequeña API para ver y arrancar el puente ROS desde la página.
 //   npm run local [-- --puerto 5190 --sin-navegador]
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
-import { appendFile, readFile, stat } from 'node:fs/promises';
+import { appendFile, readdir, readFile, stat } from 'node:fs/promises';
 import { spawn, execFile } from 'node:child_process';
 import { extname, join, normalize, resolve } from 'node:path';
 import { puertoAbierto as puertoAbiertoEn, urlPuente } from '../ros/url';
@@ -81,6 +81,17 @@ const json = (res: ServerResponse, cuerpo: unknown, codigo = 200) => {
 async function api(req: IncomingMessage, res: ServerResponse, ruta: string) {
   if (ruta === '/api/estado') return json(res, await estado());
   if (ruta === '/api/ros/nodos') return json(res, { nodos: await nodosRos() });
+  if (ruta === '/api/modelos') {
+    // fichas de la biblioteca (para el selector de escenas y el gestor)
+    const dir = resolve('modelos');
+    const ids = (await readdir(dir).catch(() => [] as string[])).filter((d) => !d.startsWith('.'));
+    const fichas = [];
+    for (const id of ids) {
+      const t = await readFile(join(dir, id, 'modelo.json'), 'utf8').catch(() => null);
+      if (t) fichas.push(JSON.parse(t));
+    }
+    return json(res, fichas);
+  }
   if (ruta === '/api/puente/arrancar' && req.method === 'POST') {
     if (process.platform !== 'win32') return json(res, { error: 'solo en Windows con WSL' }, 400);
     if ((await estado()).puente) return json(res, { ya: true });
@@ -109,8 +120,10 @@ const atender = async (req: IncomingMessage, res: ServerResponse) => {
       return;
     }
     if (ruta.startsWith('/api/')) return await api(req, res, ruta);
-    let fichero = normalize(join(RAIZ, ruta));
-    if (!fichero.startsWith(RAIZ)) {
+    // la biblioteca de modelos (fichas y ficheros, también los de la caché) se sirve desde el repo
+    const raiz = ruta.startsWith('/modelos/') ? resolve('.') : RAIZ;
+    let fichero = normalize(join(raiz, ruta));
+    if (!fichero.startsWith(raiz)) {
       res.writeHead(403).end();
       return;
     }

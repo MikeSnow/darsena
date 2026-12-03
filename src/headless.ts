@@ -5,6 +5,7 @@
 //     [--informe fichero.json] [--sin-ros] [--dt 0.001] [--mcap grabacion.mcap] [--parametros parametros.json]
 import { readFileSync, writeFileSync } from 'node:fs';
 import { aplicar, Parametros } from './gemelo/ajuste';
+import './modelos/lectorNode';
 import { SimRunner, SCENES } from './core/runner';
 import { RosBridge } from './ros/bridge';
 import { conectarMandos } from './ros/mandos';
@@ -27,7 +28,7 @@ const modo = arg('modo', 'real') as ModoReloj;
 const periodo = Number(arg('periodo', '0'));
 const jsHz = Number(arg('js-hz', '100'));
 const informe = arg('informe', '');
-if (!SCENES[scene]) throw new Error(`escena desconocida: ${scene} (hay: ${Object.keys(SCENES).join(', ')})`);
+if (!SCENES[scene] && !scene.startsWith('modelo:')) throw new Error(`escena desconocida: ${scene} (hay: ${Object.keys(SCENES).join(', ')})`);
 if (!['real', 'lockstep', 'rapido'].includes(modo)) throw new Error(`modo desconocido: ${modo} (real, lockstep o rapido)`);
 
 const runner = await SimRunner.create(scene, seed);

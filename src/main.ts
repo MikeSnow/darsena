@@ -275,11 +275,25 @@ function encuadrar(escena: string) {
   controls.update();
 }
 
+// modelos de la biblioteca (servidor local): una escena «modelo:<id>» por cada uno
+void fetch('./api/modelos')
+  .then((r) => (r.ok ? r.json() : []))
+  .then((fichas: { id: string; nombre: string; categoria: string }[]) => {
+    if (!fichas.length) return;
+    const grupo = document.createElement('optgroup');
+    grupo.label = 'Biblioteca de modelos';
+    for (const f of fichas) grupo.append(new Option(`${f.nombre} (${f.categoria})`, `modelo:${f.id}`));
+    selEscena.append(grupo);
+    if (inicial.startsWith('modelo:')) selEscena.value = inicial;
+  })
+  .catch(() => {});
+
 // escena inicial desde la URL (?escena=mesa_rpo): así Próxima abre directamente la escena de cada proyecto
 const inicial = new URLSearchParams(location.search).get('escena') ?? 'diferencial';
 const selEscena = $<HTMLSelectElement>('escena');
 if ([...selEscena.options].some((o) => o.value === inicial)) selEscena.value = inicial;
-send({ t: 'load', scene: selEscena.value, seed: 1 });
+// (un modelo de la biblioteca se carga ya, aunque su opción llegue después con la lista del servidor)
+send({ t: 'load', scene: inicial.startsWith('modelo:') ? inicial : selEscena.value, seed: 1 });
 // ?reloj=real|lockstep|rapido|eco: modo de reloj inicial
 const relojUrl = new URLSearchParams(location.search).get('reloj');
 if (relojUrl) {

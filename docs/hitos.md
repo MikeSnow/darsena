@@ -395,7 +395,7 @@ Planteado el 2026-12-03. Objetivo: que Dársena sirva para proyectos de verdad s
 6. Sensores que no se parecen al driver real: otros topics, marcos, codificaciones, QoS o tasas.
 7. Falta de repetibilidad.
 
-## Hito 12 · Biblioteca de modelos
+## Hito 12 · Biblioteca de modelos: hecho
 - **Ficha de modelo** (`modelos/<nombre>/modelo.json`):
   - Origen, licencia y atribución.
   - Descripción del robot en MJCF, URDF, xacro o SDF.
@@ -420,6 +420,28 @@ Planteado el 2026-12-03. Objetivo: que Dársena sirva para proyectos de verdad s
 | UR5e (Menagerie o la descripción oficial de UR) | carga, sus 6 articulaciones siguen consignas y su cinemática directa coincide con la publicada (< 1 mm) |
 | Validador con un URDF de inercias rotas | lo detecta, lo corrige y el robot se queda quieto (en Gazebo «explotaría») |
 | Modelo nuevo desde cero (URDF con mallas) | ficha, escenario y ejemplo en < 1 min, sin tocar código |
+
+### Resultado
+Hecho (`src/modelos/`, `modelos/`):
+- **Ficha** `modelos/<id>/modelo.json`: origen (Menagerie fijado a un commit, o propio), licencia, atribución, formato, ficheros, cuerpo raíz, interfaz ROS (articulaciones en el orden del driver real, efector, marco base) y avisos del validador.
+- **Escenas por composición**: cada modelo entra con `<attach>` de MuJoCo, con sus ficheros en el sistema de ficheros virtual. MJCF de Menagerie tal cual; URDF (y xacro expandido) y SDF, convertidos. Escena `modelo:<id>` en la página (selector «Biblioteca de modelos»), sin interfaz y en los tests.
+- **`npm run modelo`**: `lista`, `descargar` (a `modelos/.cache/`, fuera del repo: los modelos de terceros no se copian), `añadir <ruta>` (URDF, xacro con el `xacro` de ROS en WSL, MJCF o SDF; rehace las rutas `package://`; escribe ficha y escenario de prueba) y `validar`.
+- **Validador** (`validar.ts`): masas nulas, inercias no definidas positivas o que incumplen la desigualdad triangular, radios de giro < 1 mm, escala en milímetros y articulaciones sin límites, esfuerzo o amortiguamiento. Lo que no es físico se cambia por la inercia de una caja que envuelve las colisiones.
+- **OBJ** además de STL y glTF.
+- Ejemplo `ejemplos\ejecutar.cmd ur5e`: el UR5e con ros2_control (`joint_trajectory_controller` por topics), con los nombres de articulación del driver de UR.
+
+| Prueba | Resultado |
+|---|---|
+| UR5e de Menagerie: consignas | 4 posturas, error < 0,01 rad en 3 s ✓ |
+| UR5e: cinemática directa frente a la DH de Universal Robots | 0,47 mm de error máximo (alineando la base) ✓ |
+| URDF con 4 eslabones de inercia rota | MuJoCo no lo compila; validado, compila y en 5 s la velocidad máxima es < 1e-3 ✓ |
+| Modelo nuevo (URDF + STL con `package://`) | ficha, escenario y simulación en 30 ms, sin tocar código ✓ |
+| `ejecutar.cmd ur5e` | dos trayectorias de ros2_control, código 0, error 0,2 mrad ✓ |
+
+Lo aprendido:
+- **Los OBJ de Menagerie llevan coordenadas de textura y MuJoCo duplica los vértices**: el UR5e pasa de 64 000 a 358 000 vértices, con 12 s de compilación (40 s en el navegador). Se pasan a STL al cargar si el modelo no usa texturas: 2 s.
+- **Los brazos necesitan compensación de gravedad** (`gravcomp` en sus cuerpos), como hacen sus controladores reales: sin ella el servo de posición se queda 0,015 rad por debajo con el peso del brazo.
+- **Al cargar en el Worker, el bucle tiene que ceder el turno**: si no, el `fetch` de los ficheros no avanza.
 
 ## Hito 13 · Catálogo de ejemplos realistas
 Cada uno con su escenario, su ejemplo ROS 2 con `ejecutar.cmd` y su test:

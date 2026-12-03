@@ -25,6 +25,8 @@ export class Sim {
   readonly geoms = new Map<string, number>();
   /** Articulaciones con nombre: dirección en qpos y en qvel. */
   readonly joints = new Map<string, { qpos: number; dof: number; type: number }>();
+  /** Actuador que mueve cada articulación (por nombre de articulación), sea cual sea el nombre del actuador. */
+  readonly actuadorDe = new Map<string, string>();
 
   private constructor(
     readonly mj: Mujoco,
@@ -57,11 +59,32 @@ export class Sim {
         const name = mj.mj_id2name(model, type, i);
         if (name) map.set(name, i);
       }
+    // actuadores de articulación (trntype 0 = joint): articulación → actuador
+    const trntype = model.actuator_trntype as Int32Array;
+    const trnid = model.actuator_trnid as Int32Array;
+    for (const [an, ai] of this.actuators)
+      if (trntype[ai] === 0) {
+        const jn = mj.mj_id2name(model, O.mjOBJ_JOINT.value, trnid[2 * ai]);
+        if (jn && !this.actuadorDe.has(jn)) this.actuadorDe.set(jn, an);
+      }
   }
 
-  static async fromXml(xml: string): Promise<Sim> {
+  /**
+   * Compila una escena MJCF. `archivos`: ficheros que la escena usa (mallas, texturas, MJCF incluidos o adjuntados
+   * con <attach>), por su ruta relativa: van al sistema de ficheros virtual de MuJoCo.
+   */
+  static async fromXml(xml: string, archivos?: Map<string, Uint8Array>): Promise<Sim> {
     const mj = await mujoco();
-    const model = mj.MjModel.from_xml_string(xml);
+    let model: Model;
+    if (archivos?.size) {
+      const vfs = new mj.MjVFS();
+      try {
+        for (const [ruta, datos] of archivos) vfs.addBuffer(ruta, datos);
+        model = mj.MjModel.from_xml_string(xml, vfs);
+      } finally {
+        vfs.delete();
+      }
+    } else model = mj.MjModel.from_xml_string(xml);
     const data = new mj.MjData(model);
     mj.mj_forward(model, data);
     return new Sim(mj, model, data);

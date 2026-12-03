@@ -32,7 +32,9 @@ export interface Escenario {
 export type Exito =
   | { acoplado: true; tMax?: number }
   | { posicion: { cuerpo: string; cerca: [number, number] | [number, number, number]; radio: number } }
-  | { huella: string };
+  | { huella: string }
+  /** Que el modelo se quede quieto (ni se cae ni «explota»): velocidades < 0,05 al final y nada no finito. */
+  | { quieto: true };
 
 export interface ResultadoEscenario {
   nombre: string;
@@ -85,6 +87,11 @@ export async function correrEscenario(e: Escenario): Promise<ResultadoEscenario>
     const d = Math.hypot(...x.posicion.cerca.map((c, i) => p[i] - c));
     ok = d <= x.posicion.radio;
     motivo = `${x.posicion.cuerpo} a ${d.toFixed(3)} m de ${JSON.stringify(x.posicion.cerca)} (radio ${x.posicion.radio})`;
+  } else if ('quieto' in x) {
+    const v = Array.from(s.qvel);
+    const max = Math.max(0, ...v.map(Math.abs));
+    ok = v.every(Number.isFinite) && max < 0.05;
+    motivo = `velocidad máxima al final ${max.toExponential(2)}`;
   } else {
     ok = huella === x.huella;
     motivo = `huella ${huella}${ok ? '' : ` (se esperaba ${x.huella})`}`;

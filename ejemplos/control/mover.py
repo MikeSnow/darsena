@@ -1,8 +1,11 @@
 """Manda una trayectoria al joint_trajectory_controller de ros2_control y comprueba en Dársena que se cumple.
 
   python3 ejemplos/control/mover.py
+  DARSENA_MODELO=ur5e python3 ejemplos/control/mover.py     # un modelo de la biblioteca (hito 12)
 Sale con 0 si las 6 articulaciones acaban a menos de 0,02 rad de su objetivo (medido en /joint_states de Dársena).
 """
+import json
+import os
 import sys
 import time
 
@@ -15,8 +18,15 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import JointState
 from trajectory_msgs.msg import JointTrajectoryPoint
 
-ARTICULACIONES = ['art_1', 'art_2', 'art_3', 'art_4', 'art_5', 'art_6']
-OBJETIVOS = [[0.6, -0.3, 0.9, 0.2, 0.8, -0.4], [-0.5, 0.2, 1.2, -0.3, 0.6, 0.5]]
+MODELO = os.environ.get('DARSENA_MODELO', '')
+if MODELO:
+    with open(os.path.join(os.path.dirname(__file__), '..', '..', 'modelos', MODELO, 'modelo.json'), encoding='utf-8') as f:
+        ARTICULACIONES = json.load(f)['ros']['articulaciones']
+    # UR5e: de «home» a dos posturas de trabajo (mismas que el test de cinemática)
+    OBJETIVOS = [[0.5, -1.2, 1.0, -0.8, -1.4, 0.3], [-0.7, -2.0, 1.8, -1.1, 1.0, -0.5]]
+else:
+    ARTICULACIONES = ['art_1', 'art_2', 'art_3', 'art_4', 'art_5', 'art_6']
+    OBJETIVOS = [[0.6, -0.3, 0.9, 0.2, 0.8, -0.4], [-0.5, 0.2, 1.2, -0.3, 0.6, 0.5]]
 
 
 class Mover(Node):
@@ -65,7 +75,7 @@ def main():
         err = max(abs(n.q.get(j, 99) - o) for j, o in zip(ARTICULACIONES, obj))
         print(f'objetivo {obj}: código {codigo}, error máximo {err:.2e} rad ({time.monotonic() - t0:.1f} s de pared)')
         ok = ok and codigo == 0 and err < 0.02
-    print('✓ ros2_control mueve el brazo de Dársena' if ok else '✗ no se alcanzó algún objetivo')
+    print(f'✓ ros2_control mueve el {MODELO or "brazo"} de Dársena' if ok else '✗ no se alcanzó algún objetivo')
     n.destroy_node()
     rclpy.shutdown()
     sys.exit(0 if ok else 1)

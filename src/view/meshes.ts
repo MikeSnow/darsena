@@ -5,11 +5,14 @@ export interface GeomInfo {
   type: number;
   size: number[];
   rgba: number[];
+  /** No se dibuja (geoms de colisión de los modelos con mallas visuales aparte). */
+  oculto?: boolean;
   /** Malla (tipo 7): vértices y caras de MuJoCo. */
   malla?: { v: Float32Array; f: Uint32Array };
 }
 
 export function geomMesh(g: GeomInfo): THREE.Mesh | null {
+  if (g.oculto) return null;
   const [a, b, c] = g.size;
   let geo: THREE.BufferGeometry;
   switch (g.type) {
