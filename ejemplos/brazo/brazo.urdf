@@ -1,0 +1,64 @@
+<?xml version="1.0"?>
+<robot name="darsena_brazo">
+  <link name="base_link">
+    <visual><origin xyz="0 0 0.04"/><geometry><cylinder radius="0.07" length="0.08"/></geometry><material name="base_link_m"><color rgba="0.12 0.12 0.12 1"/></material></visual>
+    <collision><origin xyz="0 0 0.04"/><geometry><cylinder radius="0.07" length="0.08"/></geometry></collision>
+    <inertial><origin xyz="0 0 0.04"/><mass value="2"/><inertia ixx="3.5167e-3" iyy="3.5167e-3" izz="4.9000e-3" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <link name="hombro">
+    <visual><origin xyz="0 0 0.05"/><geometry><cylinder radius="0.055" length="0.1"/></geometry><material name="hombro_m"><color rgba="0.22 0.55 0.85 1"/></material></visual>
+    <collision><origin xyz="0 0 0.05"/><geometry><cylinder radius="0.055" length="0.1"/></geometry></collision>
+    <inertial><origin xyz="0 0 0.05"/><mass value="1.2"/><inertia ixx="1.9075e-3" iyy="1.9075e-3" izz="1.8150e-3" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <link name="brazo">
+    <visual><origin xyz="0 0 0.15"/><geometry><cylinder radius="0.045" length="0.3"/></geometry><material name="brazo_m"><color rgba="0.75 0.75 0.78 1"/></material></visual>
+    <collision><origin xyz="0 0 0.15"/><geometry><cylinder radius="0.045" length="0.3"/></geometry></collision>
+    <inertial><origin xyz="0 0 0.15"/><mass value="1.5"/><inertia ixx="1.2009e-2" iyy="1.2009e-2" izz="1.5188e-3" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <link name="antebrazo">
+    <visual><origin xyz="0 0 0.125"/><geometry><cylinder radius="0.04" length="0.25"/></geometry><material name="antebrazo_m"><color rgba="0.22 0.55 0.85 1"/></material></visual>
+    <collision><origin xyz="0 0 0.125"/><geometry><cylinder radius="0.04" length="0.25"/></geometry></collision>
+    <inertial><origin xyz="0 0 0.125"/><mass value="1"/><inertia ixx="5.6083e-3" iyy="5.6083e-3" izz="8.0000e-4" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <link name="muneca_1">
+    <visual><origin xyz="0 0 0.03"/><geometry><cylinder radius="0.035" length="0.06"/></geometry><material name="muneca_1_m"><color rgba="0.75 0.75 0.78 1"/></material></visual>
+    <collision><origin xyz="0 0 0.03"/><geometry><cylinder radius="0.035" length="0.06"/></geometry></collision>
+    <inertial><origin xyz="0 0 0.03"/><mass value="0.4"/><inertia ixx="2.4250e-4" iyy="2.4250e-4" izz="2.4500e-4" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <link name="muneca_2">
+    <visual><origin xyz="0 0 0.03"/><geometry><cylinder radius="0.035" length="0.06"/></geometry><material name="muneca_2_m"><color rgba="0.22 0.55 0.85 1"/></material></visual>
+    <collision><origin xyz="0 0 0.03"/><geometry><cylinder radius="0.035" length="0.06"/></geometry></collision>
+    <inertial><origin xyz="0 0 0.03"/><mass value="0.4"/><inertia ixx="2.4250e-4" iyy="2.4250e-4" izz="2.4500e-4" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <link name="brida">
+    <visual><origin xyz="0 0 0.01"/><geometry><cylinder radius="0.035" length="0.02"/></geometry><material name="brida_m"><color rgba="0.12 0.12 0.12 1"/></material></visual>
+    <collision><origin xyz="0 0 0.01"/><geometry><cylinder radius="0.035" length="0.02"/></geometry></collision>
+    <inertial><origin xyz="0 0 0.01"/><mass value="0.1"/><inertia ixx="3.3958e-5" iyy="3.3958e-5" izz="6.1250e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <link name="mano">
+    <visual><origin xyz="0 0 0.015"/><geometry><box size="0.04 0.12 0.03"/></geometry><material name="mano_m"><color rgba="0.12 0.12 0.12 1"/></material></visual>
+    <collision><origin xyz="0 0 0.015"/><geometry><box size="0.04 0.12 0.03"/></geometry></collision>
+    <inertial><origin xyz="0 0 0.015"/><mass value="0.25"/><inertia ixx="3.1875e-4" iyy="5.2083e-5" izz="3.3333e-4" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <link name="dedo_izq">
+    <visual><origin xyz="0 0.006 0.03"/><geometry><box size="0.02 0.012 0.06"/></geometry><material name="dedo_izq_m"><color rgba="0.75 0.75 0.78 1"/></material></visual>
+    <collision><origin xyz="0 0.006 0.03"/><geometry><box size="0.02 0.012 0.06"/></geometry></collision>
+    <inertial><origin xyz="0 0.006 0.03"/><mass value="0.04"/><inertia ixx="1.2480e-5" iyy="1.3333e-5" izz="1.8133e-6" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <link name="dedo_der">
+    <visual><origin xyz="0 -0.006 0.03"/><geometry><box size="0.02 0.012 0.06"/></geometry><material name="dedo_der_m"><color rgba="0.75 0.75 0.78 1"/></material></visual>
+    <collision><origin xyz="0 -0.006 0.03"/><geometry><box size="0.02 0.012 0.06"/></geometry></collision>
+    <inertial><origin xyz="0 -0.006 0.03"/><mass value="0.04"/><inertia ixx="1.2480e-5" iyy="1.3333e-5" izz="1.8133e-6" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <link name="pinza_tcp"/>
+  <joint name="art_1" type="revolute"><parent link="base_link"/><child link="hombro"/><origin xyz="0 0 0.08"/><axis xyz="0 0 1"/><limit lower="-3" upper="3" effort="40" velocity="2.0"/><dynamics damping="0.5"/></joint>
+  <joint name="art_2" type="revolute"><parent link="hombro"/><child link="brazo"/><origin xyz="0 0 0.1"/><axis xyz="0 1 0"/><limit lower="-2" upper="2" effort="60" velocity="2.0"/><dynamics damping="0.5"/></joint>
+  <joint name="art_3" type="revolute"><parent link="brazo"/><child link="antebrazo"/><origin xyz="0 0 0.3"/><axis xyz="0 1 0"/><limit lower="-2.6" upper="2.6" effort="40" velocity="2.0"/><dynamics damping="0.5"/></joint>
+  <joint name="art_4" type="revolute"><parent link="antebrazo"/><child link="muneca_1"/><origin xyz="0 0 0.25"/><axis xyz="0 0 1"/><limit lower="-3" upper="3" effort="10" velocity="2.0"/><dynamics damping="0.5"/></joint>
+  <joint name="art_5" type="revolute"><parent link="muneca_1"/><child link="muneca_2"/><origin xyz="0 0 0.06"/><axis xyz="0 1 0"/><limit lower="-2" upper="2" effort="10" velocity="2.0"/><dynamics damping="0.5"/></joint>
+  <joint name="art_6" type="revolute"><parent link="muneca_2"/><child link="brida"/><origin xyz="0 0 0.06"/><axis xyz="0 0 1"/><limit lower="-3" upper="3" effort="6" velocity="2.0"/><dynamics damping="0.5"/></joint>
+  <joint name="brida_mano" type="fixed"><parent link="brida"/><child link="mano"/><origin xyz="0 0 0.02"/></joint>
+  <joint name="dedo_izq" type="prismatic"><parent link="mano"/><child link="dedo_izq"/><origin xyz="0 0.0 0.03"/><axis xyz="0 1 0"/><limit lower="0" upper="0.045" effort="40" velocity="0.2"/><dynamics damping="2"/></joint>
+  <joint name="dedo_der" type="prismatic"><parent link="mano"/><child link="dedo_der"/><origin xyz="0 0.0 0.03"/><axis xyz="0 -1 0"/><limit lower="0" upper="0.045" effort="40" velocity="0.2"/><dynamics damping="2"/><mimic joint="dedo_izq" multiplier="1" offset="0"/></joint>
+  <joint name="mano_tcp" type="fixed"><parent link="mano"/><child link="pinza_tcp"/><origin xyz="0 0 0.08"/></joint>
+</robot>

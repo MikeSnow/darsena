@@ -23,6 +23,8 @@ export class Sim {
   readonly bodies = new Map<string, number>();
   readonly sites = new Map<string, number>();
   readonly geoms = new Map<string, number>();
+  /** Articulaciones con nombre: dirección en qpos y en qvel. */
+  readonly joints = new Map<string, { qpos: number; dof: number; type: number }>();
 
   private constructor(
     readonly mj: Mujoco,
@@ -43,6 +45,13 @@ export class Sim {
       [this.sites, O.mjOBJ_SITE.value, m.nsite],
       [this.geoms, O.mjOBJ_GEOM.value, m.ngeom],
     ];
+    const qadr = model.jnt_qposadr as Int32Array;
+    const dadr = model.jnt_dofadr as Int32Array;
+    const jtype = model.jnt_type as Int32Array;
+    for (let i = 0; i < m.njnt; i++) {
+      const name = mj.mj_id2name(model, O.mjOBJ_JOINT.value, i);
+      if (name) this.joints.set(name, { qpos: qadr[i], dof: dadr[i], type: jtype[i] });
+    }
     for (const [map, type, n] of table)
       for (let i = 0; i < n; i++) {
         const name = mj.mj_id2name(model, type, i);
@@ -113,6 +122,13 @@ export class Sim {
     const xp = this.data.xpos as Float64Array;
     const xq = this.data.xquat as Float64Array;
     return { p: [xp[3 * i], xp[3 * i + 1], xp[3 * i + 2]], q: [xq[4 * i], xq[4 * i + 1], xq[4 * i + 2], xq[4 * i + 3]] };
+  }
+
+  /** Posición y velocidad de una articulación de 1 GDL (bisagra o prismática). */
+  joint(name: string): { q: number; v: number } {
+    const j = this.joints.get(name);
+    if (!j) throw new Error(`articulación desconocida: ${name}`);
+    return { q: this.qpos[j.qpos], v: this.qvel[j.dof] };
   }
 
   /** Posición de un site en el mundo. */

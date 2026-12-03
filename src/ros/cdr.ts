@@ -90,6 +90,18 @@ export class CdrWriter {
     for (let i = 0; i < xs.length; i++) this.f64(xs[i]);
     return this;
   }
+  /** Secuencia de float64 (uint32 longitud + elementos). */
+  f64seq(xs: ArrayLike<number>) {
+    this.u32(xs.length);
+    for (let i = 0; i < xs.length; i++) this.f64(xs[i]);
+    return this;
+  }
+  /** Secuencia de strings. */
+  strseq(xs: string[]) {
+    this.u32(xs.length);
+    for (const x of xs) this.str(x);
+    return this;
+  }
   /** Secuencia de float32 (uint32 longitud + elementos). */
   f32seq(xs: ArrayLike<number>) {
     this.u32(xs.length);
@@ -129,6 +141,14 @@ export class CdrReader {
     const v = this.view.getFloat64(this.pos, true);
     this.pos += 8;
     return v;
+  }
+  f64seq(): number[] {
+    const n = this.u32();
+    return Array.from({ length: n }, () => this.f64());
+  }
+  strseq(): string[] {
+    const n = this.u32();
+    return Array.from({ length: n }, () => this.str());
   }
   str() {
     const n = this.u32();
