@@ -374,3 +374,136 @@ Lo aprendido:
 Orden: 6 → 7 → 8 → 9 → 10 → 11. El 6 es la base de todos; el 7 y el 8 son los más cercanos al simulador RPO del trabajo.
 - Cada hito sigue las reglas de este repo: física determinista, modelo de error y test estadístico por sensor, un ejemplo ROS 2 con `ejemplos\ejecutar.cmd`, rama y PR con la CI en verde.
 - La comprobación diaria de Atalaya añade el RTF y el jitter del hito 6 a sus métricas.
+
+---
+
+# Goal 3 · Modelos reales, escenarios y paridad con el hardware (hitos 12–17)
+
+Planteado el 2026-12-03. Objetivo: que Dársena sirva para proyectos de verdad sin tocar código al pasar al robot real. Eso pide tres cosas:
+- **Modelos reales** (brazos tipo UR, robots móviles y cuadrúpedos comerciales, satélites y maquetas) que entren sin reescribirlos.
+- **Escenarios** que se crean y gestionan desde la página, separados en robótica terrestre y espacio.
+- **Sensores definidos por su hoja de datos**, que publiquen exactamente lo mismo que los drivers ROS reales.
+
+**Licencias.** Solo modelos con licencia que permita usarlos: MuJoCo Menagerie (cada modelo trae la suya: BSD, Apache, MIT…), las descripciones oficiales de ROS de los fabricantes (`Universal_Robots_ROS2_Description`, BSD-3) y modelos de la NASA (dominio público). Cada modelo lleva en su ficha su origen, su licencia y su atribución. Los que no se puedan redistribuir se descargan en local la primera vez y no se suben al repo.
+
+**Qué problemas de Gazebo ataca** (de los que más se repiten):
+1. Robots que se caen o vibran por inercias mal puestas en el URDF.
+2. Configurar a mano el puente ROS (`ros_gz_bridge`, ficheros YAML).
+3. Plugins en C++ que hay que compilar para cada sensor o comportamiento.
+4. Cambios de versión que rompen mundos y modelos (Classic → Ignition → Harmonic).
+5. Arranques lentos y mundos que hay que reiniciar para cambiar algo.
+6. Sensores que no se parecen al driver real: otros topics, marcos, codificaciones, QoS o tasas.
+7. Falta de repetibilidad.
+
+## Hito 12 · Biblioteca de modelos
+- **Ficha de modelo** (`modelos/<nombre>/modelo.json`):
+  - Origen, licencia y atribución.
+  - Descripción del robot en MJCF, URDF, xacro o SDF.
+  - Mallas (STL, OBJ, glTF).
+  - Sensores montados: tipo de catálogo (hito 15) y site.
+  - Actuadores e interfaz ROS: nombres de articulaciones, controladores, espacio de nombres.
+  - Categoría: terrestre, aéreo, brazo o espacio.
+- **Importadores**:
+  - MJCF de MuJoCo Menagerie tal cual: es el formato nativo de MuJoCo y no pierde nada.
+  - xacro: expansión en WSL con el `xacro` de ROS, o un subconjunto en TypeScript.
+  - Mallas OBJ, además de STL y glTF.
+  - Caché local de descargas.
+- **Validador de modelos**, que corrige o avisa antes de simular:
+  - Inercias imposibles: desigualdad triangular, masas nulas, ejes cambiados.
+  - Mallas de colisión demasiado pesadas, que simplifica con su envolvente convexa.
+  - Límites y esfuerzos ausentes, articulaciones sin amortiguamiento.
+  - Escala equivocada (mm en vez de m).
+- **Añadir un modelo**: arrastrar la carpeta o el URDF a la página, o `npm run modelo -- añadir <ruta|url>`. Sale su ficha y un escenario de prueba.
+
+| Criterio | Objetivo |
+|---|---|
+| UR5e (Menagerie o la descripción oficial de UR) | carga, sus 6 articulaciones siguen consignas y su cinemática directa coincide con la publicada (< 1 mm) |
+| Validador con un URDF de inercias rotas | lo detecta, lo corrige y el robot se queda quieto (en Gazebo «explotaría») |
+| Modelo nuevo desde cero (URDF con mallas) | ficha, escenario y ejemplo en < 1 min, sin tocar código |
+
+## Hito 13 · Catálogo de ejemplos realistas
+Cada uno con su escenario, su ejemplo ROS 2 con `ejecutar.cmd` y su test:
+- **Terrestres**:
+  - **UR5e con MoveIt 2 y ros2_control**: coger y dejar piezas con una pinza Robotiq; mismos controladores que el driver real de UR.
+  - **Robot móvil comercial** (tipo TurtleBot 4 o equivalente con licencia abierta) con Nav2 y SLAM en un almacén.
+  - **Cuadrúpedo de Menagerie** (tipo Unitree Go2): de pie y caminando con una política o un controlador de ejemplo.
+  - **Dron** (tipo Crazyflie): seguimiento de puntos de paso.
+- **Espacio**:
+  - **CubeSat 3U** con paneles desplegables (bisagras con muelle y topes), ruedas de reacción y magnetopares: detumbling y apuntado al Sol.
+  - **Maqueta de estación** (modelo de la NASA o propio) con un caza que acopla en órbita real.
+  - **Inspección de un satélite cooperativo**: órbita relativa alrededor del objetivo con la cámara de navegación.
+  - **Brazo robótico en órbita** que captura un objetivo que flota libre: la base se mueve al mover el brazo (sin anclaje).
+- **Mesa de aire**: el robot de 04-robot-rpo con la API real.
+
+| Criterio | Objetivo |
+|---|---|
+| Cada ejemplo con `ejecutar.cmd <ejemplo>` | termina con éxito de un solo comando |
+| UR5e: pick and place con MoveIt | 10 de 10 piezas |
+| CubeSat: detumbling desde 10°/s | < 0,1°/s en 2 órbitas, solo con magnetopares |
+| Brazo en órbita | el momento angular del conjunto se conserva (< 0,1 %) y la captura funciona |
+
+## Hito 14 · Gestor de escenarios
+- **Escenario v2** (JSON):
+  - **Mundo**: terrestre (gravedad, suelo y terreno, iluminación) o espacio (órbita, Sol, sin gravedad local).
+  - **Modelos** de la biblioteca con su pose.
+  - **Sensores extra**, **controladores**, **fallos programados** y **criterio de éxito**.
+  - Lo que hoy está fijo en el código (`SCENES`) pasa a ser escenarios.
+- **En la página**:
+  - Biblioteca de escenarios por categoría: terrestre, espacio, mesa.
+  - Crear uno nuevo desde una plantilla.
+  - Colocar modelos y sensores arrastrándolos, y editar sus parámetros.
+  - Guardar en disco (servidor local), duplicar y ejecutar.
+  - Ver el criterio de éxito.
+- **Recarga en caliente**: cambiar un escenario no obliga a reiniciar los nodos ROS; `/clock` y los topics siguen.
+- **Validación** del esquema al guardar, con mensajes claros.
+
+| Criterio | Objetivo |
+|---|---|
+| Crear desde la página un escenario con un UR5e, una mesa y una cámara | guardado, ejecutable y en `npm run escenario` sin escribir JSON a mano |
+| Todas las escenas actuales | convertidas a escenarios v2, mismo resultado (misma huella) |
+| Recarga en caliente con Nav2 en marcha | Nav2 no se cae |
+
+## Hito 15 · Sensores por hoja de datos
+- **Catálogo de sensores** (`sensores/*.json`), con los parámetros de su hoja de datos. El sensor genérico de cada tipo lee esos parámetros; no hace falta código por modelo.
+  - **IMU**: BMI088 e ICM-42688, con densidad de ruido, inestabilidad del sesgo, escala y desalineación.
+  - **Lidar**: VLP-16, Ouster OS1-64 y RPLIDAR A2, con canales, alcance, precisión, intensidad, retorno doble y huecos.
+  - **Cámaras**: RealSense D435/D455 y ZED 2, con intrínsecos, distorsión, ruido de profundidad, exposición y rolling shutter.
+  - **GNSS**: u-blox F9P (RTK y sin RTK).
+  - **Fuerza/par**: ATI Mini45.
+  - **Espacio**: star trackers, sensores solares y magnetómetros de cubesat comerciales.
+  - **Codificadores**: resolución y cuantización.
+- **Mismo contrato que el driver real**: cada sensor del catálogo publica los mismos topics, tipos de mensaje, `frame_id`, codificaciones, QoS y tasas que su driver ROS oficial (`realsense2_camera`, `velodyne`/`ouster-ros`, `ublox_dgnss`…). Cambiar de simulación a robot es cambiar de launch, no de código.
+- **Pruebas automáticas por sensor**: la estadística del ruido frente a la hoja de datos (varianza de Allan en las IMU) y el contrato frente a una grabación del driver real cuando la haya.
+
+| Criterio | Objetivo |
+|---|---|
+| Varianza de Allan de la IMU simulada | ARW y la inestabilidad del sesgo, los de la hoja de datos (±10 %) |
+| Contrato de la D435 simulada frente a `realsense2_camera` | mismos topics, tipos, marcos y codificaciones (comprobado con un fichero de contrato) |
+| Sensor nuevo de un tipo existente | solo un JSON, sin código |
+
+## Hito 16 · Paridad simulación–real
+- **Comprobador de contrato**: compara el grafo ROS de la simulación con el del robot real, o con un fichero de contrato (topics, tipos, marcos, tasas, QoS, `use_sim_time`), y dice qué cambia.
+- **Hardware de ros2_control propio** (`darsena_hardware`, C++ pequeño): Dársena aparece como un sistema de ros2_control, igual que el driver de UR o un robot real, en lugar de `topic_based_ros2_control`. Los mismos ficheros de controladores valen para los dos.
+- **Perfiles sim/real** en los launch de ejemplo: un solo argumento `entorno:=sim|real`.
+- **Imperfecciones del hardware real**, configurables: latencia y jitter de los buses, pérdida de mensajes, saturación de motores, holguras y zonas muertas.
+
+| Criterio | Objetivo |
+|---|---|
+| Ejemplo del UR5e | el mismo launch con `entorno:=sim` y, sin cambios de código, contra el URSim oficial de UR en Docker (si está disponible) |
+| Comprobador con el contrato de la D435 y el VLP-16 | sin diferencias |
+
+## Hito 17 · Lo que suele fallar en Gazebo
+- **Arranque**: escena con un UR5e y una cámara en < 2 s; ningún plugin que compilar.
+- **Estabilidad de contactos**: ajustes por tipo de contacto (agarre, ruedas, patas) y detección de penetraciones o energía que crece, con aviso.
+- **Puente automático**: sin ficheros de puente; los topics, sus tipos y sus QoS salen de las fichas de modelos y sensores.
+- **Depuración**: vista de marcos TF, centros de masa, inercias, contactos y fuerzas; pausa y paso a paso desde ROS (servicios `/darsena/pausa`, `/darsena/paso`).
+- **Deudas del goal 2**: la RGB-D a 30 Hz en la GPU dedicada, y el modo espejo en vivo y el hardware en el lazo cuando exista el robot de 04.
+
+| Criterio | Objetivo |
+|---|---|
+| Arranque del escenario UR5e + cámara | < 2 s hasta el primer `/joint_states` |
+| Pinza Robotiq cogiendo una pieza 60 s | sin vibración (< 1 mm) ni penetración visible |
+| Servicios de pausa y paso desde ROS | funcionan con MoveIt y Nav2 en marcha |
+
+## Orden
+12 → 15 → 14 → 13 → 16 → 17: primero la biblioteca y los sensores (los ejemplos se construyen con ellos), luego el gestor y los ejemplos, y al final la paridad y los arreglos.
