@@ -71,12 +71,12 @@ export function encodeTf(tfs: Tf[]) {
   return w.bytes();
 }
 
-export function encodeLaserScan(m: { stamp: Time; frame: string; angleMin: number; angleInc: number; ranges: ArrayLike<number>; rangeMin: number; rangeMax: number; scanTime: number }) {
+export function encodeLaserScan(m: { stamp: Time; frame: string; angleMin: number; angleInc: number; ranges: ArrayLike<number>; rangeMin: number; rangeMax: number; scanTime: number; intensidades?: ArrayLike<number> }) {
   const w = new CdrWriter(64 + 4 * m.ranges.length);
   header(w, m.stamp, m.frame);
   const angleMax = m.angleMin + m.angleInc * (m.ranges.length - 1);
   w.f32(m.angleMin).f32(angleMax).f32(m.angleInc).f32(m.scanTime / m.ranges.length).f32(m.scanTime).f32(m.rangeMin).f32(m.rangeMax);
-  w.f32seq(Array.from(m.ranges, (r) => (Number.isFinite(r) ? r : Infinity))).f32seq([]);
+  w.f32seq(Array.from(m.ranges, (r) => (Number.isFinite(r) ? r : Infinity))).f32seq(m.intensidades ? Array.from(m.intensidades) : []);
   return w.bytes();
 }
 
@@ -211,33 +211,35 @@ export function encodeImageCruda(m: { stamp: Time; frame: string; width: number;
 }
 
 /**
- * sensor_msgs/PointCloud2 desordenada (height = 1): campos x, y, z (float32) y ring (uint16), 16 bytes por punto.
- * Los puntos sin eco se quitan (is_dense = true).
+ * sensor_msgs/PointCloud2 desordenada (height = 1): campos x, y, z, intensity (float32) y ring (uint16), 20 bytes
+ * por punto, como la del driver de Velodyne. Los puntos sin eco se quitan (is_dense = true).
  */
-export function encodePointCloud2(m: { stamp: Time; frame: string; xyz: Float32Array; canal: Uint16Array }) {
+export function encodePointCloud2(m: { stamp: Time; frame: string; xyz: Float32Array; canal: Uint16Array; intensidad?: Float32Array }) {
   const n = m.canal.length;
-  const datos = new ArrayBuffer(16 * n);
+  const PASO = 20;
+  const datos = new ArrayBuffer(PASO * n);
   const dv = new DataView(datos);
   let k = 0;
   for (let i = 0; i < n; i++) {
     const x = m.xyz[3 * i];
     if (!Number.isFinite(x)) continue;
-    dv.setFloat32(16 * k, x, true);
-    dv.setFloat32(16 * k + 4, m.xyz[3 * i + 1], true);
-    dv.setFloat32(16 * k + 8, m.xyz[3 * i + 2], true);
-    dv.setUint16(16 * k + 12, m.canal[i], true);
+    dv.setFloat32(PASO * k, x, true);
+    dv.setFloat32(PASO * k + 4, m.xyz[3 * i + 1], true);
+    dv.setFloat32(PASO * k + 8, m.xyz[3 * i + 2], true);
+    dv.setFloat32(PASO * k + 12, m.intensidad ? m.intensidad[i] : 0, true);
+    dv.setUint16(PASO * k + 16, m.canal[i], true);
     k++;
   }
-  const w = new CdrWriter(256 + 16 * k);
+  const w = new CdrWriter(256 + PASO * k);
   header(w, m.stamp, m.frame);
   w.u32(1).u32(k); // height, width
   // fields: name, offset, datatype (7 = FLOAT32, 4 = UINT16), count
-  const campos: [string, number, number][] = [['x', 0, 7], ['y', 4, 7], ['z', 8, 7], ['ring', 12, 4]];
+  const campos: [string, number, number][] = [['x', 0, 7], ['y', 4, 7], ['z', 8, 7], ['intensity', 12, 7], ['ring', 16, 4]];
   w.u32(campos.length);
   for (const [nombre, off, tipo] of campos) w.str(nombre).u32(off).u8(tipo).u32(1);
   w.u8(0); // is_bigendian
-  w.u32(16).u32(16 * k); // point_step, row_step
-  w.u32(16 * k).raw(new Uint8Array(datos, 0, 16 * k));
+  w.u32(PASO).u32(PASO * k); // point_step, row_step
+  w.u32(PASO * k).raw(new Uint8Array(datos, 0, PASO * k));
   w.u8(1); // is_dense
   return w.bytes();
 }

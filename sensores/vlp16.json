@@ -8,7 +8,8 @@
     "ros-drivers/velodyne (rama ros2): frame_id por defecto «velodyne»"
   ],
   "estimados": [
-    "huecos"
+    "huecos",
+    "rango_referencia_m (escala de la intensidad)"
   ],
   "parametros": {
     "hz": 10,
@@ -20,11 +21,14 @@
     "alcance_max_m": 100,
     "precision_m": 0.015,
     "resolucion_m": 0.002,
-    "huecos": 0.02
+    "huecos": 0.02,
+    "retorno": "fuerte",
+    "divergencia_mrad": 3,
+    "rango_referencia_m": 5
   },
   "no_modelado": [
-    "intensidad (reflectividad de los materiales)",
-    "doble retorno"
+    "dependencia de la intensidad con el ángulo de incidencia",
+    "campo time de cada punto"
   ],
   "ros": {
     "driver": "velodyne (velodyne_driver + velodyne_pointcloud)",

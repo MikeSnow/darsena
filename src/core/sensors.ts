@@ -166,6 +166,8 @@ export interface LidarSpec {
   sigmaRel?: number;
   dropout: number; // probabilidad de no devolver eco
   resolution: number; // cuantización [m]
+  /** Distancia a la que la intensidad de un blanco perfecto satura (255) [m]. */
+  rangoReferencia?: number;
 }
 export interface LidarScan {
   angleMin: number;
@@ -173,13 +175,24 @@ export interface LidarScan {
   layers: number[];
   /** ranges[capa*beams + haz]; NaN = sin eco. */
   ranges: Float32Array;
+  /** Intensidad de cada haz (0–255; 0 sin eco), como los drivers: I = 255·ρ·(r_ref/r)² con un 5 % de ruido. */
+  intensidades: Float32Array;
+}
+
+/** Intensidad de un eco (0–255, entera): reflectividad ρ, distancia y un 5 % de ruido multiplicativo. */
+export function intensidadEco(rho: number, d: number, rRef: number, rng: Rng) {
+  const i = 255 * rho * Math.min(1, (rRef / Math.max(d, 1e-3)) ** 2) * (1 + 0.05 * rng.gauss());
+  return Math.max(0, Math.min(255, Math.round(i)));
 }
 export class Lidar extends Periodic<LidarScan> {
+  /** Ruido de la intensidad, aparte: no cambia la secuencia de las distancias. */
+  private readonly rngI: Rng;
   constructor(
     private readonly spec: LidarSpec,
     private readonly rng: Rng,
   ) {
     super(spec.rate);
+    this.rngI = rng.fork('intensidad');
   }
   protected sample(sim: Sim) {
     const s = this.spec;
@@ -187,6 +200,7 @@ export class Lidar extends Periodic<LidarScan> {
     const R = sim.siteMat(s.site);
     const exclude = sim.bodies.get(s.body) ?? -1;
     const ranges = new Float32Array(s.beams * s.layers.length);
+    const intensidades = new Float32Array(s.beams * s.layers.length);
     const inc = s.beams > 1 ? s.fov / (s.fov >= 2 * Math.PI - 1e-9 ? s.beams : s.beams - 1) : 0;
     const a0 = -s.fov / 2;
     // todos los haces de una capa en una sola llamada (mj_multiRay): ~10× más rápido que un mj_ray por haz
@@ -197,15 +211,16 @@ export class Lidar extends Periodic<LidarScan> {
         const l = [Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el)];
         for (let r = 0; r < 3; r++) vecs[3 * i + r] = R[3 * r] * l[0] + R[3 * r + 1] * l[1] + R[3 * r + 2] * l[2];
       }
-      const dist = sim.multiRay(p, vecs, exclude);
+      const { dist, geom } = sim.multiRayGeom(p, vecs, exclude);
       for (let i = 0; i < s.beams; i++) {
         let d = dist[i];
         if (d < 0 || d > s.rangeMax || d < s.rangeMin || this.rng.next() < s.dropout) d = NaN;
         else d = quantize(d + (s.sigma + (s.sigmaRel ?? 0) * d) * this.rng.gauss(), s.resolution);
         ranges[li * s.beams + i] = d;
+        if (Number.isFinite(d)) intensidades[li * s.beams + i] = intensidadEco(sim.reflectividad(geom[i]), d, s.rangoReferencia ?? 2, this.rngI);
       }
     });
-    return { stamp: sim.time, value: { angleMin: a0, angleInc: inc, layers: s.layers, ranges } };
+    return { stamp: sim.time, value: { angleMin: a0, angleInc: inc, layers: s.layers, ranges, intensidades } };
   }
 }
 
@@ -224,12 +239,24 @@ export interface Lidar3DSpec {
   sigma: number;
   dropout: number;
   resolution: number;
+  /**
+   * Retorno que se publica, como los modos de los lidar reales: 'fuerte' (el más intenso: el de un solo rayo),
+   * 'ultimo' o 'doble' (los dos, si son distintos). 'ultimo' y 'doble' lanzan tres sub-rayos por haz dentro de su
+   * divergencia: en un borde, el haz toca dos superficies y da dos ecos.
+   */
+  retorno?: 'fuerte' | 'ultimo' | 'doble';
+  /** Divergencia horizontal del haz [rad] (VLP-16: 3 mrad). */
+  divergencia?: number;
+  /** Distancia a la que la intensidad de un blanco perfecto satura (255) [m]: I = 255·ρ·(r_ref/r)². */
+  rangoReferencia?: number;
 }
 export interface Nube {
   /** x, y, z en el marco del lidar (al empezar la vuelta), por punto. NaN si no hubo eco. */
   xyz: Float32Array;
   /** Canal de cada punto. */
   canal: Uint16Array;
+  /** Intensidad de cada punto (0–255, como la de los drivers): reflectividad y distancia, con ruido. */
+  intensidad: Float32Array;
 }
 
 /**
@@ -242,13 +269,21 @@ export class Lidar3D {
   private inicio = 0;
   private xyz: Float32Array;
   private canal: Uint16Array;
+  private intensidad: Float32Array;
+  /** Puntos por haz: 2 en doble retorno (el segundo, NaN si no hay). */
+  private readonly porHaz: number;
+  /** Ruido de la intensidad, aparte: no cambia la secuencia de las distancias. */
+  private readonly rngI: Rng;
   constructor(
     readonly spec: Lidar3DSpec,
     private readonly rng: Rng,
   ) {
-    const n = spec.columnas * spec.canales.length;
+    this.porHaz = spec.retorno === 'doble' ? 2 : 1;
+    this.rngI = rng.fork('intensidad');
+    const n = spec.columnas * spec.canales.length * this.porHaz;
     this.xyz = new Float32Array(3 * n);
     this.canal = new Uint16Array(n);
+    this.intensidad = new Float32Array(n);
   }
 
   /** Llamar tras cada paso: barre lo que toca hasta este instante; devuelve la nube al completar una vuelta. */
@@ -258,10 +293,11 @@ export class Lidar3D {
     if (hasta > this.col) this.barrer(sim, this.col, hasta);
     this.col = Math.max(this.col, hasta);
     if (this.col < s.columnas) return null;
-    const out = { stamp: this.inicio, value: { xyz: this.xyz, canal: this.canal } };
-    const n = s.columnas * s.canales.length;
+    const out = { stamp: this.inicio, value: { xyz: this.xyz, canal: this.canal, intensidad: this.intensidad } };
+    const n = s.columnas * s.canales.length * this.porHaz;
     this.xyz = new Float32Array(3 * n);
     this.canal = new Uint16Array(n);
+    this.intensidad = new Float32Array(n);
     this.col = 0;
     this.inicio += 1 / s.rate;
     return out;
@@ -274,28 +310,56 @@ export class Lidar3D {
     const exclude = sim.bodies.get(s.body) ?? -1;
     const nc = s.canales.length;
     const nr = (c1 - c0) * nc;
-    const vecs = new Float64Array(3 * nr);
+    // sub-rayos por haz: el centro y, con 'ultimo' o 'doble', los dos bordes de la divergencia (energía ½, ¼, ¼)
+    const sub = s.retorno === 'ultimo' || s.retorno === 'doble' ? [0, -0.5, 0.5] : [0];
+    const energia = sub.length === 3 ? [0.5, 0.25, 0.25] : [1];
+    const div = s.divergencia ?? 0.003;
+    const vecs = new Float64Array(3 * nr * sub.length);
     const loc = new Float64Array(3 * nr);
     let k = 0;
     for (let c = c0; c < c1; c++) {
       const az = -Math.PI + (2 * Math.PI * c) / s.columnas;
       for (const el of s.canales) {
-        const l = [Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el)];
-        loc.set(l, 3 * k);
-        for (let r = 0; r < 3; r++) vecs[3 * k + r] = R[3 * r] * l[0] + R[3 * r + 1] * l[1] + R[3 * r + 2] * l[2];
+        loc.set([Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el)], 3 * k);
+        sub.forEach((f, j) => {
+          const a = az + f * div;
+          const l = [Math.cos(el) * Math.cos(a), Math.cos(el) * Math.sin(a), Math.sin(el)];
+          const o = 3 * (k * sub.length + j);
+          for (let r = 0; r < 3; r++) vecs[o + r] = R[3 * r] * l[0] + R[3 * r + 1] * l[1] + R[3 * r + 2] * l[2];
+        });
         k++;
       }
     }
-    const dist = sim.multiRay(p, vecs, exclude, s.rangeMax);
+    const { dist, geom } = sim.multiRayGeom(p, vecs, exclude, s.rangeMax);
     for (let i = 0; i < nr; i++) {
-      const idx = c0 * nc + i;
-      let d = dist[i];
-      if (d < 0 || d > s.rangeMax || d < s.rangeMin || this.rng.next() < s.dropout) d = NaN;
-      else d = quantize(d + s.sigma * this.rng.gauss(), s.resolution);
-      this.xyz[3 * idx] = d * loc[3 * i];
-      this.xyz[3 * idx + 1] = d * loc[3 * i + 1];
-      this.xyz[3 * idx + 2] = d * loc[3 * i + 2];
-      this.canal[idx] = i % nc;
+      // ecos del haz: los sub-rayos a menos de 0,3 m entre sí forman uno (distancia media ponderada por energía)
+      const ecos: { d: number; i: number }[] = [];
+      for (let j = 0; j < sub.length; j++) {
+        const d = dist[i * sub.length + j];
+        if (d < 0 || d > s.rangeMax || d < s.rangeMin) continue;
+        const e = energia[j];
+        const inten = e * sim.reflectividad(geom[i * sub.length + j]) * Math.min(1, ((s.rangoReferencia ?? 5) / d) ** 2);
+        const g = ecos.find((x) => Math.abs(x.d - d) < 0.3);
+        if (g) {
+          g.d = (g.d * g.i + d * inten) / (g.i + inten || 1);
+          g.i += inten;
+        } else ecos.push({ d, i: inten });
+      }
+      const fuerte = ecos.reduce<{ d: number; i: number } | null>((a, b) => (!a || b.i > a.i ? b : a), null);
+      const ultimo = ecos.reduce<{ d: number; i: number } | null>((a, b) => (!a || b.d > a.d ? b : a), null);
+      const elegidos = s.retorno === 'ultimo' ? [ultimo] : s.retorno === 'doble' ? [fuerte, ultimo !== fuerte ? ultimo : null] : [fuerte];
+      elegidos.forEach((eco, r) => {
+        const idx = (c0 * nc + i) * this.porHaz + r;
+        let d = eco ? eco.d : NaN;
+        if (eco && this.rng.next() < s.dropout) d = NaN;
+        else if (eco) d = quantize(d + s.sigma * this.rng.gauss(), s.resolution);
+        this.xyz[3 * idx] = d * loc[3 * i];
+        this.xyz[3 * idx + 1] = d * loc[3 * i + 1];
+        this.xyz[3 * idx + 2] = d * loc[3 * i + 2];
+        this.canal[idx] = i % nc;
+        // intensidad: la del eco (ya con su energía y su distancia), en 0–255 con ruido
+        this.intensidad[idx] = eco && Number.isFinite(d) ? intensidadEco(eco.i / Math.min(1, ((s.rangoReferencia ?? 5) / eco.d) ** 2), eco.d, s.rangoReferencia ?? 5, this.rngI) : 0;
+      });
     }
   }
 }

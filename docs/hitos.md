@@ -636,8 +636,28 @@ Hecho (`src/sensores/`, `sensores/`, `contratos/`):
 
 Pendiente:
 - Las fuentes del contrato son la documentación y el código de cada driver, no una grabación de un sensor real. `comprobar.py` sirve tal cual con el sensor real cuando lo haya.
-- RPLIDAR A2 y ZED 2: topics sin comprobar en su driver (marcado en la ficha).
-- No modelado: intensidad y doble retorno de los lidar, rolling shutter y exposición de las cámaras, IMU internas de las cámaras.
+- ~~RPLIDAR A2 y ZED 2 sin comprobar en su driver~~ y ~~lo no modelado~~: hecho en el hito 17.
+  - **Fichas comprobadas en el código del driver.**
+    - RPLIDAR A2 (`rplidar_ros`, rama ros2): `/scan` en `laser` con el launch del A2. La QoS es fiable (`KeepLast(10)`), no la de datos de sensor que ponía la ficha.
+    - ZED 2 (`zed-ros2-wrapper`, master): los topics han cambiado a `/zed/zed_node/rgb/color/rect/image` (BGRA8) y `/zed/zed_node/depth/depth_registered` (32FC1), en `zed_left_camera_frame_optical`. La IMU va en `/zed/zed_node/imu/data`, en `zed_imu_link` y a 100 Hz.
+    - Queda sin confirmar el nombre exacto del `camera_info` (anotado en la ficha).
+  - **Intensidad de los lidar (2D y 3D):** I = 255·ρ·(r_ref/r)², con un 5 % de ruido, entera; ρ es la luminancia del color del geom. Va en el `intensity` del PointCloud2 (como el driver de Velodyne) y en las `intensities` del LaserScan.
+  - **Retornos de los lidar 3D:** el más fuerte (por defecto), el último o los dos. Con «último» o «doble» se lanzan tres sub-rayos dentro de la divergencia del haz, y en un borde salen dos ecos.
+  - **Sensor de color de las cámaras** (`src/core/camaraColor.ts`): ruido de disparo y de lectura en electrones, saturación, autoexposición (tiempo y luego ganancia), rolling shutter y desenfoque de movimiento con la velocidad angular de la cámara. En la RGB-D va en la GPU: el mismo modelo en un shader, con la autoexposición sobre la imagen leída. En la CPU no cabía: la RGB-D bajaba a 24 Hz.
+  - **IMU interna de la ZED 2** (con su propio ruido, de su ficha).
+  - Sigue sin modelar: la dependencia de la intensidad con el ángulo de incidencia, el proyector IR de la D435, la reflectividad calibrada y la luz ambiente del OS1, y el barómetro y el magnetómetro de la ZED, que el driver no publica por defecto.
+
+| Prueba (hito 17) | Resultado |
+|---|---|
+| Intensidad (`tests/lidar-intensidad.test.ts`) | blanco a 4 m: 65,0 (esperado 63,8); gris (ρ = 0,2): 13,1 (12,8); blanco a 8 m: 15,8 (15,9) ✓ |
+| Doble retorno en el borde de una caja a 3 m sobre una pared a 6 m | 35 haces con dos ecos, a más de 0,3 m entre sí; en modo «fuerte», uno por haz ✓ |
+| Ruido del color (`tests/camara-color.test.ts`) | varianza frente a e + σ_r² a ±3 % en tres niveles ✓ |
+| Autoexposición con una escena oscura | brillo 0,450 (objetivo 0,45): exposición al máximo (33,3 ms) y ganancia 3,8 ✓ |
+| Rolling shutter: barra vertical con la cámara girando a 2 rad/s | −0,0600 px/fila (esperado −fx·ω·t_línea = −0,0600); con obturador global, 0 ✓ |
+| Desenfoque de 10 px de trazo | rampa del 10 al 90 % de 8–9 px ✓ |
+| IMU de la ZED 2: Allan | 0,4206 °/√h (ficha 0,420) y 9,98 °/h (10); 160,5 µg/√Hz (160) y 80,3 µg (80) ✓ |
+| ZED 2 montada en un escenario | `/zed/zed_node/imu/data` en `zed_imu_link` a 100 Hz ✓ |
+| RGB-D con el sensor de color, en la RTX 4070 (`?medir=rgbd`, `diferencial_3d`) | 30 Hz, 15,2 ms por foto (sin el sensor: 30 Hz y 14,7 ms); brillo medio 0,445 con la autoexposición (objetivo 0,45) ✓ |
 
 Lo aprendido:
 - **Un solo Gauss-Markov no da el suelo de Allan**: su joroba se suma al ruido blanco y la curva sigue bajando, así que el «mínimo» acaba en el extremo del barrido. Hace falta ruido de parpadeo (varios Gauss-Markov) y algo que suba después.

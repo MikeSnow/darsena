@@ -86,12 +86,20 @@ describe('lidar 3D', () => {
   it('PointCloud2: cabecera, campos y puntos (sin los que no tienen eco)', () => {
     const xyz = new Float32Array([1, 2, 3, NaN, NaN, NaN, 4, 5, 6]);
     const canal = new Uint16Array([0, 1, 15]);
-    const c = new CdrReader(encodePointCloud2({ stamp: { sec: 1, nanosec: 5 }, frame: 'lidar3d', xyz, canal }));
+    const intensidad = new Float32Array([200, 0, 37]);
+    const c = new CdrReader(encodePointCloud2({ stamp: { sec: 1, nanosec: 5 }, frame: 'lidar3d', xyz, canal, intensidad }));
     expect([c.i32(), c.u32(), c.str()]).toEqual([1, 5, 'lidar3d']);
     expect([c.u32(), c.u32()]).toEqual([1, 2]); // height, width: 2 puntos válidos
     const nc = c.u32();
     const campos = Array.from({ length: nc }, () => [c.str(), c.u32(), c.u8(), c.u32()]);
-    expect(campos.map((f) => f[0])).toEqual(['x', 'y', 'z', 'ring']);
+    // los del driver de Velodyne: x, y, z, intensity (float32) y ring (uint16)
+    expect(campos.map((f) => f[0])).toEqual(['x', 'y', 'z', 'intensity', 'ring']);
+    expect(campos.map((f) => f[1])).toEqual([0, 4, 8, 12, 16]);
+    c.u8();
+    expect([c.u32(), c.u32()]).toEqual([20, 40]); // point_step, row_step
+    const largo = c.u32();
+    const datos = new DataView(Uint8Array.from({ length: largo }, () => c.u8()).buffer);
+    expect([datos.getFloat32(12, true), datos.getUint16(16, true), datos.getFloat32(20 + 12, true), datos.getUint16(20 + 16, true)]).toEqual([200, 0, 37, 15]);
   });
 
   it('el coste por paso sigue permitiendo más de 500 Hz de física', async () => {
@@ -100,6 +108,7 @@ describe('lidar 3D', () => {
     const t0 = performance.now();
     r.step(2000);
     const hz = 2000 / ((performance.now() - t0) / 1000);
+    console.log(`diferencial_3d: ${hz.toFixed(0)} Hz de física`);
     expect(hz).toBeGreaterThan(500);
     r.dispose();
   });

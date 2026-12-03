@@ -4,12 +4,15 @@
   "fabricante": "Stereolabs",
   "modelo": "ZED 2",
   "fuente": [
-    "Hoja de datos ZED 2"
+    "Hoja de datos ZED 2",
+    "https://github.com/stereolabs/zed-ros2-wrapper (master): zed_camera.launch.py (nodo /zed/zed_node), zed_camera_component_main.cpp (raíz «~/», marcos zed_left_camera_frame_optical y zed_imu_link, imu/data), _video_depth.cpp (rgb/color/rect/image, depth/depth_registered), sl_tools.cpp (BGRA8 y 32FC1), common_stereo.yaml (sensors_pub_rate 100)"
   ],
   "estimados": [
     "huecos",
     "a_m",
-    "ros"
+    "camera_info: «…/image/camera_info» (el código publica topic + «/camera_info»; con image_transport podría ser el hermano «…/camera_info»)",
+    "imu: ruido (la hoja no lo da)",
+    "color: tiempo de línea, pozo y ruido de lectura"
   ],
   "parametros": {
     "hz": 30,
@@ -27,37 +30,69 @@
       "huecos": 0.02,
       "resolucion_m": 0.001
     },
-    "obturador_color": "rolling"
+    "obturador_color": "rolling",
+    "color": {
+      "obturador": "rolling",
+      "tiempo_linea_us": 30,
+      "exposicion_auto": true,
+      "exposicion_max_ms": 33,
+      "ganancia_max": 16,
+      "pozo_electrones": 6000,
+      "ruido_lectura_e": 3
+    },
+    "imu": {
+      "hz": 100,
+      "giro": {
+        "densidad_ruido_dps_rthz": 0.007,
+        "inestabilidad_sesgo_dph": 10,
+        "sesgo_inicial_dps": 0.3,
+        "escala_pct": 0.5,
+        "desalineacion_grados": 0.2
+      },
+      "acel": {
+        "densidad_ruido_ug_rthz": 160,
+        "inestabilidad_sesgo_ug": 80,
+        "sesgo_inicial_mg": 20,
+        "escala_pct": 0.5,
+        "desalineacion_grados": 0.2
+      }
+    }
   },
   "no_modelado": [
-    "rolling shutter",
-    "IMU, barómetro y magnetómetro internos"
+    "barómetro, magnetómetro y temperaturas (desactivados por defecto en el driver: publish_baro, publish_mag, publish_temp)"
   ],
   "ros": {
-    "driver": "zed-ros2-wrapper (topics sin comprobar)",
+    "driver": "zed-ros2-wrapper (master), camera_model:=zed2",
     "topics": [
       {
         "rol": "color",
-        "nombre": "/zed/zed_node/rgb/image_rect_color",
+        "nombre": "/zed/zed_node/rgb/color/rect/image",
         "tipo": "sensor_msgs/msg/Image",
-        "frame_id": "zed_left_camera_optical_frame",
+        "frame_id": "zed_left_camera_frame_optical",
         "encoding": "bgra8",
         "hz": 30
       },
       {
         "rol": "info_color",
-        "nombre": "/zed/zed_node/rgb/camera_info",
+        "nombre": "/zed/zed_node/rgb/color/rect/image/camera_info",
         "tipo": "sensor_msgs/msg/CameraInfo",
-        "frame_id": "zed_left_camera_optical_frame",
+        "frame_id": "zed_left_camera_frame_optical",
         "hz": 30
       },
       {
         "rol": "profundidad",
         "nombre": "/zed/zed_node/depth/depth_registered",
         "tipo": "sensor_msgs/msg/Image",
-        "frame_id": "zed_left_camera_optical_frame",
+        "frame_id": "zed_left_camera_frame_optical",
         "encoding": "32FC1",
         "hz": 30
+      },
+      {
+        "rol": "imu",
+        "nombre": "/zed/zed_node/imu/data",
+        "tipo": "sensor_msgs/msg/Imu",
+        "frame_id": "zed_imu_link",
+        "hz": 100
       }
     ]
   }

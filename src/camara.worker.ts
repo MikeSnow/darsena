@@ -8,6 +8,7 @@ import { DEFAULT_CAMERA, RenderedCamera } from './view/camera';
 import { CamaraRgbd, FICHA_RGBD, PROFUNDIDAD_RGBD, RGBD } from './view/rgbd';
 import { mensajesRgbd } from './sensores/rgbd';
 import { RuidoProfundidad } from './core/profundidad';
+import { SensorColor, colorDesdeParametros } from './core/camaraColor';
 import { Rng } from './core/rng';
 import type { RosBridge } from './ros/bridge';
 
@@ -25,7 +26,7 @@ export type ACamara =
    * Foto RGB-D: la profundidad se corrompe con el Rng de (semilla, n) y, si viene `verdad` (profundidad exacta
    * calculada con rayos de MuJoCo en algunos píxeles), se compara con el render antes del ruido.
    */
-  | { t: 'rgbd'; stamp: number; escena?: number; xpos: Float64Array; xmat: Float64Array; p: number[]; R: Float64Array; semilla: number; n: number; verdad?: { px: number[]; z: number[] }; vista?: 'color' | 'profundidad' | 'etiquetas' }
+  | { t: 'rgbd'; stamp: number; escena?: number; xpos: Float64Array; xmat: Float64Array; p: number[]; R: Float64Array; w?: number[]; semilla: number; n: number; verdad?: { px: number[]; z: number[] }; vista?: 'color' | 'profundidad' | 'etiquetas' }
   | { t: 'foto'; stamp: number; escena?: number; xpos: Float64Array; xmat: Float64Array; p: number[]; R: Float64Array; luz?: Luz };
 /**
  * Luz del Sol en órbita (escena orbita_real): dirección hacia el Sol en el mundo (LVLH) y fracción iluminada
@@ -129,7 +130,10 @@ async function atender(m: ACamara) {
     const t0 = performance.now();
     placeMeshes(rig.meshes, m.xpos, m.xmat);
     rig.rgbd.setPose(m.p, m.R);
-    const f = rig.rgbd.capture(rig.renderer, rig.scene, rig.meshes);
+    // sensor de color (hito 17), en la GPU: exposición automática, ruido de disparo y de lectura, rolling shutter y
+    // desenfoque con la velocidad angular de la cámara
+    rig.rgbd.sensor ??= new SensorColor(colorDesdeParametros(FICHA_RGBD.parametros.color as Record<string, unknown>));
+    const f = rig.rgbd.capture(rig.renderer, rig.scene, rig.meshes, m.w ?? [0, 0, 0], m.n);
     const tCaptura = performance.now() - t0;
     let error: { media: number; max: number; n: number } | undefined;
     if (m.verdad) {

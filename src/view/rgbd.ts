@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import d435 from '../../sensores/d435.json';
 import { rgbdDesdeParametros, type FichaSensor } from '../sensores/catalogo';
+import type { SensorColor } from '../core/camaraColor';
 
 export interface ModeloRgbd {
   width: number;
@@ -27,6 +28,37 @@ export const PROFUNDIDAD_RGBD = parametrosRgbd.prof;
 const PROF_VERT = /* glsl */ `varying float vZ; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vZ = -mv.z; gl_Position = projectionMatrix * mv; }`;
 const PROF_FRAG = /* glsl */ `precision highp float; varying float vZ; void main() { gl_FragColor = vec4(vZ, 0.0, 0.0, 1.0); }`;
 
+// Sensor de color en la GPU (hito 17): el modelo de src/core/camaraColor.ts (el de los tests) en un pase de pantalla
+// completa sobre el render: rolling shutter y desenfoque (muestras a lo largo del trazo), electrones, ruido de disparo
+// y de lectura (gaussiana de σ² = e + σ_r², con un hash del píxel, el canal y la foto), ganancia y saturación.
+const SENSOR_VERT = /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+const SENSOR_FRAG = /* glsl */ `precision highp float;
+uniform sampler2D uTex; uniform vec2 uTam; uniform float uK, uEscala, uLectura, uPozo, uTLinea, uSemilla, uMuestras;
+uniform vec2 uDespl, uTrazo; varying vec2 vUv;
+float hash(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+void main() {
+  // fila de la imagen (de arriba abajo), la que lee este píxel con el obturador de cortina
+  vec2 px = vec2(gl_FragCoord.x, uTam.y - gl_FragCoord.y);
+  vec2 c = px + uDespl * ((px.y - uTam.y * 0.5) * uTLinea);
+  vec3 L = vec3(0.0);
+  for (int s = 0; s < 8; s++) {
+    if (float(s) >= uMuestras) break;
+    vec2 q = c + uTrazo * (uMuestras > 1.0 ? float(s) / (uMuestras - 1.0) - 0.5 : 0.0);
+    L += texture2D(uTex, vec2(q.x / uTam.x, 1.0 - q.y / uTam.y)).rgb;
+  }
+  L /= uMuestras;
+  vec3 e = min(vec3(uPozo), L * uK);
+  // tres normales: un Box-Muller da dos; la tercera, de otro par
+  float u1 = max(hash(vec3(px, uSemilla)), 1e-6);
+  float u2 = hash(vec3(px.yx, uSemilla + 17.0));
+  float u3 = max(hash(vec3(px + 0.5, uSemilla + 31.0)), 1e-6);
+  float u4 = hash(vec3(px.yx + 0.25, uSemilla + 47.0));
+  float r1 = sqrt(-2.0 * log(u1));
+  vec3 n = vec3(r1 * cos(6.2831853 * u2), r1 * sin(6.2831853 * u2), sqrt(-2.0 * log(u3)) * cos(6.2831853 * u4));
+  vec3 sal = (e + sqrt(e + uLectura * uLectura) * n) * (uEscala / 255.0);
+  gl_FragColor = vec4(clamp(sal, 0.0, 1.0), 1.0);
+}`;
+
 export interface FotoRgbd {
   /** RGBA (alfa = 255), filas de arriba abajo: se publica como «rgba8» y se copia por filas enteras. */
   rgba: Uint8Array;
@@ -44,6 +76,12 @@ export class CamaraRgbd {
   private readonly matProf = new THREE.ShaderMaterial({ vertexShader: PROF_VERT, fragmentShader: PROF_FRAG, side: THREE.DoubleSide });
   private readonly matSeg: THREE.MeshBasicMaterial[];
   private readonly bufColor: Uint8Array;
+  /** Sensor de color (hito 17), en la GPU; null: el render tal cual. */
+  sensor: SensorColor | null = null;
+  private readonly rtSensor: THREE.WebGLRenderTarget;
+  private readonly matSensor: THREE.ShaderMaterial;
+  private readonly escenaSensor = new THREE.Scene();
+  private readonly camSensor = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly bufProf: Float32Array;
   private readonly bufSeg: Uint8Array;
 
@@ -64,6 +102,27 @@ export class CamaraRgbd {
       return new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB((e & 255) / 255, (e >> 8) / 255, 0, THREE.LinearSRGBColorSpace), side: THREE.DoubleSide });
     });
     this.bufColor = new Uint8Array(m.width * m.height * 4);
+    this.rtSensor = new THREE.WebGLRenderTarget(m.width, m.height);
+    this.matSensor = new THREE.ShaderMaterial({
+      vertexShader: SENSOR_VERT,
+      fragmentShader: SENSOR_FRAG,
+      uniforms: {
+        uTex: { value: this.rtColor.texture },
+        uTam: { value: new THREE.Vector2(m.width, m.height) },
+        uK: { value: 0 },
+        uEscala: { value: 0 },
+        uLectura: { value: 0 },
+        uPozo: { value: 1 },
+        uTLinea: { value: 0 },
+        uSemilla: { value: 0 },
+        uMuestras: { value: 1 },
+        uDespl: { value: new THREE.Vector2() },
+        uTrazo: { value: new THREE.Vector2() },
+      },
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.escenaSensor.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.matSensor));
     this.bufProf = new Float32Array(m.width * m.height);
     this.bufSeg = new Uint8Array(m.width * m.height * 4);
   }
@@ -79,14 +138,39 @@ export class CamaraRgbd {
   }
 
   /** Los tres pases. `meshes[i]` es la malla del geom i. */
-  capture(renderer: THREE.WebGLRenderer, scene: THREE.Scene, meshes: THREE.Mesh[]): FotoRgbd {
+  capture(renderer: THREE.WebGLRenderer, scene: THREE.Scene, meshes: THREE.Mesh[], omega: number[] = [0, 0, 0], foto = 0): FotoRgbd {
     const { width: w, height: h } = this.m;
     const prev = renderer.getRenderTarget();
     const fondo = scene.background;
     // color
     renderer.setRenderTarget(this.rtColor);
     renderer.render(scene, this.cam);
-    renderer.readRenderTargetPixels(this.rtColor, 0, 0, w, h, this.bufColor);
+    if (this.sensor) {
+      // pase del sensor de color en la GPU, con la exposición y la ganancia de la autoexposición
+      const u = this.sensor.uniformes(omega, this.m.fx, this.m.fy);
+      const U = this.matSensor.uniforms;
+      U.uK.value = u.k; // el render llega en 0–1: e = L·k, como en el modelo de la CPU con L = v/255
+      U.uEscala.value = u.escala;
+      U.uLectura.value = u.lectura;
+      U.uPozo.value = u.pozo;
+      U.uTLinea.value = u.tiempoLinea;
+      U.uSemilla.value = (foto % 997) + 0.5;
+      (U.uDespl.value as THREE.Vector2).set(u.desplazamiento[0], u.desplazamiento[1]);
+      (U.uTrazo.value as THREE.Vector2).set(u.trazo[0], u.trazo[1]);
+      // muestras a lo largo del trazo: una por píxel de trazo, de 1 a 8 (quieta: una)
+      U.uMuestras.value = Math.min(8, Math.max(1, Math.ceil(Math.hypot(u.trazo[0], u.trazo[1]))));
+      renderer.setRenderTarget(this.rtSensor);
+      renderer.render(this.escenaSensor, this.camSensor);
+      renderer.readRenderTargetPixels(this.rtSensor, 0, 0, w, h, this.bufColor);
+      // brillo medio (una muestra de cada 64 píxeles) para la autoexposición de la foto siguiente
+      let suma = 0;
+      let n = 0;
+      for (let i = 0; i < this.bufColor.length; i += 256) {
+        suma += this.bufColor[i] + this.bufColor[i + 1] + this.bufColor[i + 2];
+        n += 3;
+      }
+      this.sensor.autoexponer(suma / (n * 255));
+    } else renderer.readRenderTargetPixels(this.rtColor, 0, 0, w, h, this.bufColor);
     // profundidad y segmentación: sin fondo (0 = nada)
     scene.background = null;
     renderer.setClearColor(0x000000, 0);

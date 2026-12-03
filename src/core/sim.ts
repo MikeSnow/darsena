@@ -250,6 +250,37 @@ export class Sim {
    * Muchos rayos desde el mismo punto p (direcciones unitarias `vecs`, planas: x0 y0 z0 x1 …) en una sola
    * llamada a MuJoCo: mucho más rápido que un mj_ray por haz. Distancias (−1 = sin choque o más allá de `cutoff`).
    */
+  /** Como multiRay, y además el geom que alcanza cada rayo (−1 si ninguno). */
+  multiRayGeom(p: number[], vecs: Float64Array, exclude = -1, cutoff = 1e6): { dist: Float64Array; geom: Int32Array } {
+    const n = vecs.length / 3;
+    const gid = new this.mj.IntBuffer(n);
+    const dist = new this.mj.DoubleBuffer(n);
+    try {
+      this.mj.mj_multiRay(this.model, this.data, p, Array.from(vecs), [1, 1, 1, 1, 1, 1], true, exclude, gid, dist, null, n, cutoff);
+      return { dist: Float64Array.from(dist.GetView() as Float64Array), geom: Int32Array.from(gid.GetView() as Int32Array) };
+    } finally {
+      gid.delete();
+      dist.delete();
+    }
+  }
+
+  /** Reflectividad difusa de un geom (0–1): la luminancia de su color (o del de su material). */
+  reflectividad(geom: number): number {
+    if (!this.reflectividades) {
+      // una vez por modelo (los colores no cambian al simular)
+      const m = this.model as unknown as { ngeom: number; geom_rgba: Float32Array; geom_matid: Int32Array; mat_rgba: Float32Array };
+      this.reflectividades = new Float32Array(m.ngeom);
+      for (let g = 0; g < m.ngeom; g++) {
+        const mat = m.geom_matid[g];
+        const o = mat >= 0 ? 4 * mat : 4 * g;
+        const c = mat >= 0 ? m.mat_rgba : m.geom_rgba;
+        this.reflectividades[g] = 0.2126 * c[o] + 0.7152 * c[o + 1] + 0.0722 * c[o + 2];
+      }
+    }
+    return geom >= 0 ? this.reflectividades[geom] : 0;
+  }
+  private reflectividades: Float32Array | null = null;
+
   multiRay(p: number[], vecs: Float64Array, exclude = -1, cutoff = 1e6): Float64Array {
     const n = vecs.length / 3;
     const gid = new this.mj.IntBuffer(n);
