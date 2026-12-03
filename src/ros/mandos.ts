@@ -1,7 +1,7 @@
 // Suscripciones a los mandos que llegan de ROS, comunes al Worker y al modo sin interfaz.
 import type { SimRunner } from '../core/runner';
 import type { RosBridge } from './bridge';
-import { decodeFloat32, decodeJointState, decodeJointTrajectory, decodeUInt16, TYPES } from './msgs';
+import { decodeFloat32, decodeJointState, decodeJointTrajectory, decodeString, decodeUInt16, decodeVector3, TYPES } from './msgs';
 
 /**
  * Conecta los mandos de ROS con la simulación. `runner()` devuelve la simulación actual (puede cambiar al
@@ -21,4 +21,11 @@ export async function conectarMandos(ros: RosBridge, runner: () => SimRunner | n
   });
   await ros.subscribe('/caza/valvulas', TYPES.UInt16, (b) => runner()?.setRosValves(decodeUInt16(b)));
   await ros.subscribe('/caza/rueda', TYPES.Float32, (b) => runner()?.setRosWheel(decodeFloat32(b)));
+  // escena orbita_real: magnetopares del caza (dipolo en A·m², en el cuerpo)
+  await ros.subscribe('/caza/magnetopar', TYPES.Vector3, (b) => runner()?.setMagnetopar(decodeVector3(b)));
+  // fallos programados (texto, ver src/core/fallos.ts): «en 30 valvula 2 abierta»
+  await ros.subscribe('/darsena/fallo', TYPES.String, (b) => {
+    const error = runner()?.inyectarFallo(decodeString(b));
+    if (error) console.warn(`/darsena/fallo: ${error}`);
+  });
 }

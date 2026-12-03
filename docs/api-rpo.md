@@ -34,12 +34,36 @@ Recetas:
 | `/caza/imu` | `sensor_msgs/Imu` | 200 Hz | IMU MEMS: ruido blanco, sesgo inicial y paseo del sesgo |
 | `/caza/tof` | `sensor_msgs/Range` | 50 Hz | ToF en el morro (alcance 1,2 m), σ 3 mm; `inf` si no ve nada |
 | `/acople` | `std_msgs/Bool` | al cambiar | `true` cuando la sonda entra en el puerto (< 1,2 cm) con menos de 5 cm/s de velocidad relativa |
-| `/clock` | `rosgraph_msgs/Clock` | 50 Hz | Tiempo de simulación (los nodos usan `use_sim_time`) |
+| `/clock` | `rosgraph_msgs/Clock` | 50 Hz | Tiempo de simulación (los nodos usan `use_sim_time`). En órbita salía a 5 Hz hasta el hito 7 |
 
 ## Modo orbital
 - Marco de Hill del objetivo, que es el origen: x radial (hacia fuera), y a lo largo de la órbita, z normal.
 - Órbita circular de 400 km (n = 1,13·10⁻³ rad/s), sin gravedad y con la aceleración de Clohessy-Wiltshire aplicada en cada paso.
 - El caza empieza 3 m por detrás en V-bar, mirando al objetivo, y tiene 6 GDL.
 
-## Ejemplo
-`ejemplos/rpo/acoplar.py`: guiado en dos fases (punto de espera a 12 cm y aproximación final a 2 cm/s) con válvulas todo/nada y la rueda para el rumbo. Acopla en la mesa en 14,5 s y en órbita, sin cambiar nada, en 85 s.
+## Órbita «de verdad» (escena `orbita_real`, hito 7)
+La misma API, y además:
+- El objetivo sigue una órbita propagada (la de la Estación Espacial: 400 km, 51,6°) con J2, arrastre, presión de radiación solar y sombra cónica de la Tierra. El caza se mueve con la aceleración relativa exacta (sin linealizar), con su propio arrastre y su propia radiación.
+- **Propelente**: 0,2 kg de CO₂ (Isp 45 s): cada válvula abierta gasta 0,45 g/s. La masa y la inercia del caza bajan, y sin propelente las válvulas no empujan.
+- **Rueda**: se satura a 600 rad/s (en ese sentido ya no da par).
+- **Giróscopo**: mide el giro inercial (el del caza en LVLH más el del propio LVLH, n = 1,13·10⁻³ rad/s).
+- **Cámara de navegación** en el morro (`/camera/image_raw`), con la luz del Sol y la sombra de la Tierra.
+
+| Topic | Tipo | Frecuencia | Modelo de error |
+|---|---|---|---|
+| `/caza/star_tracker` | `geometry_msgs/QuaternionStamped` (marco `eci`: cuerpo → inercial) | 5 Hz | 5″ en los ejes cruzados y 40″ en el de visión (+z del caza); nada si el Sol está a menos de 30° del eje |
+| `/caza/sol` | `geometry_msgs/Vector3Stamped` (marco `caza`, unitario) | 10 Hz | 0,5° por eje; campo de ±60° alrededor de +z; nada en sombra |
+| `/caza/magnetometro` | `sensor_msgs/MagneticField` [T] (marco `caza`) | 10 Hz | Dipolo inclinado de IGRF; 100 nT de ruido y 300 nT de sesgo por eje |
+| `/caza/gnss` | `nav_msgs/Odometry` (marco `eci`: posición y velocidad) | 1 Hz | 5 m y 5 cm/s por eje; 0,2 s de latencia (sello = instante de la medida) |
+| `/caza/propelente` | `std_msgs/Float32` [kg] | 1 Hz | — |
+
+| Orden | Tipo | Significado |
+|---|---|---|
+| `/caza/magnetopar` | `geometry_msgs/Vector3` | Dipolo de los magnetopares en el cuerpo [A·m²], saturado a ±0,2. Par = m × B (unos 6 µN·m como mucho: para desaturar la rueda poco a poco) |
+| `/darsena/fallo` | `std_msgs/String` | Fallo programado en tiempo simulado (en cualquier escena): `en 30 valvula 2 abierta`, `valvula 2 cerrada`, `rueda parada`, `imu sesgo z 0.01`, `sensor gnss perdido` (`imu`, `star_tracker`, `sol`, `magnetometro`, `gnss`, `camara`, `tof`), `limpiar` |
+
+## Ejemplos
+- `ejemplos/rpo/acoplar.py`: guiado en dos fases (punto de espera a 12 cm y aproximación final a 2 cm/s) con válvulas todo/nada y la rueda para el rumbo. Funciona sin cambios en la mesa, en la órbita de Hill y en `orbita_real`.
+- `ejemplos/rpo/acoplar_fdir.py` (`ejecutar.cmd acople-fallo`): el mismo guiado con una válvula que se queda abierta. Detecta el fallo con el acelerómetro, aísla la válvula con el giróscopo, deja abierta la válvula pareja que anula su fuerza y su par, y sigue con un reparto de válvulas sin par. Si el propelente baja de la reserva, aborta.
+
+Parejas que se anulan (misma línea de acción, sentidos opuestos): 0↔2, 1↔3, 4↔6, 5↔7.

@@ -170,7 +170,7 @@ Lo aprendido:
 - **rclpy no sirve para 1 kHz.** Los controladores rápidos de ejemplo van en C++.
 - En el hito 0, «1,00×» era una media: por dentro el bucle iba a lotes de 16 ms.
 
-## Hito 7 · Espacio de verdad
+## Hito 7 · Espacio de verdad: superado
 - **Propagador orbital no lineal** (RK4/RK45 en tiempo de simulación) con J2, resistencia atmosférica (atmósfera exponencial), presión de radiación solar y eclipse (cilíndrico y cónico). Movimiento relativo por diferencia de dos órbitas, frente a CW, para ver dónde falla la aproximación lineal.
 - **Dinámica de actitud** con ruedas de reacción (saturación y desaturación), magnetopares y pares de gradiente de gravedad.
 - **Propelente**: la masa y la inercia cambian al gastarlo; se registran Δv y consumo.
@@ -182,8 +182,44 @@ Lo aprendido:
 |---|---|
 | Propagador con solo dos cuerpos frente a Kepler | < 1 m tras 10 órbitas |
 | Deriva del nodo por J2 | coincide con la fórmula analítica (±1 %) |
-| Movimiento relativo no lineal frente a CW a 100 m | diferencia < 1 cm en una órbita; crece con la distancia como se espera |
+| Movimiento relativo no lineal frente a CW a 100 m | diferencia < 1 cm en una órbita; crece con la distancia como se espera (ver resultado: la física da 1,4 cm) |
 | Ejemplo `acople-orbita` con propelente y fallo de válvula | el guiado lo detecta y acopla, o aborta de forma segura |
+
+### Resultado: superado
+
+Hecho (`src/core/espacio/`, escena `orbita_real`):
+- **Propagador** (`orbita.ts`): dos cuerpos, J2, arrastre (atmósfera exponencial por tramos de Vallado, girando con la Tierra), presión de radiación con sombra cilíndrica o cónica (umbra y penumbra) y posición del Sol (Astronomical Almanac). RK4 de paso fijo, conversiones de Kepler y deriva analítica del nodo.
+- **Movimiento relativo exacto** (`relativo.ts`): marco LVLH con su velocidad angular (incluida la componente fuera del plano por J2) y su derivada; a_rel = R·(a_caza − a_obj) − ω̇×p − 2ω×v − ω×(ω×p). MuJoCo integra el caza en LVLH con esa aceleración en vez de la de CW.
+- **Entorno** (`entorno.ts`): hora sidérea y campo magnético (dipolo inclinado de IGRF-14).
+- **Sensores espaciales** (`sensores.ts`), cada uno con su modelo de error y su test estadístico: star tracker, sensor solar, magnetómetro y GNSS orbital. Por ROS: `/caza/star_tracker`, `/caza/sol`, `/caza/magnetometro`, `/caza/gnss` (ver [`api-rpo.md`](api-rpo.md)).
+- **Actitud**: par de gradiente de gravedad, magnetopares (`/caza/magnetopar`, m × B) y rueda saturada a 600 rad/s. El giróscopo mide el giro inercial.
+- **Propelente**: 0,2 kg de CO₂ con Isp 45 s; la masa y la inercia del caza bajan en MuJoCo; sin propelente no hay empuje. Se registran Δv y consumo; `/caza/propelente`.
+- **Cámara de navegación** en el morro del caza, con la luz del Sol en su dirección real (LVLH) y la sombra de la Tierra.
+- **Fallos** (`src/core/fallos.ts`), en todas las escenas: válvula atascada abierta o cerrada, rueda parada, salto en el sesgo del giróscopo y sensor perdido. Se programan en tiempo simulado (repetibles) por ROS (`/darsena/fallo`), desde la página o desde un test.
+- **FDIR de ejemplo** (`ejemplos/rpo/acoplar_fdir.py`, `ejecutar.cmd acople-fallo`): calibra el sesgo del acelerómetro, detecta una válvula que no obedece (residuo de aceleración persistente 0,5 s frente a la orden en vigor en el instante de cada medida), la aísla con el signo del giro no explicado, abre la válvula pareja que anula su fuerza y su par, y sigue con el reparto sin par que mejor da la fuerza pedida. Aborta si el propelente baja de la reserva.
+- **`/clock` a 50 Hz** en todas las escenas (en órbita, con pasos de 20 ms, salía a 5 Hz: los temporizadores de ROS con tiempo simulado no podían ir más rápido, y el control de `acoplar.py` iba a 5 Hz en vez de a 20 Hz).
+
+| Prueba | Resultado |
+|---|---|
+| Dos cuerpos con RK4 (h = 2 s) frente a Kepler, 10 órbitas, e = 0,01 | **0,28 mm** ✓ (objetivo < 1 m) |
+| Deriva del nodo por J2 (órbita de la Estación, un día) | −5,0089°/día frente a −5,0023°/día analíticos: **0,13 %** ✓ |
+| Relativo exacto en LVLH frente a dos órbitas propagadas en ECI (J2, arrastre y radiación de cada uno), 100 m, una órbita | **3 mm** ✓ |
+| No lineal frente a CW, órbita circular, a 0,1 · 1 · 10 km, una órbita | 1,39 cm · 1,39 m · 138 m: crece con el cuadrado de la distancia y es exactamente la deriva de segundo orden 3π·x₀²/a ✓ (el «< 1 cm» del plan era una estimación; la física da 1,4 cm) |
+| Sensores (20 000 muestras) | star tracker 5″/40″, sensor solar 0,5°, magnetómetro 100 nT y GNSS 5 m / 5 cm/s, todos a ±5 %; sesgos y latencia como en el modelo ✓ |
+| Campo magnético a 400 km | 24,7 µT en el ecuador magnético y el doble sobre los polos ✓ |
+| Escena `orbita_real` (`tests/orbita_real.test.ts`) | ṁ = F/(Isp·g₀) por válvula; sin propelente solo queda Coriolis; giróscopo inercial = n; star tracker < 1′ con el Sol a 77°; fallos programados; rueda saturada; repetible bit a bit ✓ |
+| `ejecutar.cmd acople-real` (órbita «de verdad», sin fallos) | acopla ✓ |
+| `ejecutar.cmd acople-fallo`: válvula 5 (lateral) atascada a los 12 s | la aísla en < 1 s y **acopla** con 0,10–0,17 kg de propelente ✓ |
+| La válvula 2 (eje de aproximación) atascada a los 8 s | la aísla bien; con fuerzas en diagonal no consigue la aproximación final y **aborta de forma segura** al llegar a la reserva (0,03 kg) ✓ |
+| La válvula 2 atascada a los 25 s (en la aproximación final) | la aísla y acopla |
+
+Lo aprendido:
+- **Las falsas alarmas del FDIR** venían del sesgo del acelerómetro (0,02 m/s²), de comparar cada medida con la última orden en vez de con la que actuaba cuando se tomó y de los roces con el objetivo (impulsos cortos). Se arreglan con calibración, historial de órdenes y persistencia.
+- **Con una válvula suelta en un eje aparece un par** de 0,014 N·m que satura la rueda en unos segundos; hay que elegir combinaciones de válvulas sin par.
+- **Coriolis se nota**: a 2,7 m/s en LVLH son 6·10⁻³ m/s².
+- **Los sensores de MuJoCo** leídos tras `mj_step` dan el estado del principio del paso.
+- **Un `/acople` que no cuadra con el guiado** (llegaba alguno de una simulación anterior) se ignora: solo vale en la aproximación final.
+- El lazo de actitud del caza con ros2_control (pendiente del hito 6) no se hace: ros2_control está pensado para articulaciones y el caza (válvulas todo/nada, rueda, IMU, star tracker) encaja mejor con topics.
 
 ## Hito 8 · RL y Monte Carlo
 - **Interfaz Gymnasium** en Python (`darsena_gym`) sobre N simulaciones sin interfaz en paralelo (procesos de Node o `worker_threads`) conectadas por Zenoh. `reset(seed)` y `step(action)` en lockstep.

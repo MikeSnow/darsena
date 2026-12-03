@@ -2,7 +2,7 @@
 # Parte ROS de cada ejemplo (la llama ejecutar.cmd desde Windows). Espera al puente y a Dársena y lanza el ejemplo.
 set -eo pipefail
 cd "$(dirname "$0")/.."
-EJEMPLO="${1:?uso: ejecutar_wsl.sh <imu|eco|nav2|nav2-ackermann|brazo|acople|acople-orbita|control|lazo-1khz>}"
+EJEMPLO="${1:?uso: ejecutar_wsl.sh <imu|eco|nav2|nav2-ackermann|brazo|acople|acople-orbita|acople-real|acople-fallo|control|lazo-1khz>}"
 set +u
 source /opt/ros/jazzy/setup.bash
 set -u
@@ -34,7 +34,8 @@ case "$EJEMPLO" in
     until grep -q "relevo listo" /tmp/darsena_moveit.log 2>/dev/null && grep -q "You can start planning now" /tmp/darsena_moveit.log; do sleep 1; done
     python3 ejemplos/brazo/coger.py || RES=$?
     ;;
-  acople | acople-orbita) python3 ejemplos/rpo/acoplar.py || RES=$? ;;
+  acople | acople-orbita | acople-real) python3 ejemplos/rpo/acoplar.py || RES=$? ;;
+  acople-fallo) python3 ejemplos/rpo/acoplar_fdir.py "en 12 valvula 5 abierta" || RES=$? ;;
   control)
     # topic_based_ros2_control se compila aparte (puente/instalar_wsl.sh, SOLO=control)
     set +u

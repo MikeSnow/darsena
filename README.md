@@ -29,7 +29,7 @@ npm run headless   # la misma simulación sin navegador, conectada a ROS 2
 - **Lo más rápido posible**: sin esperar a nada, para pruebas.
 
 Para lazos rápidos con ROS usa el modo sin interfaz (Node): su jitter es de centésimas de ms. En el navegador la física va a 1,00× igual, pero el planificador del Worker mete parones de varios ms (ver [hito 6](docs/hitos.md)).
-Escenas: robot diferencial, coche Ackermann 1:10, cuadricóptero, brazo de 6 GDL con pinza (cargado desde URDF), laboratorio RPO (mesa de aire y órbita con Hill) y cuadrúpedo. Se conduce con <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o las flechas; el dron, además, con <kbd>R</kbd>/<kbd>F</kbd> (subir y bajar) y <kbd>Q</kbd>/<kbd>E</kbd> (de lado).
+Escenas: robot diferencial, coche Ackermann 1:10, cuadricóptero, brazo de 6 GDL con pinza (cargado desde URDF), laboratorio RPO (mesa de aire, órbita con Hill y órbita «de verdad» con J2, arrastre, Sol, propelente y sensores espaciales) y cuadrúpedo. Se conduce con <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o las flechas; el dron, además, con <kbd>R</kbd>/<kbd>F</kbd> (subir y bajar) y <kbd>Q</kbd>/<kbd>E</kbd> (de lado).
 
 ## Puente ROS 2 (opcional)
 1. Una sola vez, en WSL. No hace falta la contraseña de `sudo`: la primera parte entra como root.
@@ -59,6 +59,7 @@ Ejemplos por separado (en WSL, con `source /opt/ros/jazzy/setup.bash` y `export 
 - `bash ejemplos/nav2/lanzar.sh [diferencial|ackermann]` + `python3 ejemplos/nav2/ir_a.py 2.0 -1.0`: Nav2 con SLAM. El coche usa Smac Hybrid-A\* y Regulated Pure Pursuit.
 - `ros2 launch ejemplos/brazo/moveit.launch.py` + `python3 ejemplos/brazo/coger.py`: MoveIt 2 coge el cubo de la mesa (escena «brazo»).
 - `python3 ejemplos/rpo/acoplar.py`: acoplamiento con válvulas todo/nada y rueda de reacción, en la mesa de aire o en órbita (API en [`docs/api-rpo.md`](docs/api-rpo.md), la misma que la del robot real del subproyecto 04-robot-rpo).
+- `python3 ejemplos/rpo/acoplar_fdir.py "en 12 valvula 5 abierta"`: acoplamiento en `orbita_real` con una válvula atascada: detección, aislamiento y recuperación del fallo.
 - `python3 ejemplos/eco.py` + `npm run e2e`: mide la latencia del puente. Resultado de referencia: ≈ 0,9 ms por sentido.
 - `ros2 launch ejemplos/control/control.launch.py` + `python3 ejemplos/control/mover.py`: ros2_control a 500 Hz con `topic_based_ros2_control` y un `joint_trajectory_controller` (escena «brazo», `--js-hz 500`).
 - `ros2 run darsena_lazo lazo`: controlador en C++ que responde a cada `/joint_states` con un `/joint_commands` del mismo sello; Dársena mide la latencia del lazo (escena «brazo», `--dt 0.001 --js-hz 1000`). Hay una versión en Python (`ejemplos/lazo/lazo_1khz.py`), didáctica: rclpy no aguanta bien 1 kHz.
@@ -71,6 +72,7 @@ Dársena es un submódulo de [Próxima](https://github.com/MikeSnow/proxima-acad
 ## Estructura
 - `src/core/`: simulador (`sim.ts`), sensores, ruido, escenas MJCF, grabación y repetición.
 - `src/ros/`: CDR, mensajes ROS 2, convenciones de `rmw_zenoh` y puente.
+- `src/core/espacio/`: mecánica orbital (fuerzas, RK4, Kepler), movimiento relativo exacto en LVLH, entorno (Sol, sombra, campo magnético), sensores espaciales y la escena `orbita_real`. `src/core/fallos.ts`: inyección de fallos.
 - `src/tiempo/`: bucle de tiempo real paso a paso, lockstep, jitter y latencia del lazo.
 - `src/worker.ts` (física en segundo plano), `src/camara.worker.ts` (cámara renderizada, aparte para no frenar la física) y `src/main.ts` (vista Three.js).
 - `src/local/servidor.ts`: servidor local con aislamiento y API del puente (`darsena.cmd`).

@@ -44,17 +44,19 @@ export function buildScene(geoms: GeomInfo[]) {
   THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x070d1c);
-  scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 1.1));
+  const cielo = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 1.1);
+  scene.add(cielo);
   const sun = new THREE.DirectionalLight(0xffffff, 1.4);
   sun.position.set(3, -2, 6);
   scene.add(sun);
+  const luces = { cielo, sol: sun };
   const meshes = geoms.map((g) => {
     const m = geomMesh(g) ?? new THREE.Mesh();
     m.matrixAutoUpdate = false;
     scene.add(m);
     return m;
   });
-  return { scene, meshes };
+  return { scene, meshes, luces };
 }
 
 /** Coloca cada malla con las posiciones (xpos) y rotaciones (xmat, fila mayor) de MuJoCo. */

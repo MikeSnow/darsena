@@ -55,14 +55,24 @@ export class Imu extends Periodic<ImuSample> {
     this.g = new InertialNoise(spec.gyroNoise, rng.fork(`${spec.gyro}/g`));
     this.a = new InertialNoise(spec.accelNoise, rng.fork(`${spec.accel}/a`));
   }
+  /** Giro que se suma a la verdad de MuJoCo (p. ej. el del marco LVLH, que gira: el giróscopo mide el inercial). */
+  giroExtra: (() => ArrayLike<number>) | null = null;
   get gyroBias() {
     return this.g.bias;
+  }
+  /** Fallo: salto brusco en el sesgo de un eje del giróscopo [rad/s]. */
+  saltoSesgo(eje: number, valor: number) {
+    this.g.bias[eje] += valor;
   }
   get accelBias() {
     return this.a.bias;
   }
   protected sample(sim: Sim) {
     const gyro = sim.sensor(this.spec.gyro);
+    if (this.giroExtra) {
+      const e = this.giroExtra();
+      for (let i = 0; i < 3; i++) gyro[i] += e[i];
+    }
     const accel = sim.sensor(this.spec.accel);
     const dt = 1 / this.rate;
     this.g.apply(gyro, dt);

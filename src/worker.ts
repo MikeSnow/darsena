@@ -20,7 +20,8 @@ export type ToWorker =
   | { t: 'experimento'; sinCamara: boolean; sinVista: boolean }
   | { t: 'bench'; steps: number }
   | { t: 'ros'; url: string | null }
-  | { t: 'grabar'; on: boolean };
+  | { t: 'grabar'; on: boolean }
+  | { t: 'fallo'; texto: string };
 
 export type FromWorker =
   | { t: 'loaded'; geoms: GeomInfo[]; actuators: string[]; dt: number }
@@ -93,7 +94,8 @@ function pedirFoto(r: SimRunner) {
   const xpos = Float64Array.from(s.data.geom_xpos as Float64Array);
   const xmat = Float64Array.from(s.data.geom_xmat as Float64Array);
   const R = s.siteMat('camara');
-  camara?.postMessage({ t: 'foto', stamp: s.time, xpos, xmat, p: s.sitePos('camara'), R, escena: camEscena } as ACamara, [xpos.buffer, xmat.buffer]);
+  const luz = r.lab?.espacio?.luz();
+  camara?.postMessage({ t: 'foto', stamp: s.time, xpos, xmat, p: s.sitePos('camara'), R, escena: camEscena, luz } as ACamara, [xpos.buffer, xmat.buffer]);
 }
 
 /** Un paso de física con sensores, ROS y la cámara renderizada (10 Hz de tiempo simulado). */
@@ -136,7 +138,10 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
       else post({ t: 'csv', text: runner.stopRecording(), scene: runner.scene });
     } else if (m.t === 'ctrl') for (const [k, v] of Object.entries(m.values)) runner?.sim.setCtrl(k, v);
     else if (m.t === 'twist') runner?.setCommand({ v: m.v, w: m.w });
-    else if (m.t === 'experimento') Object.assign(experimento, { sinCamara: m.sinCamara, sinVista: m.sinVista });
+    else if (m.t === 'fallo') {
+      const error = runner?.inyectarFallo(m.texto);
+      if (error) post({ t: 'error', msg: error });
+    } else if (m.t === 'experimento') Object.assign(experimento, { sinCamara: m.sinCamara, sinVista: m.sinVista });
     else if (m.t === 'speed') {
       bucle.velocidad = m.speed;
       bucle.pausado = m.paused;

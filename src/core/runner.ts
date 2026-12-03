@@ -6,9 +6,10 @@ import { ForceTorque, Gps, Imu, Lidar, MEMS_IMU, Touch, WRIST_FT } from './senso
 import { ackermannArena, armTable, diffDriveRoom, quadArena, quadrupedBench } from './scenes';
 import { BRAZO_URDF } from './robots/brazo';
 import { TrajectoryFollower } from './trajectory';
-import { mesaRpo, orbitaRpo, RpoLab, valvulasPara } from './rpo';
+import { mesaRpo, orbitaReal, orbitaRpo, RpoLab, valvulasPara } from './rpo';
+import { Fallos } from './fallos';
 import { Command, STOP, Vehicle, vehicleFor } from './vehicles';
-import { encodeFloat32, encodeWrenchStamped, encodeBool, encodePoseStamped, encodeRange, encodeClock, encodeJointState, TrajectoryPoint, encodeImu, encodeLaserScan, encodeNavSatFix, encodeOdometry, encodeTf, Tf, toTime, TYPES } from '../ros/msgs';
+import { encodeMagneticField, encodeQuaternionStamped, encodeVector3Stamped, encodeFloat32, encodeWrenchStamped, encodeBool, encodePoseStamped, encodeRange, encodeClock, encodeJointState, TrajectoryPoint, encodeImu, encodeLaserScan, encodeNavSatFix, encodeOdometry, encodeTf, Tf, toTime, TYPES } from '../ros/msgs';
 
 export const SCENES: Record<string, () => string> = {
   diferencial: () => diffDriveRoom(),
@@ -17,6 +18,7 @@ export const SCENES: Record<string, () => string> = {
   brazo: () => armTable(BRAZO_URDF),
   mesa_rpo: () => mesaRpo(),
   orbita_rpo: () => orbitaRpo(),
+  orbita_real: () => orbitaReal(),
   cuadrupedo: () => quadrupedBench(),
 };
 
@@ -53,7 +55,9 @@ export class SimRunner {
   /** Mensajes publicados en la frontera de control actual (lockstep), por si hay que reenviarlos. */
   private frontera: { topic: string; type: string; payload: Uint8Array; t: number }[] = [];
   /** Registro CSV de medidas junto a su verdad (para practicar estimación fuera de línea), o null si no se graba. */
-  private registro: string[] | null = null
+  private registro: string[] | null = null;
+  /** Fallos inyectados (por ROS, la interfaz o un test), programados en tiempo simulado. */
+  readonly fallos: Fallos
 
   private constructor(
     readonly sim: Sim,
@@ -66,7 +70,9 @@ export class SimRunner {
     private readonly gps: Gps | null,
     private readonly ft: ForceTorque | null = null,
     private readonly tacto: Touch[] = [],
+    fallos = new Fallos(),
   ) {
+    this.fallos = fallos;
     // marcos fijos de los sensores respecto a base_link, sacados de los sites de la escena
     const rel = (site: string) => {
       const p = sim.sitePos(site);
@@ -104,12 +110,16 @@ export class SimRunner {
       ? new Lidar({ site: 'lidar', body: 'robot', rate: 10, beams: 360, fov: 2 * Math.PI, layers: [0], rangeMin: 0.08, rangeMax: 12, sigma: 0.01, dropout: 0.02, resolution: 0.001 }, rng.fork('lidar'))
       : null;
     const gps = sim.sensors.has('gps') ? new Gps({ pos: 'gps', rate: 5, sigmaH: 0.5, sigmaV: 1.0, tau: 30, sigmaBias: 1.0, latency: 0.1 }, rng.fork('gps')) : null;
-    const lab = sim.bodies.has('caza') ? new RpoLab(sim, rng.fork('rpo'), sim.joints.has('caza_x') ? 'mesa' : 'orbita') : null;
+    const fallos = new Fallos();
+    const lab = sim.bodies.has('caza') ? new RpoLab(sim, rng.fork('rpo'), sim.joints.has('caza_x') ? 'mesa' : 'orbita', { fallos, espacio: scene === 'orbita_real' }) : null;
     const ft = sim.sensors.has('fuerza_muneca') ? new ForceTorque({ force: 'fuerza_muneca', torque: 'par_muneca', ...WRIST_FT }, rng.fork('ft')) : null;
     const tacto = ['tacto_izq', 'tacto_der']
       .filter((n) => sim.sensors.has(n))
       .map((n) => new Touch({ sensor: n, rate: 100, relNoise: 0.05, floorNoise: 0.02, threshold: 0.1, resolution: 0.01 }, rng.fork(n)));
-    return new SimRunner(sim, scene, vehicleFor(sim, rng.fork('vehiculo')), lab, imu, lidar, gps, ft, tacto);
+    const runner = new SimRunner(sim, scene, vehicleFor(sim, rng.fork('vehiculo')), lab, imu, lidar, gps, ft, tacto, fallos);
+    // en órbita «de verdad», el giróscopo mide el giro inercial: el del caza en LVLH más el del propio LVLH
+    if (imu && lab?.espacio) imu.giroExtra = () => lab.espacio!.giroMarco();
+    return runner;
   }
 
   /** Mando desde el teclado o la interfaz. */
@@ -208,6 +218,22 @@ export class SimRunner {
     this.mandoRos();
   }
 
+  /** Programa un fallo (texto, ver fallos.ts). Devuelve el error si no se entiende. */
+  inyectarFallo(texto: string): string | null {
+    try {
+      this.fallos.programar(texto, this.sim.time);
+      return null;
+    } catch (e) {
+      return (e as Error).message;
+    }
+  }
+
+  /** Dipolo de los magnetopares del caza (escena orbita_real) [A·m², cuerpo]. */
+  setMagnetopar(m: ArrayLike<number>) {
+    if (this.lab?.espacio) this.lab.espacio.magnetopar = [m[0], m[1], m[2]];
+    this.mandoRos();
+  }
+
   /** Rueda de reacción del caza desde ROS (/caza/rueda). */
   setRosWheel(v: number) {
     if (this.lab) this.lab.rueda = v;
@@ -225,13 +251,14 @@ export class SimRunner {
     for (let k = 0; k < n; k++) {
       if (this.cmdFromRos && s.time - this.lastCmd > CMD_TIMEOUT) this.cmd = STOP;
       this.vehicle?.apply(s, this.cmd);
+      for (const f of this.fallos.actualizar(s.time)) if (f.tipo === 'sesgo_imu') this.imu?.saltoSesgo(f.eje, f.valor);
       this.lab?.aplicar();
       const targets = this.follower.sample(s.time);
       if (targets) for (const [n, q] of targets) if (s.actuators.has(n)) s.setCtrl(n, q);
       s.step();
       const im = this.imu?.poll(s);
       if (im) this.row(im.stamp, 'imu', [...im.value.gyro, ...im.value.accel], [...s.sensor('giro'), ...s.sensor('acel')]);
-      if (im) this.publish(this.lab ? '/caza/imu' : '/imu', TYPES.Imu, encodeImu({ stamp: toTime(im.stamp), frame: 'imu_link', gyro: im.value.gyro, accel: im.value.accel, gyroCov: 1e-6, accelCov: 1e-4 }), im.stamp);
+      if (im && !this.fallos.perdido('imu')) this.publish(this.lab ? '/caza/imu' : '/imu', TYPES.Imu, encodeImu({ stamp: toTime(im.stamp), frame: 'imu_link', gyro: im.value.gyro, accel: im.value.accel, gyroCov: 1e-6, accelCov: 1e-4 }), im.stamp);
       const w = this.ft?.poll(s);
       if (w) {
         this.row(w.stamp, 'fuerza_par', [...w.value.force, ...w.value.torque], [...s.sensor('fuerza_muneca'), ...s.sensor('par_muneca')]);
@@ -281,14 +308,22 @@ export class SimRunner {
           }
           if (o.tipo === 'pose') this.publish(o.topic, TYPES.PoseStamped, encodePoseStamped({ stamp: st, frame: this.lab.modo === 'mesa' ? 'mesa' : 'lvlh', p: o.p!, q: o.q! }), o.stamp);
           else if (o.tipo === 'tof') this.publish(o.topic, TYPES.Range, encodeRange({ stamp: st, frame: 'tof', fov: 0.44, min: 0.02, max: 1.2, range: o.range! }), o.stamp);
-          else this.publish(o.topic, TYPES.Bool, encodeBool(!!o.acoplado), o.stamp);
+          else if (o.tipo === 'acople') this.publish(o.topic, TYPES.Bool, encodeBool(!!o.acoplado), o.stamp);
+          // sensores espaciales (escena orbita_real); el cuaternión de ROS va como x, y, z, w
+          else if (o.tipo === 'cuaternion') this.publish(o.topic, TYPES.QuaternionStamped, encodeQuaternionStamped({ stamp: st, frame: 'eci', q: [o.q[1], o.q[2], o.q[3], o.q[0]] }), o.stamp);
+          else if (o.tipo === 'vector') this.publish(o.topic, TYPES.Vector3Stamped, encodeVector3Stamped({ stamp: st, frame: 'caza', v: o.v }), o.stamp);
+          else if (o.tipo === 'magnetico') this.publish(o.topic, TYPES.MagneticField, encodeMagneticField({ stamp: st, frame: 'caza', b: o.v, varianza: 1e-14 }), o.stamp);
+          else if (o.tipo === 'gnss') this.publish(o.topic, TYPES.Odometry, encodeOdometry({ stamp: st, frame: 'eci', child: 'caza', p: o.r, q: [0, 0, 0, 1], v: o.vel, w: [0, 0, 0], poseVar: 25, twistVar: 0.0025 }), o.stamp);
+          else if (o.tipo === 'escalar') this.publish(o.topic, TYPES.Float32, encodeFloat32(o.valor), o.stamp);
         }
       if (this.jointNames.length && s.time + 1e-12 >= this.nextJointState) {
         this.nextJointState += this.jointStatePeriod;
         const js = this.jointNames.map((n) => s.joint(n));
         this.publish('/joint_states', TYPES.JointState, encodeJointState({ stamp: toTime(s.time), names: this.jointNames, position: js.map((j) => j.q), velocity: js.map((j) => j.v), effort: [] }), s.time);
       }
-      if (Math.round(s.time / s.dt) % 10 === 0) this.publish('/clock', TYPES.Clock, encodeClock(toTime(s.time)), s.time);
+      // /clock a 50 Hz sea cual sea el paso (antes, cada 10 pasos: 5 Hz en órbita, con pasos de 20 ms, y los
+      // temporizadores de ROS con tiempo simulado no podían ir más rápido que eso)
+      if (Math.round(s.time / s.dt) % Math.max(1, Math.round(0.02 / s.dt)) === 0) this.publish('/clock', TYPES.Clock, encodeClock(toTime(s.time)), s.time);
     }
   }
 

@@ -80,7 +80,9 @@ class Acople(Node):
         self.caza = m
 
     def al_acoplar(self, m):
-        if m.data and not self.acoplado:
+        # solo vale en la aproximación final: un /acople que llegue antes (p. ej. de una simulación anterior)
+        # no cuadra con el estado del guiado y se ignora
+        if m.data and not self.acoplado and self.fase == 2:
             self.acoplado = True
             self.get_logger().info('¡ACOPLADO!')
 
