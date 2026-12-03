@@ -152,7 +152,7 @@ Hecho:
 |---|---|
 | RTF, Node, diferencial con lidar, 30 s | 1,000 |
 | RTF, Edge, diferencial con cámara y lidar, 60 s | 1,000 (0,9997 en la primera versión) |
-| RTF, Edge, cuadrúpedo con cámara, 10 min | RTF_10MIN |
+| RTF, Edge, cuadrúpedo con cámara, 10 min (ventana visible) | **0,99998** de media ✓ · jitter p99 3,8 ms, máx. 6,8 ms · 0 resincronizaciones |
 | Jitter del paso, Node (sin interfaz) | p50 0,01 ms · **p99 0,06–0,13 ms** · máx. 2,2–2,6 ms ✓ |
 | Jitter del paso, Edge, pestaña visible | p50 0,01 ms · **p99 4,1 ms** · máx. 15 ms ✗ |
 | Jitter del paso, Edge, antes de sacar la cámara del Worker | p99 23 ms · máx. 61 ms |
