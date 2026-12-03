@@ -3,12 +3,14 @@
 // Además, una pequeña API para ver y arrancar el puente ROS desde la página.
 //   npm run local [-- --puerto 5190 --sin-navegador --gpu-integrada]
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
-import { appendFile, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { añadir } from '../modelos/anadir';
 import '../modelos/lectorNode';
 import { validarEscenario } from '../escenarios/escenario';
 import { correrEscenario } from '../control/escenario';
 import { spawn, execFile } from 'node:child_process';
-import { extname, join, normalize, resolve } from 'node:path';
+import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { puertoAbierto as puertoAbiertoEn, urlPuente } from '../ros/url';
 
 const arg = (name: string, def: string) => {
@@ -94,6 +96,41 @@ async function api(req: IncomingMessage, res: ServerResponse, ruta: string) {
       if (t) fichas.push(JSON.parse(t));
     }
     return json(res, fichas);
+  }
+  if (ruta === '/api/modelos/anadir' && req.method === 'POST') {
+    // modelo propio soltado en la página (hito 17): sus ficheros (carpeta o URDF/xacro/SDF/MJCF con mallas) a una
+    // carpeta temporal y `añadir`, como `npm run modelo -- añadir`
+    const trozos: Buffer[] = [];
+    let total = 0;
+    for await (const t of req) {
+      total += (t as Buffer).length;
+      if (total > 200 * 1024 * 1024) return json(res, { error: 'más de 200 MB' }, 413);
+      trozos.push(t as Buffer);
+    }
+    let cuerpo: { nombre?: string; ficheros?: { ruta: string; datos: string }[] };
+    try {
+      cuerpo = JSON.parse(Buffer.concat(trozos).toString('utf8'));
+    } catch {
+      return json(res, { error: 'no es JSON válido' }, 400);
+    }
+    const id = String(cuerpo.nombre ?? '').toLowerCase().replace(/\.(urdf\.xacro|xacro|urdf|sdf|xml)$/i, '').replace(/[^a-z0-9_]/g, '_').replace(/^_+|_+$/g, '');
+    if (!id || !cuerpo.ficheros?.length) return json(res, { error: 'faltan el nombre o los ficheros' }, 400);
+    const base = await mkdtemp(join(tmpdir(), 'darsena-modelo-'));
+    const carpeta = join(base, id);
+    try {
+      for (const f of cuerpo.ficheros) {
+        const destino = resolve(carpeta, f.ruta);
+        if (!destino.startsWith(carpeta)) return json(res, { error: `ruta no válida: ${f.ruta}` }, 400);
+        await mkdir(dirname(destino), { recursive: true });
+        await writeFile(destino, Buffer.from(f.datos, 'base64'));
+      }
+      const r = await añadir(carpeta, { id });
+      return json(res, { ficha: r.ficha, articulaciones: r.articulaciones, actuadores: r.actuadores });
+    } catch (e) {
+      return json(res, { error: String((e as Error).message ?? e) }, 400);
+    } finally {
+      await rm(base, { recursive: true, force: true });
+    }
   }
   if (ruta === '/api/sensores') {
     // catálogo de sensores (para colocar sensores en los escenarios)

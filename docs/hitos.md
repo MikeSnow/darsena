@@ -555,13 +555,18 @@ Hecho (`src/escenarios/`, `src/view/gestor.ts`):
 | Recarga en caliente con Nav2 en marcha (6 rondas) | `/clock` nunca va hacia atrás (de 10,2 s sigue hasta 35,2 s); `bt_navigator`, `controller_server` y `planner_server` siguen vivos ✓ |
 | Traspaso de estado (test) | pose, velocidad y odometría idénticas; los sellos siguen el reloj de antes ✓ |
 
+Añadido en el hito 17 (probado en el navegador):
+- **Colocar arrastrando**: con «colocar», un clic deja el elemento encima de lo que se pinche (para subir un brazo a una mesa), y arrastrar lo mueve en el plano de su base, con un aro bajo el puntero. Mayúsculas + arrastrar mueve lo más cercano en 3D a donde se pinche: el UR5e se mueve sobre la mesa (sigue a 0,75 m) y la mesa no se toca.
+- **Objetos del mundo editables**: caja, esfera, cilindro o cápsula; medidas, masa (vacía: fijo) y pose; añadir, colocar y quitar.
+- **Modelos nuevos soltándolos en la vista**: su carpeta, o su URDF, xacro, SDF o MJCF con las mallas. El servidor los añade a la biblioteca (`POST /api/modelos/anadir`, el mismo `añadir` que `npm run modelo`, con el validador) y, si hay un escenario abierto, entran donde se soltaron. Con un URDF de dos eslabones, el validador corrige la inercia rota del dedo y lo avisa en la página.
+
 Arreglado de paso:
 - **El ejemplo de Nav2 salía con código 129**: `lanzar.sh` hace `kill 0` al salir y mataba también al script que lo lanzó. Ahora va en su propio grupo de procesos (`setsid`).
 - **Quedaban nodos de Nav2 y SLAM vivos** de una ronda para la siguiente, y dos Nav2 a la vez se pisan el mapa. Ahora se limpian al empezar y al acabar (SIGTERM, espera y SIGKILL).
 
 Pendiente para el hito 17:
 - **Nav2 no siempre llega a (2,2; 1,5)**: en unas 9 rondas, con recarga y sin ella, falla 1 de cada 3 (el planificador no encuentra camino desde unos 0,6 m del origen); cuando llega, tarda de 13 a 72 s (en el goal 2, 11 s).
-- **Colocar arrastrando** (ahora es con un clic) y editar los objetos primitivos del mundo desde la página.
+- ~~Colocar arrastrando y editar los objetos primitivos del mundo desde la página~~: hecho en el hito 17 (ver abajo).
 
 ## Hito 15 · Sensores por hoja de datos: hecho
 - **Catálogo de sensores** (`sensores/*.json`), con los parámetros de su hoja de datos. El sensor genérico de cada tipo lee esos parámetros; no hace falta código por modelo.
