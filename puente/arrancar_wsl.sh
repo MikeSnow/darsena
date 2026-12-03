@@ -9,6 +9,11 @@ WS_PORT="${DARSENA_WS_PORT:-10000}"
 set +u; source /opt/ros/jazzy/setup.bash; set -u   # el setup de ROS usa variables sin definir
 export RMW_IMPLEMENTATION=rmw_zenoh_cpp
 
+if grep -qE "[:.]$WS_PORT([^0-9]|$)" <<<"$(ss -ltn 2>/dev/null)"; then   # sin tubería: con pipefail, grep -q cortaría a ss
+  echo "El puente ya está en marcha (ws://localhost:$WS_PORT). Para pararlo: pkill -f zenohd"
+  exit 0
+fi
+
 cleanup() { kill 0 2>/dev/null || true; }
 trap cleanup EXIT INT TERM
 
