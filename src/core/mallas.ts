@@ -127,10 +127,15 @@ export function leerMalla(nombre: string, datos: Uint8Array): Malla {
 }
 
 /** <mesh> de MJCF en línea, con escala. */
+/** Caras a partir de las que una malla de colisión se considera pesada (hito 17): se choca con una envolvente simplificada. */
+export const CARAS_COLISION_MAX = 5000;
+
 export function mallaMjcf(nombre: string, m: Malla, escala: [number, number, number] = [1, 1, 1]): string {
   const vs: string[] = [];
   for (let i = 0; i < m.vertices.length; i += 3) vs.push(`${+(m.vertices[i] * escala[0]).toFixed(6)} ${+(m.vertices[i + 1] * escala[1]).toFixed(6)} ${+(m.vertices[i + 2] * escala[2]).toFixed(6)}`);
-  return `<mesh name="${nombre}" vertex="${vs.join(' ')}" face="${Array.from(m.caras).join(' ')}"/>`;
+  // malla pesada: MuJoCo la dibuja entera y choca con su envolvente convexa de 64 vértices como mucho
+  const hull = m.caras.length / 3 > CARAS_COLISION_MAX ? ' maxhullvert="64"' : '';
+  return `<mesh name="${nombre}" vertex="${vs.join(' ')}" face="${Array.from(m.caras).join(' ')}"${hull}/>`;
 }
 
 /** STL binario de una malla (para generar piezas de ejemplo y para los tests). */

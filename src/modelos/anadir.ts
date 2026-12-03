@@ -3,7 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { Categoria, Ficha } from './biblioteca';
-import { validarUrdf } from './validar';
+import { validarMallas, validarUrdf } from './validar';
+import { leerMalla, type Malla } from '../core/mallas';
 import { guardarFicha } from './descarga';
 import { SimRunner } from '../core/runner';
 
@@ -52,6 +53,10 @@ export async function añadir(ruta: string, o: OpcionesAñadir = {}): Promise<{ 
     });
     writeFileSync(join(destino, rel), urdf);
     avisos = validarUrdf(urdf).avisos;
+    // mallas de colisión pesadas
+    const mallas: Record<string, Malla> = {};
+    for (const f of ficheros) if (/\.(stl|obj|glb)$/i.test(f)) mallas[f] = leerMalla(f, new Uint8Array(readFileSync(join(destino, f))));
+    avisos.push(...validarMallas(urdf, mallas));
   }
   const ficha: Ficha = {
     id,

@@ -4,7 +4,11 @@
 //   - tensores de inercia que no son físicos: no definidos positivos o sin cumplir la desigualdad triangular
 //     (I1 + I2 ≥ I3); MuJoCo ni los compila, y otros motores los integran y divergen;
 //   - inercias ridículamente pequeñas para su masa (radio de giro < 1 mm: típicas de URDF con «1e-9» de relleno);
-//   - modelos que parecen estar en milímetros (eslabones de decenas de metros).
+//   - modelos que parecen estar en milímetros (eslabones de decenas de metros);
+//   - ejes de inercia cambiados: la geometría es claramente larga en un eje y el momento menor no está en él
+//     (típico al exportar de un CAD con otro eje «arriba»); se permutan los momentos para que encajen;
+//   - mallas de colisión pesadas (> 5000 caras): se choca con su envolvente convexa simplificada (maxhullvert).
+import { CARAS_COLISION_MAX, type Malla } from '../core/mallas';
 // Lo que no es físico se sustituye por la inercia de una caja maciza que envuelve las colisiones del eslabón (o, si
 // no hay, de una esfera de agua de esa masa): no es exacta, pero es estable y del orden correcto.
 
@@ -38,6 +42,21 @@ export function valoresPropios(m: number[][]): number[] {
     }
   }
   return [a[0][0], a[1][1], a[2][2]].sort((x, y) => x - y);
+}
+
+/** Mallas de colisión pesadas de un URDF (las que urdf.ts simplifica): un aviso por malla. */
+export function validarMallas(urdf: string, mallas: Record<string, Malla>): string[] {
+  const avisos: string[] = [];
+  for (const link of urdf.match(/<link\b[\s\S]*?<\/link>/g) ?? []) {
+    const nombre = atr(link, 'name');
+    for (const c of link.match(/<collision[\s\S]*?<\/collision>/g) ?? []) {
+      const ruta = /<mesh[^>]*filename="([^"]+)"/.exec(c)?.[1];
+      const m = ruta ? (mallas[ruta] ?? mallas[ruta.split(/[\\/]/).pop()!]) : undefined;
+      const caras = m ? m.caras.length / 3 : 0;
+      if (caras > CARAS_COLISION_MAX) avisos.push(`${nombre}: malla de colisión ${ruta} con ${caras} caras: se choca con su envolvente convexa de 64 vértices (se dibuja entera)`);
+    }
+  }
+  return avisos;
 }
 
 /** Tamaño (x, y, z) de la caja que envuelve las colisiones primitivas de un eslabón, o null. */
@@ -102,6 +121,27 @@ export function validarUrdf(urdf: string): Validacion {
     } else if (l[0] < minimo) {
       avisos.push(`${nombre}: inercia demasiado pequeña para ${masa} kg (${l[0].toExponential(2)} kg·m²: radio de giro < 1 mm)`);
       cambiar = true;
+    }
+    // ejes cambiados: con la inercia diagonal, en el marco del eslabón y una caja de colisión alargada (×2), el
+    // momento menor tiene que estar en el eje largo
+    const diagonal = Math.abs(I[0][1]) + Math.abs(I[0][2]) + Math.abs(I[1][2]) < 1e-12;
+    const sinGiro = !/<origin[^>]*rpy="[^"]*[1-9]/.test(ine[1]);
+    const caja = cajaColisiones(link);
+    if (!cambiar && diagonal && sinGiro && caja) {
+      const orden = [0, 1, 2].sort((a, b) => caja[b] - caja[a]);
+      const largo = orden[0];
+      const d = [I[0][0], I[1][1], I[2][2]];
+      const menor = d.indexOf(Math.min(...d));
+      if (caja[largo] > 2 * caja[orden[1]] && menor !== largo && d[menor] < 0.9 * d[largo]) {
+        const ejes = 'xyz';
+        // los momentos, del menor al mayor, a los ejes de la caja del más largo al más corto
+        const nuevo = [0, 0, 0];
+        const momentos = [...d].sort((a, b) => a - b);
+        orden.forEach((eje, k) => (nuevo[eje] = momentos[k]));
+        avisos.push(`${nombre}: ejes de inercia cambiados: la colisión es larga en ${ejes[largo]} pero el momento menor está en ${ejes[menor]}; se permutan (${nuevo.map((v) => v.toExponential(2)).join(', ')} kg·m²)`);
+        const iNuevo = `<inertia ixx="${nuevo[0]}" ixy="0" ixz="0" iyy="${nuevo[1]}" iyz="0" izz="${nuevo[2]}"/>`;
+        return link.replace(ine[0], ine[0].replace(iTag, iNuevo));
+      }
     }
     if (!cambiar) return link;
     // caja maciza que envuelve las colisiones, o esfera de agua de esa masa
