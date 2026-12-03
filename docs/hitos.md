@@ -677,12 +677,12 @@ Lo aprendido:
 - **Con los dedos del URDF de ROS más anchos que los de la pinza simulada**, un roce en la escena de planificación deja el brazo en un estado de partida en colisión y MoveIt ya no planifica nada: hace falta un margen en la escena (la mesa y la caja, algo más bajas), como con un robot real.
 - **Soltar las piezas desde arriba en el centro de la caja** las hace rebotar y salir: cada una en su hueco, bajando en línea recta.
 
-## Hito 17 · Lo que suele fallar en Gazebo: hecho (menos el hardware en el lazo, que necesita el robot de 04)
+## Hito 17 · Lo que suele fallar en Gazebo: hecho
 - **Arranque**: escena con un UR5e y una cámara en < 2 s; ningún plugin que compilar.
 - **Estabilidad de contactos**: ajustes por tipo de contacto (agarre, ruedas, patas) y detección de penetraciones o energía que crece, con aviso.
 - **Puente automático**: sin ficheros de puente; los topics, sus tipos y sus QoS salen de las fichas de modelos y sensores.
 - **Depuración**: vista de marcos TF, centros de masa, inercias, contactos y fuerzas; pausa y paso a paso desde ROS (servicios `/darsena/pausa`, `/darsena/paso`).
-- **Deudas del goal 2**: la RGB-D a 30 Hz en la GPU dedicada, y el modo espejo en vivo y el hardware en el lazo cuando exista el robot de 04.
+- **Deudas del goal 2**: la RGB-D a 30 Hz en la GPU dedicada y el modo espejo en vivo. El hardware en el lazo con el robot de 04 queda fuera: Dársena es el simulador, no los proyectos de hardware.
 
 | Criterio | Objetivo |
 |---|---|
@@ -740,7 +740,7 @@ Hecho:
 
 Antes de la telemetría y del par, el mismo ejemplo daba una mediana de 15,5 cm. La rueda da unos 5 rad/s² al caza: 20 ms de error en el instante de una orden, o un par de válvulas sin modelar, son grados de rumbo en pocos segundos, y en lazo cerrado el controlador lo amplifica.
 
-Pendiente: el **hardware en el lazo**. El robot de 04 no existe: el proyecto no ha empezado, el firmware está vacío y no hay ESP32 ni piezas. Cuando exista, el firmware tiene que cumplir `api-rpo.md`, telemetría de actuadores incluida. Con eso, el espejo funciona sin cambios contra la mesa real (`npm run espejo` sin `--robot-simulado`).
+**Fuera de alcance: el hardware en el lazo con el robot de 04.** Dársena es un simulador: un Gazebo con sus fallos arreglados, que funcione en Windows y sea más útil. No depende de los proyectos de hardware de la estación. La parte de simulador está hecha y probada con un robot sustituto: el espejo en vivo, la telemetría `/caza/actuadores` de `api-rpo.md` y la paridad `entorno:=sim|real` (MoveIt mueve el UR5e en el URSim). Si algún día existe el robot y su firmware cumple `api-rpo.md`, se conecta sin cambios.
 
 Lo aprendido:
 - **La penetración de una pinza casi nunca está en las almohadillas**: estaba en el mecanismo de los dedos, que roza la pieza si entra demasiado, y en la palma, que la empuja hacia arriba al levantarla. Hay que ajustar el contacto de todo lo que puede tocar la pieza, no solo de lo que debería tocarla.
