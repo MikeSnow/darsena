@@ -1,8 +1,9 @@
 // Vista de Dársena: Three.js dibuja lo que calcula el Worker; aquí solo hay interfaz y teclado.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { FromWorker, GeomInfo, ToWorker } from './worker';
-import { DEFAULT_CAMERA, RenderedCamera } from './view/camera';
+import type { FromWorker, ToWorker } from './worker';
+import { drawPixels } from './view/camera';
+import { geomMesh } from './view/meshes';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
@@ -32,47 +33,10 @@ const scanGeom = new THREE.BufferGeometry();
 const scanPts = new THREE.Points(scanGeom, new THREE.PointsMaterial({ color: 0xf59e0b, size: 0.04 }));
 scene.add(scanPts);
 
-function geomMesh(g: GeomInfo): THREE.Mesh | null {
-  const [a, b, c] = g.size;
-  let geo: THREE.BufferGeometry;
-  switch (g.type) {
-    case 0: // plano
-      geo = new THREE.PlaneGeometry(2 * (a || 10), 2 * (b || 10));
-      break;
-    case 2:
-      geo = new THREE.SphereGeometry(a, 24, 16);
-      break;
-    case 3: // cápsula: eje z local
-      geo = new THREE.CapsuleGeometry(a, 2 * b, 8, 16).rotateX(Math.PI / 2);
-      break;
-    case 4:
-      geo = new THREE.SphereGeometry(1, 24, 16).scale(a, b, c);
-      break;
-    case 5:
-      geo = new THREE.CylinderGeometry(a, a, 2 * b, 24).rotateX(Math.PI / 2);
-      break;
-    case 6:
-      geo = new THREE.BoxGeometry(2 * a, 2 * b, 2 * c);
-      break;
-    default:
-      return null;
-  }
-  const [r, gg, bb, al] = g.rgba;
-  const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(r, gg, bb), transparent: al < 1, opacity: al, roughness: 0.7 });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.matrixAutoUpdate = false;
-  return mesh;
-}
-
 // ---------- mensajes del Worker
 let lastScan: Float32Array | null = null;
-// cámara del robot: se renderiza a 10 Hz con distorsión y ruido, se muestra en el panel y se publica en ROS
-const rcam = new RenderedCamera(DEFAULT_CAMERA);
+// la cámara del robot la renderiza el Worker (10 Hz de tiempo simulado); aquí solo se muestra
 const camCtx = $<HTMLCanvasElement>('camara').getContext('2d')!;
-let camPose: { p: number[]; R: number[] } | null = null;
-let simTime = 0;
-let lastCapture = -1;
-let rosOn = false;
 let robotPose: THREE.Matrix4 | null = null;
 worker.onmessage = (e: MessageEvent<FromWorker>) => {
   const m = e.data;
@@ -97,15 +61,14 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
       robotPose = new THREE.Matrix4().compose(new THREE.Vector3(...m.robot.p), new THREE.Quaternion(x, y, z, w), new THREE.Vector3(1, 1, 1));
     } else robotPose = null;
     lastScan = m.scan;
-    camPose = m.cam;
-    simTime = m.time;
-    rosOn = !!m.ros;
     $('t').textContent = `${m.time.toFixed(2)} s`;
     $('hz').textContent = `${Math.round(m.physHz)} Hz`;
     $('rtf').textContent = `${m.rtf.toFixed(2)}×`;
     $('ros').textContent = m.ros
       ? `conectado · ${m.ros.hashes} tipos conocidos · ${m.ros.sent} enviados · ${m.ros.received} recibidos${m.ros.pending.length ? ` · esperando hash de: ${m.ros.pending.map((p) => p.split('::')[3].replace(/_$/, '')).join(', ')}` : ''}`
       : 'sin conectar';
+  } else if (m.t === 'camera') {
+    drawPixels(camCtx, m.width, m.height, m.pixels);
   } else if (m.t === 'bench') {
     $('bench').textContent = `${m.steps} pasos en ${m.ms.toFixed(0)} ms → ${Math.round(m.hz)} Hz`;
   } else if (m.t === 'error') {
@@ -164,23 +127,8 @@ function resize() {
     camera.updateProjectionMatrix();
   }
 }
-function captureCamera() {
-  if (!camPose || simTime - lastCapture < 0.1) return;
-  lastCapture = simTime;
-  scanPts.visible = false; // el barrido del lidar no lo ve la cámara
-  rcam.setPose(camPose.p, camPose.R);
-  rcam.capture(renderer, scene);
-  rcam.draw(camCtx);
-  if (rosOn) {
-    const c = rcam.m;
-    const rgb = rcam.rgb();
-    worker.postMessage({ t: 'image', stamp: simTime, width: c.width, height: c.height, rgb, fx: c.fx, fy: c.fy, cx: c.cx, cy: c.cy, dist: [...c.dist] } satisfies ToWorker, [rgb.buffer]);
-  }
-}
-
 renderer.setAnimationLoop(() => {
   resize();
-  captureCamera();
   teleop();
   updateScan();
   controls.update();

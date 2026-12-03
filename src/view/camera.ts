@@ -127,11 +127,11 @@ export class RenderedCamera {
     return out;
   }
 
-  /** Pinta la última imagen en un canvas 2D (ventana de vista previa). */
-  draw(ctx: CanvasRenderingContext2D) {
-    const { width: w, height: h } = this.m;
-    const img = ctx.createImageData(w, h);
-    for (let y = 0; y < h; y++) img.data.set(this.pixels.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
-    ctx.putImageData(img, 0, 0);
-  }
+}
+
+/** Pinta píxeles RGBA de WebGL (fila 0 abajo) en un canvas 2D (vista previa). */
+export function drawPixels(ctx: CanvasRenderingContext2D, w: number, h: number, pixels: Uint8Array) {
+  const img = ctx.createImageData(w, h);
+  for (let y = 0; y < h; y++) img.data.set(pixels.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
+  ctx.putImageData(img, 0, 0);
 }

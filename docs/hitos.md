@@ -33,16 +33,12 @@ Problemas resueltos por el camino:
 - El `setup.bash` de ROS no admite `set -u`.
 - `add-apt-repository universe` estropeaba los repos planos de `sources.list`. Se ha quitado: en Ubuntu 24.04 universe ya viene activado.
 
-## Hito 1 · Núcleo: casi completo
-Hecho:
+## Hito 1 · Núcleo: superado
 - Mundo y física determinista, con grabación y repetición comprobadas con huellas.
 - IMU con modelo de error, `/clock` y `/tf`.
 - Cámara de marcadores con distorsión, rolling shutter y latencia.
-- Cámara renderizada: Three.js a 320×240 con distorsión de Brown-Conrady y ruido aplicados en un shader. Se publica en `/camera/image_raw` y `/camera/camera_info` (`plumb_bob`).
+- Cámara renderizada en el Worker (`OffscreenCanvas` + Three.js): 320×240 con distorsión de Brown-Conrady y ruido aplicados en un shader, a 10 Hz de tiempo simulado. Sigue a 9,8 Hz aunque la pestaña no esté visible. Se publica en `/camera/image_raw` y `/camera/camera_info` (`plumb_bob`).
 - Ejemplo ROS 2 (`ejemplos/sesgo_imu.py`) probado de extremo a extremo.
-
-Falta:
-- La cámara renderizada se dibuja en el bucle de animación de la página, y Chrome lo ralentiza cuando la pestaña no está visible: unos 0,6 Hz en segundo plano frente a 10 Hz en primer plano. Hay que moverla al Worker con `OffscreenCanvas`.
 
 ## Hitos 2–5
 Pendientes. El robot diferencial con lidar, odometría y GPS ya existe como base del hito 2.
