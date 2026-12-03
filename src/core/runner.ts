@@ -2,13 +2,13 @@
 // interfaz (Node). No depende del DOM ni de Three.js.
 import { Sim } from './sim';
 import { Rng } from './rng';
-import { Gps, Imu, Lidar, MEMS_IMU } from './sensors';
+import { ForceTorque, Gps, Imu, Lidar, MEMS_IMU, Touch, WRIST_FT } from './sensors';
 import { ackermannArena, armTable, diffDriveRoom, quadArena, quadrupedBench } from './scenes';
 import { BRAZO_URDF } from './robots/brazo';
 import { TrajectoryFollower } from './trajectory';
 import { mesaRpo, orbitaRpo, RpoLab, valvulasPara } from './rpo';
 import { Command, STOP, Vehicle, vehicleFor } from './vehicles';
-import { encodeBool, encodePoseStamped, encodeRange, encodeClock, encodeJointState, TrajectoryPoint, encodeImu, encodeLaserScan, encodeNavSatFix, encodeOdometry, encodeTf, Tf, toTime, TYPES } from '../ros/msgs';
+import { encodeFloat32, encodeWrenchStamped, encodeBool, encodePoseStamped, encodeRange, encodeClock, encodeJointState, TrajectoryPoint, encodeImu, encodeLaserScan, encodeNavSatFix, encodeOdometry, encodeTf, Tf, toTime, TYPES } from '../ros/msgs';
 
 export const SCENES: Record<string, () => string> = {
   diferencial: () => diffDriveRoom(),
@@ -55,6 +55,8 @@ export class SimRunner {
     private readonly imu: Imu | null,
     private readonly lidar: Lidar | null,
     private readonly gps: Gps | null,
+    private readonly ft: ForceTorque | null = null,
+    private readonly tacto: Touch[] = [],
   ) {
     // marcos fijos de los sensores respecto a base_link, sacados de los sites de la escena
     const rel = (site: string) => {
@@ -93,7 +95,11 @@ export class SimRunner {
       : null;
     const gps = sim.sensors.has('gps') ? new Gps({ pos: 'gps', rate: 5, sigmaH: 0.5, sigmaV: 1.0, tau: 30, sigmaBias: 1.0, latency: 0.1 }, rng.fork('gps')) : null;
     const lab = sim.bodies.has('caza') ? new RpoLab(sim, rng.fork('rpo'), sim.joints.has('caza_x') ? 'mesa' : 'orbita') : null;
-    return new SimRunner(sim, scene, vehicleFor(sim, rng.fork('vehiculo')), lab, imu, lidar, gps);
+    const ft = sim.sensors.has('fuerza_muneca') ? new ForceTorque({ force: 'fuerza_muneca', torque: 'par_muneca', ...WRIST_FT }, rng.fork('ft')) : null;
+    const tacto = ['tacto_izq', 'tacto_der']
+      .filter((n) => sim.sensors.has(n))
+      .map((n) => new Touch({ sensor: n, rate: 100, relNoise: 0.05, floorNoise: 0.02, threshold: 0.1, resolution: 0.01 }, rng.fork(n)));
+    return new SimRunner(sim, scene, vehicleFor(sim, rng.fork('vehiculo')), lab, imu, lidar, gps, ft, tacto);
   }
 
   /** Mando desde el teclado o la interfaz. */
@@ -151,6 +157,18 @@ export class SimRunner {
       const im = this.imu?.poll(s);
       if (im) this.row(im.stamp, 'imu', [...im.value.gyro, ...im.value.accel], [...s.sensor('giro'), ...s.sensor('acel')]);
       if (im) this.publish(this.lab ? '/caza/imu' : '/imu', TYPES.Imu, encodeImu({ stamp: toTime(im.stamp), frame: 'imu_link', gyro: im.value.gyro, accel: im.value.accel, gyroCov: 1e-6, accelCov: 1e-4 }), im.stamp);
+      const w = this.ft?.poll(s);
+      if (w) {
+        this.row(w.stamp, 'fuerza_par', [...w.value.force, ...w.value.torque], [...s.sensor('fuerza_muneca'), ...s.sensor('par_muneca')]);
+        this.publish('/ft_muneca', TYPES.WrenchStamped, encodeWrenchStamped({ stamp: toTime(w.stamp), frame: 'mano', force: w.value.force, torque: w.value.torque }), w.stamp);
+      }
+      for (const t of this.tacto) {
+        const m = t.poll(s);
+        if (!m) continue;
+        const lado = t === this.tacto[0] ? 'izq' : 'der';
+        this.row(m.stamp, `tacto_${lado}`, [m.value], s.sensor(`tacto_${lado}`));
+        this.publish(`/pinza/tacto_${lado}`, TYPES.Float32, encodeFloat32(m.value), m.stamp);
+      }
       const sc = this.lidar?.poll(s);
       if (sc) {
         this.lastScan = sc.value.ranges;

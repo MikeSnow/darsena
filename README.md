@@ -4,7 +4,7 @@ Simulador de robótica y RPO que corre en el navegador. Usa física MuJoCo compi
 
 Quiere resolver lo que suele fallar con Gazebo:
 - **Conexión con ROS**: ROS 2 con `rmw_zenoh`. El navegador habla Zenoh directamente, sin descubrimiento DDS ni multicast, y por tanto sin los problemas de red de Windows y WSL.
-- **Sensores realistas**: cada sensor tiene un modelo de error explícito, configurable y reproducible con una semilla. Hay IMU (ruido blanco, sesgo que deriva, sesgo inicial), GPS (error correlado de Gauss-Markov y latencia), lidar (ruido, ecos perdidos, cuantización), cámara de marcadores (intrínsecos, distorsión de Brown-Conrady, rolling shutter, latencia) y odometría (error de escala y deslizamiento).
+- **Sensores realistas**: cada sensor tiene un modelo de error explícito, configurable y reproducible con una semilla. Hay IMU (ruido blanco, sesgo que deriva, sesgo inicial), GPS (error correlado de Gauss-Markov y latencia), fuerza/par en la muñeca (deriva del cero, ruido y saturación), tacto en los dedos (ruido proporcional y umbral), lidar (ruido, ecos perdidos, cuantización), cámara de marcadores (intrínsecos, distorsión de Brown-Conrady, rolling shutter, latencia) y odometría (error de escala y deslizamiento).
 - **Instalación**: para simular basta un navegador. El puente ROS es opcional y se instala con un solo script en WSL.
 - **Estabilidad y repetibilidad**: la física avanza con paso fijo en un Web Worker y es determinista bit a bit. Se puede grabar, repetir y comprobar con huellas que la repetición es exacta.
 
@@ -27,13 +27,13 @@ Escenas: robot diferencial, coche Ackermann 1:10, cuadricóptero, brazo de 6 GDL
 2. Arrancar el puente: doble clic en `puente\arrancar.cmd`.
 3. En Dársena, pulsa «Conectar con zenohd».
 
-Dársena publica `/clock`, `/imu`, `/scan`, `/gps/fix`, `/odom`, `/tf` y `/camera/*`, y escucha `/cmd_vel` (`Twist` o `TwistStamped`). En el dron, `/cmd_vel` lleva vx, vy, vz y la velocidad de guiñada.
+Dársena publica `/clock`, `/imu`, `/scan`, `/gps/fix`, `/odom`, `/tf`, `/camera/*`, `/joint_states`, `/ft_muneca` y `/pinza/tacto_*`, y escucha `/cmd_vel` (`Twist` o `TwistStamped`). En el dron, `/cmd_vel` lleva vx, vy, vz y la velocidad de guiñada.
 
 `rmw_zenoh` solo entrega un mensaje si su clave lleva el hash exacto del tipo (RIHS01). Dársena aprende esos hashes de los tokens de presencia de los nodos ROS. Por eso un topic empieza a publicarse cuando hay al menos un nodo ROS que lo usa: por ejemplo, cualquier nodo con `use_sim_time` hace que se publique `/clock`. El panel indica qué tipos siguen esperando su hash.
 
 **Un solo comando desde Windows** por ejemplo. Arranca el puente si hace falta, Dársena sin interfaz con la escena adecuada y la parte ROS:
 ```
-ejemplos\ejecutar.cmd imu | nav2 | nav2-ackermann | brazo | acople | acople-orbita
+ejemplos\ejecutar.cmd latencia | imu | nav2 | nav2-ackermann | brazo | acople | acople-orbita
 ```
 
 Ejemplos por separado (en WSL, con `source /opt/ros/jazzy/setup.bash` y `export RMW_IMPLEMENTATION=rmw_zenoh_cpp`):

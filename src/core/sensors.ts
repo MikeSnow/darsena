@@ -295,3 +295,78 @@ export class WheelOdometry extends Periodic<{ x: number; y: number; th: number; 
     return { stamp: sim.time, value: { x: this.x, y: this.y, th: this.th, v, w } };
   }
 }
+
+// ---------------------------------------------------------------- Fuerza / par y tacto
+export interface ForceTorqueSpec {
+  /** Sensores MuJoCo <force> y <torque> en el mismo site. */
+  force: string;
+  torque: string;
+  rate: number;
+  forceNoise: AxisNoise;
+  torqueNoise: AxisNoise;
+  /** Saturación (rango de medida) [N] y [N·m]. */
+  forceRange: number;
+  torqueRange: number;
+}
+/** Valores típicos de un sensor F/T de muñeca pequeño (galgas): ~0,05 N de ruido a 500 Hz y deriva lenta del cero. */
+export const WRIST_FT: Omit<ForceTorqueSpec, 'force' | 'torque'> = {
+  rate: 500,
+  forceNoise: { white: 2e-3, biasWalk: 2e-3, biasInit: 0.05 },
+  torqueNoise: { white: 1e-4, biasWalk: 1e-4, biasInit: 2e-3 },
+  forceRange: 50,
+  torqueRange: 2,
+};
+export interface WrenchSample {
+  force: Float64Array;
+  torque: Float64Array;
+}
+export class ForceTorque extends Periodic<WrenchSample> {
+  private f: InertialNoise;
+  private t: InertialNoise;
+  constructor(
+    private readonly spec: ForceTorqueSpec,
+    rng: Rng,
+  ) {
+    super(spec.rate);
+    this.f = new InertialNoise(spec.forceNoise, rng.fork(`${spec.force}/f`));
+    this.t = new InertialNoise(spec.torqueNoise, rng.fork(`${spec.torque}/t`));
+  }
+  protected sample(sim: Sim) {
+    const force = sim.sensor(this.spec.force);
+    const torque = sim.sensor(this.spec.torque);
+    const dt = 1 / this.rate;
+    this.f.apply(force, dt);
+    this.t.apply(torque, dt);
+    const sat = (v: Float64Array, r: number) => v.forEach((x, i) => (v[i] = Math.max(-r, Math.min(r, x))));
+    sat(force, this.spec.forceRange);
+    sat(torque, this.spec.torqueRange);
+    return { stamp: sim.time, value: { force, torque } };
+  }
+}
+
+/** Sensor táctil (suma de fuerzas normales en la almohadilla): ruido proporcional, umbral de detección y cuantización. */
+export interface TouchSpec {
+  sensor: string;
+  rate: number;
+  /** Ruido relativo (fracción de la lectura) y ruido de fondo [N]. */
+  relNoise: number;
+  floorNoise: number;
+  /** Por debajo de este valor la almohadilla no detecta nada [N]. */
+  threshold: number;
+  resolution: number;
+}
+export class Touch extends Periodic<number> {
+  constructor(
+    private readonly spec: TouchSpec,
+    private readonly rng: Rng,
+  ) {
+    super(spec.rate);
+  }
+  protected sample(sim: Sim) {
+    const s = this.spec;
+    const verdad = sim.sensor(s.sensor)[0];
+    let v = verdad * (1 + s.relNoise * this.rng.gauss()) + s.floorNoise * this.rng.gauss();
+    v = v < s.threshold ? 0 : quantize(v, s.resolution);
+    return { stamp: sim.time, value: v };
+  }
+}
