@@ -135,6 +135,10 @@ $<HTMLSelectElement>('reloj').onchange = (e) => {
   send({ t: 'reloj', modo: v === 'eco' ? 'real' : (v as 'real' | 'lockstep' | 'rapido'), eco: v === 'eco', periodo: 0.002 });
   $('lockstep-nota').hidden = v !== 'lockstep';
 };
+$('fallo-btn').onclick = () => {
+  const texto = $<HTMLInputElement>('fallo').value.trim();
+  if (texto) send({ t: 'fallo', texto });
+};
 $('bench-btn').onclick = () => send({ t: 'bench', steps: 20000 });
 let grabando = false;
 $('grabar-btn').onclick = () => {
@@ -207,6 +211,7 @@ function encuadrar(escena: string) {
   const vistas: Record<string, [number[], number[]]> = {
     mesa_rpo: [[-0.55, -0.75, 0.8], [0, 0, 0]],
     orbita_rpo: [[-2.5, -5.5, 3], [0, -1.5, 0]],
+    orbita_real: [[-2.5, -5.5, 3], [0, -1.5, 0]],
     brazo: [[1.3, -1.1, 1.2], [0.3, 0, 0.55]],
     dron: [[-4, -6, 4], [0, 0, 1]],
     ackermann: [[-4, -5, 4], [0, 0, 0.2]],

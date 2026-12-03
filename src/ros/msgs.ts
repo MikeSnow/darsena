@@ -30,6 +30,11 @@ export const TYPES = {
   UInt16: 'std_msgs::msg::dds_::UInt16_',
   Float32: 'std_msgs::msg::dds_::Float32_',
   JointTrajectory: 'trajectory_msgs::msg::dds_::JointTrajectory_',
+  QuaternionStamped: 'geometry_msgs::msg::dds_::QuaternionStamped_',
+  Vector3Stamped: 'geometry_msgs::msg::dds_::Vector3Stamped_',
+  Vector3: 'geometry_msgs::msg::dds_::Vector3_',
+  MagneticField: 'sensor_msgs::msg::dds_::MagneticField_',
+  String: 'std_msgs::msg::dds_::String_',
 } as const;
 export type TypeName = (typeof TYPES)[keyof typeof TYPES];
 
@@ -226,6 +231,39 @@ export function encodeTwistStamped(t: { stamp: Time; frame: string; linear: numb
 export function encodeTwist(t: { linear: number[]; angular: number[] }) {
   return new CdrWriter(56).f64s(t.linear).f64s(t.angular).bytes();
 }
+
+/** geometry_msgs/QuaternionStamped (x, y, z, w). */
+export function encodeQuaternionStamped(m: { stamp: Time; frame: string; q: ArrayLike<number> }) {
+  const w = new CdrWriter(80);
+  header(w, m.stamp, m.frame);
+  return w.f64s(m.q).bytes();
+}
+
+/** geometry_msgs/Vector3Stamped. */
+export function encodeVector3Stamped(m: { stamp: Time; frame: string; v: ArrayLike<number> }) {
+  const w = new CdrWriter(72);
+  header(w, m.stamp, m.frame);
+  return w.f64s(m.v).bytes();
+}
+
+/** sensor_msgs/MagneticField [T], con la covarianza diagonal. */
+export function encodeMagneticField(m: { stamp: Time; frame: string; b: ArrayLike<number>; varianza: number }) {
+  const w = new CdrWriter(160);
+  header(w, m.stamp, m.frame);
+  const c = m.varianza;
+  return w.f64s(m.b).f64s([c, 0, 0, 0, c, 0, 0, 0, c]).bytes();
+}
+
+/** geometry_msgs/Vector3. */
+export function decodeVector3(b: Uint8Array): [number, number, number] {
+  const r = new CdrReader(b);
+  return [r.f64(), r.f64(), r.f64()];
+}
+export const encodeVector3 = (v: ArrayLike<number>) => new CdrWriter(32).f64s(v).bytes();
+
+/** std_msgs/String. */
+export const decodeString = (b: Uint8Array) => new CdrReader(b).str();
+export const encodeString = (s: string) => new CdrWriter(16 + 4 * s.length).str(s).bytes();
 
 /** Lectura de Time/Clock (para pruebas y para el puente). */
 export function decodeClock(b: Uint8Array): Time {

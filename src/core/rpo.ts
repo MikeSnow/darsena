@@ -6,6 +6,8 @@
 
 import type { Sim } from './sim';
 import type { Rng } from './rng';
+import type { Fallos } from './fallos';
+import { EspacioOrbital, OpcionesEspacio, RUEDA_VEL_MAX, SalidaEspacio } from './espacio/laboratorio';
 
 /** Válvulas del caza: posición en el cuerpo [m] y dirección de la fuerza sobre el cuerpo. */
 export const VALVULAS: { pos: [number, number, number]; dir: [number, number, number] }[] = [
@@ -43,7 +45,7 @@ export function valvulasPara(fx: number, fy: number, tz: number, umbral = 0.05):
   return m;
 }
 
-function cazaXml(modo: 'mesa' | 'orbita') {
+function cazaXml(modo: 'mesa' | 'orbita', camaraNav = false) {
   const n = modo === 'mesa' ? 8 : 12;
   const z = modo === 'mesa' ? 0.035 : 0;
   const joint =
@@ -61,7 +63,7 @@ function cazaXml(modo: 'mesa' | 'orbita') {
       <geom name="sonda" type="capsule" fromto="0.075 0 0 0.11 0 0" size="0.006" mass="0.02" rgba="0.9 0.9 0.9 1"/>
       <site name="sonda" pos="0.116 0 0" size="0.004"/>
       <site name="tof" pos="0.075 0 0.01" zaxis="1 0 0"/>
-      <site name="imu" pos="0 0 0"/>
+      <site name="imu" pos="0 0 0"/>${camaraNav ? '\n      <site name="camara" pos="0.08 0 0.035"/>' : ''}
       <site name="marca_caza" pos="0 0 0.031" size="0.03" type="box" rgba="1 1 1 1"/>
       ${sites}
       <!-- la rueda, en el plano de las válvulas: así el empuje pasa por el centro de masas y no hace volcar al caza -->
@@ -120,14 +122,15 @@ export function mesaRpo(dt = 0.002) {
  * Modo orbital: sin gravedad y sin mesa; el caza (6 GDL, 12 válvulas) se mueve en el marco de Hill del objetivo
  * (x radial, y a lo largo de la órbita, z normal). La aceleración de Hill se aplica en cada paso (OrbitalHill).
  */
-export function orbitaRpo(dt = 0.02) {
-  return `<mujoco model="orbita_rpo">
+export function orbitaRpo(dt = 0.02, real = false) {
+  // «real»: la cámara va en el morro del caza (navegación relativa, con la luz del Sol); si no, cenital a 6 m
+  return `<mujoco model="${real ? 'orbita_real' : 'orbita_rpo'}">
   <compiler angle="radian"/>
   <option timestep="${dt}" integrator="RK4" gravity="0 0 0"><flag contact="enable"/></option>
   <worldbody>
     <light pos="0 0 10" dir="0 0 -1"/>
-    <site name="camara" pos="0 0 6" xyaxes="0 0 -1 0 1 0"/>
-    ${cazaXml('orbita')}
+    ${real ? '' : '<site name="camara" pos="0 0 6" xyaxes="0 0 -1 0 1 0"/>'}
+    ${cazaXml('orbita', real)}
     ${objetivoXml('orbita')}
   </worldbody>
   <actuator>
@@ -144,6 +147,15 @@ export function orbitaRpo(dt = 0.02) {
 </mujoco>`;
 }
 
+/**
+ * Escena orbital «de verdad» (hito 7): la misma que orbitaRpo, pero el objetivo sigue una órbita propagada con J2,
+ * arrastre y radiación, la aceleración relativa es la exacta, el caza gasta propelente y lleva star tracker,
+ * sensor solar, magnetómetro, GNSS y una cámara de navegación en el morro.
+ */
+export function orbitaReal(dt = 0.02) {
+  return orbitaRpo(dt, true);
+}
+
 /** Movimiento medio del objetivo (órbita circular de 400 km). */
 export const N_LEO = Math.sqrt(398600.4418e9 / (6778137 ** 3));
 
@@ -154,7 +166,8 @@ export function hillAccel(p: ArrayLike<number>, v: ArrayLike<number>, n = N_LEO)
 
 // ---------------------------------------------------------------- lógica del laboratorio
 
-export interface RpoSalida {
+export type RpoSalida = SalidaLab | SalidaEspacio;
+export interface SalidaLab {
   topic: string;
   /** Qué publicar: la pose cenital de un cuerpo, la lectura del ToF o el estado de acople. */
   tipo: 'pose' | 'tof' | 'acople';
@@ -178,13 +191,18 @@ export class RpoLab {
   private nextCam = 0;
   private nextTof = 0;
   private readonly cazaId: number;
-  private readonly masa: number;
+  private masa: number;
+  /** Entorno orbital «de verdad» (escena orbita_real), o null con CW / en la mesa. */
+  readonly espacio: EspacioOrbital | null;
 
   constructor(
     private readonly sim: Sim,
     private readonly rng: Rng,
     readonly modo: 'mesa' | 'orbita',
+    opciones: { espacio?: Partial<OpcionesEspacio> | boolean; fallos?: Fallos } = {},
   ) {
+    this.fallos = opciones.fallos ?? null;
+    this.espacio = opciones.espacio && modo === 'orbita' ? new EspacioOrbital(sim, rng.fork('espacio'), opciones.espacio === true ? {} : opciones.espacio) : null;
     this.cazaId = sim.bodies.get('caza')!;
     // masa del caza con todo lo que lleva colgado (rueda, sonda)
     const bm = sim.model.body_mass as Float64Array;
@@ -209,20 +227,45 @@ export class RpoLab {
     this.ultimaOrden = this.sim.time;
   }
 
-  /** Antes de cada paso: válvulas, rueda y, en órbita, la aceleración de Hill. */
+  private readonly fallos: Fallos | null;
+  /** Válvulas que empujaron en el último paso (con fallos y propelente): la verdad, para depurar. */
+  mascaraEfectiva = 0;
+
+  /**
+   * Antes de cada paso: válvulas (con las atascadas y el propelente que quede), rueda (parada o saturada) y, en
+   * órbita, la aceleración relativa (CW o la exacta) y los pares externos.
+   */
   aplicar() {
     const s = this.sim;
     if (this.desdeRos && s.time - this.ultimaOrden > WATCHDOG) this.mascara = 0;
+    let mascara = this.fallos ? this.fallos.mascara(this.mascara) : this.mascara;
+    if (this.espacio) {
+      const r = this.espacio.consumir(mascara, s.dt, EMPUJE, this.masa);
+      mascara = r.mascara;
+      this.masa -= r.dm;
+    }
+    this.mascaraEfectiva = mascara;
     const n = this.modo === 'mesa' ? 8 : 12;
-    for (let i = 0; i < n; i++) s.setCtrl(`valvula_${i}`, (this.mascara >> i) & 1);
-    s.setCtrl('rueda', Math.max(-RUEDA_MAX, Math.min(RUEDA_MAX, this.rueda)));
+    for (let i = 0; i < n; i++) s.setCtrl(`valvula_${i}`, (mascara >> i) & 1);
+    let par = Math.max(-RUEDA_MAX, Math.min(RUEDA_MAX, this.rueda));
+    if (this.fallos?.ruedaParada) par = 0;
+    if (this.espacio) {
+      // rueda saturada: a la velocidad máxima ya no puede acelerar más en ese sentido
+      const w = s.sensor('vel_rueda')[0];
+      if ((w >= RUEDA_VEL_MAX && par > 0) || (w <= -RUEDA_VEL_MAX && par < 0)) par = 0;
+    }
+    s.setCtrl('rueda', par);
     if (this.modo === 'orbita') {
       const xp = s.data.xipos as Float64Array; // centro de masas del cuerpo
       const p = [xp[3 * this.cazaId], xp[3 * this.cazaId + 1], xp[3 * this.cazaId + 2]];
       const v = s.sensor('vel_caza');
-      const a = hillAccel(p, v);
+      const a = this.espacio ? this.espacio.aceleracion(p, v, this.masa) : hillAccel(p, v);
       const f = s.data.xfrc_applied as Float64Array;
       for (let k = 0; k < 3; k++) f[6 * this.cazaId + k] = this.masa * a[k];
+      if (this.espacio) {
+        const tau = this.espacio.pares();
+        for (let k = 0; k < 3; k++) f[6 * this.cazaId + 3 + k] = tau[k];
+      }
     }
   }
 
@@ -235,6 +278,9 @@ export class RpoLab {
   medir(): RpoSalida[] {
     const s = this.sim;
     const out: RpoSalida[] = [];
+    // escena orbital «de verdad»: el objetivo avanza con la física (esto se llama una vez tras cada paso)
+    this.espacio?.avanzar();
+    const perdido = (x: string) => !!this.fallos?.perdido(x);
     if (s.time + 1e-12 >= this.nextCam) {
       this.nextCam += 1 / 30;
       for (const cuerpo of ['caza', 'objetivo']) {
@@ -252,11 +298,15 @@ export class RpoLab {
       }
     }
     // la imagen tarda 50 ms en llegar
-    while (this.cola.length && this.cola[0].stamp <= s.time - 0.05 + 1e-12) out.push(this.cola.shift()!);
+    while (this.cola.length && this.cola[0].stamp <= s.time - 0.05 + 1e-12) {
+      const m = this.cola.shift()!;
+      if (!perdido('camara')) out.push(m);
+    }
     if (s.time + 1e-12 >= this.nextTof) {
       this.nextTof += 1 / 50;
       const r = s.sensor('tof')[0];
-      out.push({ topic: '/caza/tof', tipo: 'tof', stamp: s.time, range: r < 0 ? Infinity : r + 0.003 * this.rng.gauss() });
+      const range = r < 0 ? Infinity : r + 0.003 * this.rng.gauss();
+      if (!perdido('tof')) out.push({ topic: '/caza/tof', tipo: 'tof', stamp: s.time, range });
     }
     // acople: la sonda dentro del puerto (< 1 cm) con poca velocidad relativa
     const d = Math.hypot(...[0, 1, 2].map((k) => s.sensor('pos_sonda')[k] - s.sensor('pos_puerto')[k]));
@@ -268,6 +318,7 @@ export class RpoLab {
       this.acoplado = ahora;
       out.push({ topic: '/acople', tipo: 'acople', stamp: s.time, acoplado: ahora });
     }
+    if (this.espacio) out.push(...this.espacio.medir(perdido));
     return out;
   }
 }

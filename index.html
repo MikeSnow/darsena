@@ -33,6 +33,7 @@
         <option value="brazo">Brazo de 6 GDL con pinza (URDF)</option>
         <option value="mesa_rpo">Laboratorio RPO: mesa de aire</option>
         <option value="orbita_rpo">Laboratorio RPO: órbita (Hill)</option>
+        <option value="orbita_real">Laboratorio RPO: órbita real (J2, arrastre, Sol, sensores)</option>
         <option value="cuadrupedo">Cuadrúpedo (rendimiento)</option>
       </select>
       <p class="nota">Conduce con <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o las flechas. Dron: <kbd>R</kbd>/<kbd>F</kbd> sube y baja, <kbd>Q</kbd>/<kbd>E</kbd> de lado. Arrastra para girar la vista.</p>
@@ -61,6 +62,10 @@
       <p class="nota" id="lockstep-nota" hidden>En lockstep la simulación espera, cada periodo de control (2 ms), un mando de ROS: /cmd_vel, /joint_commands, /caza/valvulas o /caza/rueda.</p>
       <button id="bench-btn">Medir rendimiento (20 000 pasos)</button>
       <div class="stat"><span>prueba</span><span id="bench">—</span></div>
+      <h2>Fallos</h2>
+      <input id="fallo" placeholder="en 30 valvula 2 abierta" />
+      <button id="fallo-btn">Inyectar fallo</button>
+      <p class="nota" id="fallo-nota">valvula &lt;i&gt; abierta|cerrada · rueda parada · imu sesgo z 0.01 · sensor gnss perdido · limpiar. Con «en &lt;t&gt;», en ese instante simulado. También por ROS: /darsena/fallo.</p>
       <h2>Datos</h2>
       <button id="grabar-btn">● Grabar datos (CSV)</button>
       <p class="nota">Cada medida (IMU, GPS, odometría, cámara cenital) junto a su verdad: para practicar estimación en Python.</p>
