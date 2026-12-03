@@ -3,7 +3,12 @@
 //   npm run headless -- --escena diferencial --semilla 1 --ws ws://localhost:10000
 //     [--modo real|lockstep|rapido] [--periodo 0.002] [--velocidad 1] [--duracion 60] [--js-hz 100] [--eco]
 //     [--informe fichero.json] [--sin-ros] [--dt 0.001] [--mcap grabacion.mcap] [--parametros parametros.json]
-import { readFileSync, writeFileSync } from 'node:fs';
+//   npm run headless -- --escenario escenarios/x.json   un escenario v2; si el fichero cambia, se recarga en
+//     caliente (hito 14): /clock, los topics y la pose del robot siguen, así Nav2 o MoveIt no se enteran
+import { readFileSync, watch, writeFileSync } from 'node:fs';
+import { aV2 } from './escenarios/escenario';
+import { traspasar } from './escenarios/recarga';
+import { conDesfase } from './ros/desfase';
 import { aplicar, Parametros } from './gemelo/ajuste';
 import './modelos/lectorNode';
 import { SimRunner, SCENES } from './core/runner';
@@ -18,7 +23,9 @@ const arg = (name: string, def: string) => {
   const i = process.argv.indexOf(`--${name}`);
   return i > 0 ? process.argv[i + 1] : def;
 };
-const scene = arg('escena', 'diferencial');
+const ficheroEscenario = process.argv.includes('--escenario') ? arg('escenario', '') : null;
+const leerEscenario = () => aV2(JSON.parse(readFileSync(ficheroEscenario!, 'utf8')));
+const scene = ficheroEscenario ?? arg('escena', 'diferencial');
 const seed = Number(arg('semilla', '1'));
 // --ws: URL del puente; por defecto, la que responda (localhost o, si WSL dejó de reenviarlo, la IP de WSL)
 const url = process.argv.includes('--ws') ? arg('ws', '') : await urlPuente();
@@ -28,10 +35,10 @@ const modo = arg('modo', 'real') as ModoReloj;
 const periodo = Number(arg('periodo', '0'));
 const jsHz = Number(arg('js-hz', '100'));
 const informe = arg('informe', '');
-if (!SCENES[scene] && !scene.startsWith('modelo:')) throw new Error(`escena desconocida: ${scene} (hay: ${Object.keys(SCENES).join(', ')})`);
+if (!ficheroEscenario && !SCENES[scene] && !scene.startsWith('modelo:')) throw new Error(`escena desconocida: ${scene} (hay: ${Object.keys(SCENES).join(', ')})`);
 if (!['real', 'lockstep', 'rapido'].includes(modo)) throw new Error(`modo desconocido: ${modo} (real, lockstep o rapido)`);
 
-const runner = await SimRunner.create(scene, seed);
+let runner = await SimRunner.create(ficheroEscenario ? leerEscenario() : scene, seed);
 // --parametros: los ajustados a un robot real con `npm run gemelo` (solo mesa_rpo)
 if (process.argv.includes('--parametros')) aplicar(runner, JSON.parse(readFileSync(arg('parametros', ''), 'utf8')) as Parametros);
 // --dt: otro paso de física (p. ej. 1 ms para publicar /joint_states a 1 kHz)
@@ -47,13 +54,42 @@ if (!sinRos) await ros.connect();
 const lazo = new MedidorLazo();
 // --mcap: graba todo lo que se publica (para Foxglove o `ros2 bag play`), haya ROS o no
 const mcap = process.argv.includes('--mcap') ? new GrabadorMcap() : null;
-runner.ros = {
-  publish(topic, type, payload, stampNs) {
-    if (topic === '/joint_states') lazo.publicado(Number(stampNs) / 1e9, performance.now());
-    mcap?.escribir(topic, type, payload, stampNs);
-    return sinRos ? Promise.resolve(false) : ros.publish(topic, type, payload, stampNs);
+// tras una recarga en caliente, los sellos siguen el reloj de antes (relojBase + t)
+const publicador = conDesfase(
+  {
+    publish(topic, type, payload, stampNs) {
+      if (topic === '/joint_states') lazo.publicado(Number(stampNs) / 1e9, performance.now());
+      mcap?.escribir(topic, type, payload, stampNs);
+      return sinRos ? Promise.resolve(false) : ros.publish(topic, type, payload, stampNs);
+    },
   },
-};
+  () => runner.relojBase,
+);
+runner.ros = publicador;
+
+// recarga en caliente: al guardar el escenario (desde la página o un editor), la simulación nueva sigue a la vieja
+let recargando = false;
+if (ficheroEscenario)
+  watch(ficheroEscenario, () => {
+    if (recargando) return;
+    recargando = true;
+    // el editor puede escribir en varias veces: se espera un momento a que el fichero esté completo
+    setTimeout(async () => {
+      try {
+        const nuevo = await SimRunner.create(leerEscenario(), seed);
+        nuevo.jointStatePeriod = runner.jointStatePeriod;
+        const t = traspasar(runner, nuevo);
+        const viejo = runner;
+        nuevo.ros = publicador;
+        runner = nuevo;
+        viejo.dispose();
+        console.log(`recarga en caliente: ${ficheroEscenario} · reloj sigue en ${t.relojBase.toFixed(3)} s · ${t.articulaciones.length} articulaciones${t.odometria ? ' y la odometría' : ''} conservadas`);
+      } catch (e) {
+        console.log(`✗ recarga: ${(e as Error).message} (sigue la simulación anterior)`);
+      }
+      recargando = false;
+    }, 200);
+  });
 if (!sinRos) await conectarMandos(ros, () => runner, (stamp) => lazo.respuesta(stamp, performance.now()));
 console.log(`Dársena sin interfaz · escena ${scene} · semilla ${seed} · ${sinRos ? 'sin ROS' : url} · modo ${modo}${modo === 'lockstep' ? ` (periodo ${(periodo || 1 / jsHz) * 1000} ms)` : ''} · ×${speed}`);
 
@@ -76,16 +112,18 @@ const esperando = (ms: number) => {
 };
 
 let lastLog = 0;
-const bucle = new Bucle({ dt: runner.sim.dt, paso: () => runner.step(1), puedeAvanzar: () => runner.puedeAvanzar(), esperando }, plataformaNode(), () => {
-  if (runner.sim.time - lastLog < 5) return;
-  lastLog = runner.sim.time;
+/** Tiempo simulado total (con lo de antes de las recargas en caliente). */
+const tTotal = () => runner.relojBase + runner.sim.time;
+const bucle = new Bucle({ get dt() { return runner.sim.dt; }, paso: () => runner.step(1), puedeAvanzar: () => runner.puedeAvanzar(), esperando }, plataformaNode(), () => {
+  if (tTotal() - lastLog < 5) return;
+  lastLog = tTotal();
   const e = bucle.estado();
   const p = runner.sim.bodies.has('robot') ? runner.sim.bodyPose('robot').p : null;
   const st = ros.status();
   const cubo = runner.sim.sensors.has('pos_cubo') ? ` · cubo z = ${runner.sim.sensor('pos_cubo')[2].toFixed(3)} m` : '';
   const lz = lazo.resumen();
   console.log(
-    `t = ${runner.sim.time.toFixed(1)} s · RTF ${e.rtf.toFixed(3)} · jitter p50 ${e.jitter.p50.toFixed(2)} p99 ${e.jitter.p99.toFixed(2)} máx ${e.jitter.max.toFixed(2)} ms` +
+    `t = ${tTotal().toFixed(1)} s · RTF ${e.rtf.toFixed(3)} · jitter p50 ${e.jitter.p50.toFixed(2)} p99 ${e.jitter.p99.toFixed(2)} máx ${e.jitter.max.toFixed(2)} ms` +
       (lz.respondidos ? ` · lazo ${lz.respondidos}/${lz.enviados}, p99 ${lz.latencia.p99.toFixed(2)} ms` : '') +
       (e.esperandoMando ? ' · esperando mando' : '') +
       `${p ? ` · robot (${p[0].toFixed(2)}, ${p[1].toFixed(2)}, ${p[2].toFixed(2)})` : ''}${cubo} · enviados ${st.sent} · recibidos ${st.received}` +
@@ -99,7 +137,7 @@ bucle.eco = process.argv.includes('--eco');
 const fin = async () => {
   bucle.detener();
   const e = bucle.estado();
-  const r = { escena: scene, semilla: seed, modo, t: runner.sim.time, huella: runner.sim.hash(), bucle: e, lazo: lazo.resumen(), ros: ros.status() };
+  const r = { escena: scene, semilla: seed, modo, t: tTotal(), huella: runner.sim.hash(), bucle: e, lazo: lazo.resumen(), ros: ros.status() };
   console.log(`fin · t = ${r.t.toFixed(3)} s · huella ${r.huella} · jitter total p50 ${e.jitterTotal.p50.toFixed(2)} p99 ${e.jitterTotal.p99.toFixed(2)} máx ${e.jitterTotal.max.toFixed(2)} ms · resincronizaciones ${e.resincronizaciones}`);
   if (informe) writeFileSync(informe, JSON.stringify(r, null, 2));
   if (mcap) {
@@ -111,5 +149,5 @@ const fin = async () => {
 };
 process.on('SIGINT', () => void fin());
 process.on('SIGTERM', () => void fin());
-await bucle.correr(() => runner.sim.time < duration);
+await bucle.correr(() => tTotal() < duration);
 await fin();

@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "nombre": "escena brazo",
+  "descripcion": "Brazo de 6 GDL con pinza, en una mesa con un cubo que coger.",
+  "categoria": "terrestre",
+  "mundo": {
+    "tipo": "predefinido",
+    "escena": "brazo"
+  },
+  "duracion": 2
+}

@@ -8,6 +8,7 @@
 //   → {"op":"reset","semilla":1,"escena":"mesa_rpo","aleatorizar":true}      ← estado
 //   → {"op":"step","mascara":12,"rueda":0.01,"periodo":0.1}                  ← estado (tras periodo s simulados)
 //   → {"op":"cerrar"}
+import '../modelos/lectorNode';
 import { createInterface } from 'node:readline';
 import { aleatorizar, RANGOS } from '../core/aleatorizacion';
 import { Rng } from '../core/rng';

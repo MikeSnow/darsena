@@ -1,12 +1,12 @@
 @echo off
 rem Un solo comando desde Windows para cada ejemplo ROS 2 de Darsena:
-rem   ejemplos\ejecutar.cmd latencia | imu | nav2 | nav2-ackermann | brazo | brazo-mallas | acople | acople-orbita | acople-real | acople-fallo | dos-cazas | control | ur5e | sensores | lazo-1khz | lockstep
+rem   ejemplos\ejecutar.cmd latencia | imu | nav2 | nav2-ackermann | brazo | brazo-mallas | acople | acople-orbita | acople-real | acople-fallo | dos-cazas | control | ur5e | sensores | nav2-recarga | lazo-1khz | lockstep
 rem Arranca el puente (si no esta en marcha), Darsena sin interfaz con la escena adecuada y la parte ROS en WSL.
 setlocal
 cd /d "%~dp0.."
 set EJEMPLO=%1
 if "%EJEMPLO%"=="" (
-  echo uso: ejemplos\ejecutar.cmd latencia ^| imu ^| nav2 ^| nav2-ackermann ^| brazo ^| brazo-mallas ^| acople ^| acople-orbita ^| acople-real ^| acople-fallo ^| dos-cazas ^| control ^| ur5e ^| sensores ^| lazo-1khz ^| lockstep
+  echo uso: ejemplos\ejecutar.cmd latencia ^| imu ^| nav2 ^| nav2-ackermann ^| brazo ^| brazo-mallas ^| acople ^| acople-orbita ^| acople-real ^| acople-fallo ^| dos-cazas ^| control ^| ur5e ^| sensores ^| nav2-recarga ^| lazo-1khz ^| lockstep
   exit /b 2
 )
 set ESCENA=diferencial
@@ -31,6 +31,9 @@ if "%EJEMPLO%"=="ur5e" set EXTRA=--duracion 900 --js-hz 500
 if "%EJEMPLO%"=="ur5e" call npm run modelo -- descargar ur5e
 rem hito 15: mastil con sensores del catalogo (OS1-64, BMI088, ZED-F9P) y su contrato ROS
 if "%EJEMPLO%"=="sensores" set ESCENA=modelo:mastil_sensores
+rem hito 14: recarga en caliente con Nav2 en marcha (sobre una copia del escenario de la habitacion)
+if "%EJEMPLO%"=="nav2-recarga" copy /y escenarios\escena-diferencial.json bench\.recarga-nav2.json >nul
+if "%EJEMPLO%"=="nav2-recarga" set EXTRA=--duracion 900 --escenario bench\.recarga-nav2.json
 if "%EJEMPLO%"=="lazo-1khz" set EXTRA=--duracion 70 --dt 0.001 --js-hz 1000 --informe bench\.lazo.json
 if exist bench\.lazo.json del bench\.lazo.json
 

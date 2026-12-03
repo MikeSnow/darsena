@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "nombre": "escena orbita_dos",
+  "descripcion": "Dos cazas acoplando a la vez en dos puertos de una estación.",
+  "categoria": "espacio",
+  "mundo": {
+    "tipo": "predefinido",
+    "escena": "orbita_dos"
+  },
+  "duracion": 2
+}

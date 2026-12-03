@@ -2,7 +2,7 @@
 # Parte ROS de cada ejemplo (la llama ejecutar.cmd desde Windows). Espera al puente y a Dársena y lanza el ejemplo.
 set -eo pipefail
 cd "$(dirname "$0")/.."
-EJEMPLO="${1:?uso: ejecutar_wsl.sh <imu|eco|nav2|nav2-ackermann|brazo|brazo-mallas|acople|acople-orbita|acople-real|acople-fallo|dos-cazas|control|ur5e|sensores|lazo-1khz>}"
+EJEMPLO="${1:?uso: ejecutar_wsl.sh <imu|eco|nav2|nav2-ackermann|brazo|brazo-mallas|acople|acople-orbita|acople-real|acople-fallo|dos-cazas|control|ur5e|sensores|nav2-recarga|lazo-1khz>}"
 set +u
 source /opt/ros/jazzy/setup.bash
 set -u
@@ -17,7 +17,17 @@ ros2 node list 2>/dev/null | grep -q darsena || { echo "✗ Dársena no aparece 
 echo "· Dársena conectada"
 
 # al salir, parar solo lo que se lanzó en segundo plano (no el propio script: el código de salida es el del ejemplo)
-trap 'jobs -p | xargs -r kill 2>/dev/null || true' EXIT INT TERM
+# y los nodos de Nav2 y SLAM que hayan sobrevivido (ros2 launch no siempre se lleva a sus hijos): dos Nav2 a la vez
+# se pisan el mapa y el planificador deja de encontrar caminos
+NAV2_PROCS='/opt/ros/jazzy/lib/(nav2_|slam_toolbox|opennav_)'
+limpiar_nav2() {
+  pkill -f "$NAV2_PROCS" 2>/dev/null || true
+  # los nodos de ROS tardan en cerrar con SIGTERM: hasta 5 s y, si quedan, SIGKILL
+  for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "$NAV2_PROCS" >/dev/null || return 0; sleep 0.5; done
+  pkill -9 -f "$NAV2_PROCS" 2>/dev/null || true
+}
+trap 'jobs -p | xargs -r kill 2>/dev/null || true; limpiar_nav2' EXIT INT TERM
+limpiar_nav2
 RES=0
 case "$EJEMPLO" in
   imu) timeout -k 5 30 python3 ejemplos/sesgo_imu.py || true ;; # rclpy no siempre atiende SIGTERM: a los 5 s, SIGKILL
@@ -25,9 +35,22 @@ case "$EJEMPLO" in
   nav2 | nav2-ackermann)
     VEH=diferencial
     [ "$EJEMPLO" = nav2-ackermann ] && VEH=ackermann
-    bash ejemplos/nav2/lanzar.sh "$VEH" > /tmp/darsena_nav2.log 2>&1 &
+    # en su propio grupo de procesos: lanzar.sh hace «kill 0» al salir y si no se llevaría por delante a este script
+    setsid bash ejemplos/nav2/lanzar.sh "$VEH" > /tmp/darsena_nav2.log 2>&1 &
     until grep -q "Managed nodes are active" /tmp/darsena_nav2.log 2>/dev/null; do sleep 1; done
     python3 ejemplos/nav2/ir_a.py 2.2 1.5 || RES=$?
+    ;;
+  nav2-recarga)
+    # hito 14: Nav2 navegando mientras se cambia el escenario y Dársena lo recarga en caliente
+    setsid bash ejemplos/nav2/lanzar.sh diferencial > /tmp/darsena_nav2.log 2>&1 &
+    until grep -q "Managed nodes are active" /tmp/darsena_nav2.log 2>/dev/null; do sleep 1; done
+    python3 ejemplos/nav2/recarga.py bench/.recarga-nav2.json --a-los 5 --durante 30 &
+    RECARGA=$!
+    python3 ejemplos/nav2/ir_a.py 2.2 1.5 || RES=$?
+    wait $RECARGA || RES=$?
+    for nodo in bt_navigator controller_server planner_server; do
+      ros2 node list | grep -q "/$nodo" && echo "✓ $nodo sigue vivo" || { echo "✗ $nodo se ha caído"; RES=1; }
+    done
     ;;
   brazo | brazo-mallas)
     # brazo-mallas: MoveIt con el URDF cuyas colisiones son mallas STL (las mismas que usa Dársena)

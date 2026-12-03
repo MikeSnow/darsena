@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "nombre": "escena diferencial",
+  "descripcion": "Robot diferencial en una habitación con paredes y una columna: lidar 2D, IMU, GPS, odometría y cámara.",
+  "categoria": "terrestre",
+  "mundo": {
+    "tipo": "predefinido",
+    "escena": "diferencial"
+  },
+  "duracion": 2
+}

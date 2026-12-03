@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "nombre": "escena dron",
+  "descripcion": "Cuadricóptero en una sala.",
+  "categoria": "terrestre",
+  "mundo": {
+    "tipo": "predefinido",
+    "escena": "dron"
+  },
+  "duracion": 2
+}

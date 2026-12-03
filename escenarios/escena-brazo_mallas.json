@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "nombre": "escena brazo_mallas",
+  "descripcion": "El mismo brazo con sus colisiones como mallas STL.",
+  "categoria": "terrestre",
+  "mundo": {
+    "tipo": "predefinido",
+    "escena": "brazo_mallas"
+  },
+  "duracion": 2
+}

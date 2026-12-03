@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { correrEscenario, Escenario } from '../src/control/escenario';
+import { correrEscenario, type Escenario } from '../src/control/escenario';
 
 const dir = join(__dirname, '..', 'escenarios');
 describe('escenarios', () => {

@@ -23,6 +23,7 @@ npm run headless   # la misma simulación sin navegador, conectada a ROS 2
 npm run montecarlo -- --escena mesa_rpo --n 500   # campaña de acoples aleatorizados → informe HTML en bench/montecarlo/
 npm run escenario  # los escenarios de escenarios/*.json (también corren en npm test)
 npm run modelo -- lista | descargar [id] | añadir <ruta> | validar <id>   # biblioteca de modelos (UR5e de Menagerie…)
+npm run headless -- --escenario escenarios/x.json   # un escenario v2; al guardarlo, se recarga en caliente
 npm run gemelo     # ajusta la mesa a un robot con sus ensayos (o a uno simulado: --semilla 8) → bench/gemelo/parametros.json
 ```
 
@@ -78,6 +79,7 @@ Dársena es un submódulo de [Próxima](https://github.com/MikeSnow/proxima-acad
 ## Estructura
 - `src/core/`: simulador (`sim.ts`), sensores, ruido, escenas MJCF, grabación y repetición.
 - `src/ros/`: CDR, mensajes ROS 2, convenciones de `rmw_zenoh` y puente.
+- `src/escenarios/` y `escenarios/`: escenarios v2 (mundo, modelos, sensores, criterio de éxito), su validación, la recarga en caliente y el gestor de la página (`src/view/gestor.ts`).
 - `src/sensores/`, `sensores/` y `contratos/`: catálogo de sensores por hoja de datos (IMU, lidar, RGB-D, GNSS, fuerza, espacio, codificadores) y contratos ROS de sus drivers reales, con su comprobador (`ejemplos/contrato/comprobar.py`).
 - `src/modelos/` y `modelos/`: biblioteca de modelos (fichas, descarga de Menagerie, importadores, validador de inercias).
 - `src/gemelo/`: ensayos de identificación y validación, ajuste de parámetros y reproducción (gemelo digital del robot de 04-robot-rpo).

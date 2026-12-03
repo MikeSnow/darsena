@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "nombre": "escena diferencial_3d",
+  "descripcion": "El diferencial con una VLP-16 encima y una D435 delante, y más objetos que ver.",
+  "categoria": "terrestre",
+  "mundo": {
+    "tipo": "predefinido",
+    "escena": "diferencial_3d"
+  },
+  "duracion": 2
+}

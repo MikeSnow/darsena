@@ -52,7 +52,7 @@ RANGOS.orbita_real = RANGOS.orbita_rpo;
 const en = (rng: Rng, r: Rango) => r[0] + (r[1] - r[0]) * rng.next();
 
 /** Aplica unos rangos al mundo recién creado. Devuelve los valores elegidos (para el informe y para repetir). */
-export function aleatorizar(runner: SimRunner, rng: Rng, rangos: Rangos = RANGOS[runner.scene] ?? {}): Record<string, number> {
+export function aleatorizar(runner: SimRunner, rng: Rng, rangos: Rangos = RANGOS[runner.construida.base ?? runner.scene] ?? {}): Record<string, number> {
   const s = runner.sim;
   const m = s.model as unknown as Record<string, Float64Array>;
   const elegido: Record<string, number> = {};

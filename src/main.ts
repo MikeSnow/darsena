@@ -1,4 +1,5 @@
 // Vista de Dársena: Three.js dibuja lo que calcula el Worker; aquí solo hay interfaz y teclado.
+import { iniciarGestor } from './view/gestor';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { FromWorker, ToWorker } from './worker';
@@ -60,7 +61,12 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
       return mesh;
     });
     $('dt').textContent = `${(m.dt * 1000).toFixed(1)} ms`;
-    encuadrar(selEscena.value);
+    // fuera el barrido del lidar de la escena anterior
+    lastScan = null;
+    scanPts.visible = false;
+    nubePts.visible = false;
+    // en una recarga en caliente la vista se queda donde estaba
+    if (!m.traspaso) encuadrar(selEscena.value);
   } else if (m.t === 'frame') {
     ultimoFrame = m;
     const M = new THREE.Matrix4();
@@ -287,6 +293,14 @@ void fetch('./api/modelos')
     if (inicial.startsWith('modelo:')) selEscena.value = inicial;
   })
   .catch(() => {});
+
+// gestor de escenarios (con el servidor local)
+void iniciarGestor({
+  cargar: (e, caliente) => send({ t: 'load', scene: e, seed: e.semilla ?? 1, caliente }),
+  camara: camera,
+  lienzo: renderer.domElement,
+  mallas: () => meshes,
+});
 
 // escena inicial desde la URL (?escena=mesa_rpo): así Próxima abre directamente la escena de cada proyecto
 const inicial = new URLSearchParams(location.search).get('escena') ?? 'diferencial';

@@ -28,6 +28,9 @@ export interface Vehicle {
   apply(sim: Sim, cmd: Command): void;
   /** Odometría a `rate` Hz (null si este paso no toca). */
   odometry(sim: Sim): Odom | null;
+  /** Estado de la odometría integrada (para traspasarlo en una recarga en caliente, hito 14). */
+  estadoOdometria?(): { x: number; y: number; th: number };
+  fijarOdometria?(e: { x: number; y: number; th: number }): void;
 }
 
 const yawQuat = (th: number): [number, number, number, number] => [0, 0, Math.sin(th / 2), Math.cos(th / 2)];
@@ -45,6 +48,12 @@ abstract class WheelOdom {
     protected readonly slip = 0.02,
   ) {}
   protected abstract rates(sim: Sim): { v: number; w: number };
+  estadoOdometria() {
+    return { x: this.x, y: this.y, th: this.th };
+  }
+  fijarOdometria(e: { x: number; y: number; th: number }) {
+    [this.x, this.y, this.th] = [e.x, e.y, e.th];
+  }
   odometry(sim: Sim): Odom | null {
     if (sim.time + 1e-12 < this.next) return null;
     this.next += 1 / this.rate;

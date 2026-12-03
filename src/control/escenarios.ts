@@ -1,8 +1,9 @@
 // Ejecuta escenarios declarativos (hito 10): npm run escenario [-- escenarios/uno.json …] (sin argumentos, todos).
 // Sale con 1 si alguno no cumple su criterio de éxito.
+import '../modelos/lectorNode';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { correrEscenario, Escenario } from './escenario';
+import { correrEscenario, type Escenario } from './escenario';
 
 const ficheros = process.argv.slice(2).filter((a) => a.endsWith('.json'));
 const lista = ficheros.length ? ficheros : readdirSync('escenarios').filter((f) => f.endsWith('.json')).map((f) => join('escenarios', f));

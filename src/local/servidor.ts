@@ -3,7 +3,10 @@
 // Además, una pequeña API para ver y arrancar el puente ROS desde la página.
 //   npm run local [-- --puerto 5190 --sin-navegador]
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
-import { appendFile, readdir, readFile, stat } from 'node:fs/promises';
+import { appendFile, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import '../modelos/lectorNode';
+import { validarEscenario } from '../escenarios/escenario';
+import { correrEscenario } from '../control/escenario';
 import { spawn, execFile } from 'node:child_process';
 import { extname, join, normalize, resolve } from 'node:path';
 import { puertoAbierto as puertoAbiertoEn, urlPuente } from '../ros/url';
@@ -92,6 +95,59 @@ async function api(req: IncomingMessage, res: ServerResponse, ruta: string) {
     }
     return json(res, fichas);
   }
+  if (ruta === '/api/sensores') {
+    // catálogo de sensores (para colocar sensores en los escenarios)
+    const dir = resolve('sensores');
+    const out = [];
+    for (const f of (await readdir(dir)).filter((x) => x.endsWith('.json'))) {
+      const s = JSON.parse(await readFile(join(dir, f), 'utf8'));
+      out.push({ id: s.id, tipo: s.tipo, fabricante: s.fabricante, modelo: s.modelo });
+    }
+    return json(res, out);
+  }
+  // gestor de escenarios (hito 14): lista, lee, guarda (validado) y ejecuta los de escenarios/
+  if (ruta === '/api/escenarios') {
+    const dir = resolve('escenarios');
+    const out = [];
+    for (const f of (await readdir(dir)).filter((x) => x.endsWith('.json'))) {
+      const e = JSON.parse(await readFile(join(dir, f), 'utf8'));
+      out.push({ archivo: f.slice(0, -5), nombre: e.nombre, categoria: e.categoria ?? (/orbita/.test(e.escena ?? '') ? 'espacio' : e.escena === 'mesa_rpo' ? 'mesa' : 'terrestre'), descripcion: e.descripcion, version: e.version ?? 1, exito: e.exito ?? null });
+    }
+    return json(res, out);
+  }
+  const mEsc = /^\/api\/escenarios\/([a-z0-9_-]+)(\/ejecutar)?$/.exec(ruta);
+  if (mEsc) {
+    const fichero = resolve('escenarios', `${mEsc[1]}.json`);
+    if (req.method === 'PUT' && !mEsc[2]) {
+      let cuerpo = '';
+      for await (const trozo of req) cuerpo += trozo;
+      let e: unknown;
+      try {
+        e = JSON.parse(cuerpo);
+      } catch {
+        return json(res, { errores: ['no es JSON válido'] }, 400);
+      }
+      const modelos = (await readdir(resolve('modelos')).catch(() => [] as string[])).filter((d) => !d.startsWith('.'));
+      const sensores = (await readdir(resolve('sensores'))).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5));
+      const errores = validarEscenario(e, { modelos, sensores });
+      if (errores.length) return json(res, { errores }, 400);
+      await writeFile(fichero, JSON.stringify(e, null, 2) + '\n');
+      return json(res, { ok: true, archivo: mEsc[1] });
+    }
+    const texto = await readFile(fichero, 'utf8').catch(() => null);
+    if (!texto) return json(res, { error: `no existe escenarios/${mEsc[1]}.json` }, 404);
+    if (mEsc[2] && req.method === 'POST') {
+      // ejecuta el escenario aquí (sin interfaz ni ROS) y devuelve si cumple su criterio de éxito
+      const t0 = performance.now();
+      try {
+        const r = await correrEscenario(JSON.parse(texto));
+        return json(res, { ...r, segundos: (performance.now() - t0) / 1000 });
+      } catch (e) {
+        return json(res, { ok: false, motivo: String((e as Error).message ?? e) }, 400);
+      }
+    }
+    return json(res, JSON.parse(texto));
+  }
   if (ruta === '/api/puente/arrancar' && req.method === 'POST') {
     if (process.platform !== 'win32') return json(res, { error: 'solo en Windows con WSL' }, 400);
     if ((await estado()).puente) return json(res, { ya: true });
@@ -122,7 +178,7 @@ const atender = async (req: IncomingMessage, res: ServerResponse) => {
     if (ruta.startsWith('/api/')) return await api(req, res, ruta);
     // la biblioteca de modelos (fichas y ficheros, también los de la caché), el catálogo de sensores y los
     // contratos de los drivers se sirven desde el repo
-    const raiz = /^\/(modelos|sensores|contratos)\//.test(ruta) ? resolve('.') : RAIZ;
+    const raiz = /^\/(modelos|sensores|contratos|escenarios)\//.test(ruta) ? resolve('.') : RAIZ;
     let fichero = normalize(join(raiz, ruta));
     if (!fichero.startsWith(raiz)) {
       res.writeHead(403).end();

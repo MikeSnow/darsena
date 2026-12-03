@@ -1,4 +1,7 @@
 // Web Worker de simulación: SimRunner (física, sensores, ROS) + cámara renderizada. La vista solo recibe poses.
+import { conDesfase } from './ros/desfase';
+import { traspasar } from './escenarios/recarga';
+import type { EscenarioV2 } from './escenarios/escenario';
 import { SCENES, SimRunner } from './core/runner';
 import type { RosBridge } from './ros/bridge';
 import type { GeomInfo } from './view/meshes';
@@ -15,7 +18,8 @@ export { SCENES };
 export type { GeomInfo };
 
 export type ToWorker =
-  | { t: 'load'; scene: string; seed: number }
+  /** Escena por nombre o escenario v2; `caliente`: sin cortar ROS ni el reloj (hito 14). */
+  | { t: 'load'; scene: string | EscenarioV2; seed: number; caliente?: boolean }
   | { t: 'ctrl'; values: Record<string, number> }
   | { t: 'twist'; v: [number, number, number]; w: number }
   | { t: 'speed'; speed: number; paused: boolean }
@@ -29,7 +33,7 @@ export type ToWorker =
   | { t: 'rgbd'; vista: 'color' | 'profundidad' | 'etiquetas'; medir: boolean };
 
 export type FromWorker =
-  | { t: 'loaded'; geoms: GeomInfo[]; actuators: string[]; dt: number }
+  | { t: 'loaded'; geoms: GeomInfo[]; actuators: string[]; dt: number; traspaso?: { articulaciones: number; odometria: boolean; relojBase: number } }
   | { t: 'frame'; time: number; xpos: Float64Array; xmat: Float64Array; robot: { p: number[]; q: number[] } | null; scan: Float32Array | null; physHz: number; rtf: number; reloj: EstadoBucle; aislado: boolean; ros: ReturnType<RosBridge['status']> | null }
   | { t: 'camera'; width: number; height: number; pixels: Uint8Array }
   /** Vista previa de la RGB-D: color, profundidad o etiquetas ya pasadas a RGBA (filas de arriba abajo). */
@@ -64,14 +68,29 @@ const experimento = { sinCamara: false, sinVista: false };
 const aislado = (globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated === true;
 const post = (m: FromWorker, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(m, transfer);
 
-async function load(scene: string, seed: number) {
-  runner?.dispose();
+/**
+ * Carga una escena o un escenario. En caliente (hito 14), la simulación anterior sigue hasta que la nueva está
+ * lista y le pasa su reloj, el estado de las articulaciones y la odometría: ROS no ve saltos.
+ */
+async function load(scene: string | EscenarioV2, seed: number, caliente = false) {
+  const anterior = caliente ? runner : null;
+  if (!caliente) {
+    // fuera la anterior ya (y nadie debe tocarla mientras se compila la nueva: el bucle sigue llamando a frame)
+    runner?.dispose();
+    runner = null;
+  }
   // durante la carga el bucle en pausa: espera con temporizador y deja pasar las respuestas de red (los modelos de
   // la biblioteca se leen con fetch; cediendo el turno con MessageChannel sin parar, Chrome no las atiende)
   const pausadoAntes = bucle.pausado;
   bucle.pausado = true;
+  let traspaso: ReturnType<typeof traspasar> | null = null;
   try {
-    runner = await SimRunner.create(scene, seed);
+    const nuevo = await SimRunner.create(scene, seed);
+    if (anterior) {
+      traspaso = traspasar(anterior, nuevo);
+      anterior.dispose();
+    }
+    runner = nuevo;
   } finally {
     bucle.pausado = pausadoAntes;
   }
@@ -124,7 +143,7 @@ async function load(scene: string, seed: number) {
     if (sim.sites.has('camara')) camNext = 0;
     if (hayRgbd) rgbdNext = 0;
   }
-  post({ t: 'loaded', geoms, actuators: [...sim.actuators.keys()], dt: sim.dt });
+  post({ t: 'loaded', geoms, actuators: [...sim.actuators.keys()], dt: sim.dt, traspaso: traspaso ? { articulaciones: traspaso.articulaciones.length, odometria: traspaso.odometria, relojBase: traspaso.relojBase } : undefined });
 }
 
 function crearCamara(): Worker {
@@ -183,7 +202,7 @@ function pedirRgbd(r: SimRunner) {
     // profundidad = distancia × componente sobre el eje óptico (1/|d|)
     verdad = { px, z: Array.from(dist, (d, k) => (d > 0 ? d / norm[k] : 0)) };
   }
-  camara?.postMessage({ t: 'rgbd', stamp: s.time, xpos, xmat, p, R, escena: camEscena, semilla: semillaEscena, n: rgbdN++, verdad, vista: vistaRgbd } as ACamara, [xpos.buffer, xmat.buffer]);
+  camara?.postMessage({ t: 'rgbd', stamp: s.time + r.relojBase, xpos, xmat, p, R, escena: camEscena, semilla: semillaEscena, n: rgbdN++, verdad, vista: vistaRgbd } as ACamara, [xpos.buffer, xmat.buffer]);
 }
 
 /** Pide una foto al Worker de la cámara con las poses de este instante (se copian: la física sigue). */
@@ -193,7 +212,7 @@ function pedirFoto(r: SimRunner) {
   const xmat = Float64Array.from(s.data.geom_xmat as Float64Array);
   const R = s.siteMat('camara');
   const luz = r.lab?.espacio?.luz();
-  camara?.postMessage({ t: 'foto', stamp: s.time, xpos, xmat, p: s.sitePos('camara'), R, escena: camEscena, luz } as ACamara, [xpos.buffer, xmat.buffer]);
+  camara?.postMessage({ t: 'foto', stamp: s.time + r.relojBase, xpos, xmat, p: s.sitePos('camara'), R, escena: camEscena, luz } as ACamara, [xpos.buffer, xmat.buffer]);
 }
 
 /** URL del puente ROS (para conectar también la cámara si se crea después). */
@@ -203,14 +222,19 @@ let siguientesHashes = 0;
 let mcap: GrabadorMcap | null = null;
 /** Lo que publica la simulación: al puente ROS, a la grabación MCAP o a los dos (null si ninguno: no se codifica nada). */
 function publicador(): Publisher | null {
-  if (!mcap) return ros;
+  // tras una recarga en caliente, los sellos siguen el reloj de antes (relojBase + t)
+  const base = () => runner?.relojBase ?? 0;
+  if (!mcap) return ros ? conDesfase(ros, base) : null;
   const g = mcap;
-  return {
-    publish(topic, type, payload, stampNs) {
-      g.escribir(topic, type, payload, stampNs);
-      return ros ? ros.publish(topic, type, payload, stampNs) : Promise.resolve(false);
+  return conDesfase(
+    {
+      publish(topic, type, payload, stampNs) {
+        g.escribir(topic, type, payload, stampNs);
+        return ros ? ros.publish(topic, type, payload, stampNs) : Promise.resolve(false);
+      },
     },
-  };
+    base,
+  );
 }
 let ultimaNubeEnviada: SimRunner['ultimaNube'] = null;
 
@@ -250,23 +274,30 @@ function frame() {
   const s = r.sim;
   const e = bucle.estado();
   if (experimento.sinVista) {
-    post({ t: 'frame', time: s.time, xpos: new Float64Array(0), xmat: new Float64Array(0), robot: null, scan: null, physHz: e.hz, rtf: e.rtf, reloj: e, aislado, ros: null });
+    post({ t: 'frame', time: s.time + (runner?.relojBase ?? 0), xpos: new Float64Array(0), xmat: new Float64Array(0), robot: null, scan: null, physHz: e.hz, rtf: e.rtf, reloj: e, aislado, ros: null });
     return;
   }
   const xpos = Float64Array.from(s.data.geom_xpos as Float64Array);
   const xmat = Float64Array.from(s.data.geom_xmat as Float64Array);
   const scan = r.lastScan ? Float32Array.from(r.lastScan) : null;
   const robot = s.bodies.has('robot') ? s.bodyPose('robot') : null;
-  post({ t: 'frame', time: s.time, xpos, xmat, robot, scan, physHz: e.hz, rtf: e.rtf, reloj: e, aislado, ros: ros?.status() ?? null }, [xpos.buffer, xmat.buffer]);
+  post({ t: 'frame', time: s.time + (runner?.relojBase ?? 0), xpos, xmat, robot, scan, physHz: e.hz, rtf: e.rtf, reloj: e, aislado, ros: ros?.status() ?? null }, [xpos.buffer, xmat.buffer]);
 }
 
 const bucle = new Bucle({ get dt() { return runner?.sim.dt ?? 0.002; }, paso, puedeAvanzar: () => runner?.puedeAvanzar() ?? true }, plataformaWorker(), frame);
 void bucle.correr();
 
+let cargas: Promise<void> = Promise.resolve();
+let peticiones = 0;
 self.onmessage = async (e: MessageEvent<ToWorker>) => {
   const m = e.data;
   try {
-    if (m.t === 'load') await load(m.scene, m.seed);
+    if (m.t === 'load') {
+      // las cargas, de una en una; de varias recargas en caliente seguidas (editando), solo la última
+      const n = ++peticiones;
+      cargas = cargas.then(() => (m.caliente && n !== peticiones ? undefined : load(m.scene, m.seed, m.caliente))).catch((err) => post({ t: 'error', msg: String((err as Error)?.message ?? err) }));
+      await cargas;
+    }
     else if (m.t === 'grabar' && runner) {
       if (m.on) runner.startRecording();
       else post({ t: 'csv', text: runner.stopRecording(), scene: runner.scene });

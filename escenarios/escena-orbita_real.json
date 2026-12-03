@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "nombre": "escena orbita_real",
+  "descripcion": "Órbita «de verdad»: J2, arrastre, Sol y sombra, propelente y sensores de actitud del catálogo.",
+  "categoria": "espacio",
+  "mundo": {
+    "tipo": "predefinido",
+    "escena": "orbita_real"
+  },
+  "duracion": 2
+}
