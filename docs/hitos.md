@@ -645,7 +645,14 @@ Pendiente:
   - **Retornos de los lidar 3D:** el más fuerte (por defecto), el último o los dos. Con «último» o «doble» se lanzan tres sub-rayos dentro de la divergencia del haz, y en un borde salen dos ecos.
   - **Sensor de color de las cámaras** (`src/core/camaraColor.ts`): ruido de disparo y de lectura en electrones, saturación, autoexposición (tiempo y luego ganancia), rolling shutter y desenfoque de movimiento con la velocidad angular de la cámara. En la RGB-D va en la GPU: el mismo modelo en un shader, con la autoexposición sobre la imagen leída. En la CPU no cabía: la RGB-D bajaba a 24 Hz.
   - **IMU interna de la ZED 2** (con su propio ruido, de su ficha).
-  - Sigue sin modelar: la dependencia de la intensidad con el ángulo de incidencia, el proyector IR de la D435, la reflectividad calibrada y la luz ambiente del OS1, y el barómetro y el magnetómetro de la ZED, que el driver no publica por defecto.
+  - Después, en el mismo hito:
+    - **La intensidad depende del ángulo de incidencia** (superficie lambertiana, |cos θ|), con la normal que da `mj_multiRay`.
+    - **Estéreo activo de la D435** (`mascaraEstereo` en `profundidad.ts` y su shader en la RGB-D):
+      - Sombras de la línea base (50 mm): lo que el imager derecho no ve queda sin medida.
+      - Textura: la de la superficie más la del proyector IR, que cae con 1/z². Una pared lisa se mide entera dentro del alcance del proyector y se pierde sin él.
+    - **Barómetro (ISA) y magnetómetro (campo terrestre) de la ZED 2**, sin publicar por defecto, como su driver.
+    - **Los dos `camera_info` del color de la ZED 2**, comprobados en su código: `…/rect/image/camera_info` y el de `image_transport`, `…/rect/camera_info`.
+  - Sigue sin modelar: la reflectividad calibrada y la luz ambiente del OS1, y las temperaturas de la ZED (desactivadas por defecto en su driver).
 
 | Prueba (hito 17) | Resultado |
 |---|---|
@@ -658,6 +665,13 @@ Pendiente:
 | IMU de la ZED 2: Allan | 0,4206 °/√h (ficha 0,420) y 9,98 °/h (10); 160,5 µg/√Hz (160) y 80,3 µg (80) ✓ |
 | ZED 2 montada en un escenario | `/zed/zed_node/imu/data` en `zed_imu_link` a 100 Hz ✓ |
 | RGB-D con el sensor de color, en la RTX 4070 (`?medir=rgbd`, `diferencial_3d`) | 30 Hz, 15,2 ms por foto (sin el sensor: 30 Hz y 14,7 ms); brillo medio 0,445 con la autoexposición (objetivo 0,45) ✓ |
+| Intensidad con la incidencia: pared a 60° frente a pared de frente | razón 0,516 (cos 60° = 0,5) ✓ |
+| Sombra de la línea base: caja a 1 m sobre pared a 3 m (`tests/estereo.test.ts`) | 11 px a la izquierda de la caja (esperado fx·b·(1 − 1/3) = 11,2) ✓ |
+| Proyector frente a una pared lisa | a 2 m: 100 % medida con proyector, 0 % sin él; a 6 m: 45,0 % (esperado (4/6)² = 44,4 %) ✓ |
+| RGB-D con sensor de color y estéreo activo, en la RTX 4070 | 30 Hz (30 fotos saltadas de unas 750); error de profundidad igual (0,38 mm de media) ✓ |
+| Barómetro (`tests/ambientales.test.ts`) | media a 150 m: 99 535,9 Pa (ISA 99 536,0); σ 10,01 Pa (ficha 10) ✓ |
+| Magnetómetro | 46,99 µT (47), inclinación 61,00° (61), σ 0,297 µT (0,3); al girar 90°, el norte pasa a −x ✓ |
+| ZED 2 con «publicar» | `/zed/zed_node/atm_press` a 25 Hz y `/zed/zed_node/imu/mag` a 50 Hz; sin él, solo la IMU ✓ |
 
 Lo aprendido:
 - **Un solo Gauss-Markov no da el suelo de Allan**: su joroba se suma al ruido blanco y la curva sigue bajando, así que el «mínimo» acaba en el extremo del barrido. Hace falta ruido de parpadeo (varios Gauss-Markov) y algo que suba después.

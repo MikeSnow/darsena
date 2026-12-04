@@ -5,14 +5,15 @@
   "modelo": "ZED 2",
   "fuente": [
     "Hoja de datos ZED 2",
-    "https://github.com/stereolabs/zed-ros2-wrapper (master): zed_camera.launch.py (nodo /zed/zed_node), zed_camera_component_main.cpp (raíz «~/», marcos zed_left_camera_frame_optical y zed_imu_link, imu/data), _video_depth.cpp (rgb/color/rect/image, depth/depth_registered), sl_tools.cpp (BGRA8 y 32FC1), common_stereo.yaml (sensors_pub_rate 100)"
+    "https://github.com/stereolabs/zed-ros2-wrapper (master): zed_camera.launch.py (nodo /zed/zed_node), zed_camera_component_main.cpp (raíz «~/», marcos zed_left_camera_frame_optical y zed_imu_link, imu/data), _video_depth.cpp (rgb/color/rect/image, depth/depth_registered), sl_tools.cpp (BGRA8 y 32FC1), common_stereo.yaml (sensors_pub_rate 100)",
+    "zed_camera_component_video_depth.cpp, initVideoDepthPublishers: dos camera_info por imagen, image_transport::getCameraInfoTopic(topic) (…/rect/camera_info) y topic + «/camera_info»; publishLeftAndRgbImages: rgb con mLeftCamOptFrameId"
   ],
   "estimados": [
     "huecos",
     "a_m",
-    "camera_info: «…/image/camera_info» (el código publica topic + «/camera_info»; con image_transport podría ser el hermano «…/camera_info»)",
     "imu: ruido (la hoja no lo da)",
-    "color: tiempo de línea, pozo y ruido de lectura"
+    "color: tiempo de línea, pozo y ruido de lectura",
+    "barómetro y magnetómetro: ruido, deriva y hierro duro (la hoja no los da); campo terrestre del origen de las escenas (45° N)"
   ],
   "parametros": {
     "hz": 30,
@@ -56,10 +57,25 @@
         "escala_pct": 0.5,
         "desalineacion_grados": 0.2
       }
+    },
+    "barometro": {
+      "publicar": false,
+      "hz": 25,
+      "sigma_pa": 10,
+      "deriva_pa_rts": 0.5
+    },
+    "magnetometro": {
+      "publicar": false,
+      "hz": 50,
+      "sigma_ut": 0.3,
+      "hierro_duro_ut": 2,
+      "campo_ut": 47,
+      "inclinacion_grados": 61,
+      "declinacion_grados": 1
     }
   },
   "no_modelado": [
-    "barómetro, magnetómetro y temperaturas (desactivados por defecto en el driver: publish_baro, publish_mag, publish_temp)"
+    "temperaturas (temperature/imu, left, right: desactivadas por defecto en el driver)"
   ],
   "ros": {
     "driver": "zed-ros2-wrapper (master), camera_model:=zed2",
@@ -80,6 +96,13 @@
         "hz": 30
       },
       {
+        "rol": "info_color2",
+        "nombre": "/zed/zed_node/rgb/color/rect/camera_info",
+        "tipo": "sensor_msgs/msg/CameraInfo",
+        "frame_id": "zed_left_camera_frame_optical",
+        "hz": 30
+      },
+      {
         "rol": "profundidad",
         "nombre": "/zed/zed_node/depth/depth_registered",
         "tipo": "sensor_msgs/msg/Image",
@@ -93,7 +116,22 @@
         "tipo": "sensor_msgs/msg/Imu",
         "frame_id": "zed_imu_link",
         "hz": 100
+      },
+      {
+        "rol": "baro",
+        "nombre": "/zed/zed_node/atm_press",
+        "tipo": "sensor_msgs/msg/FluidPressure",
+        "frame_id": "zed_camera_center",
+        "hz": 25
+      },
+      {
+        "rol": "mag",
+        "nombre": "/zed/zed_node/imu/mag",
+        "tipo": "sensor_msgs/msg/MagneticField",
+        "frame_id": "zed_imu_link",
+        "hz": 50
       }
     ]
-  }
+  },
+  "notas": " Barómetro (atm_press) y magnetómetro (imu/mag) modelados pero sin publicar por defecto, como el driver (sensors.publish_baro y publish_mag a false): «publicar»: true en la ficha para tenerlos."
 }

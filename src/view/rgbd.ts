@@ -24,6 +24,32 @@ export const FICHA_RGBD = d435 as unknown as FichaSensor;
 const parametrosRgbd = rgbdDesdeParametros(FICHA_RGBD.parametros);
 export const RGBD: ModeloRgbd = { ...parametrosRgbd.intr, near: 0.05, far: 20 };
 export const PROFUNDIDAD_RGBD = parametrosRgbd.prof;
+export const ESTEREO_RGBD = parametrosRgbd.estereo;
+
+// Estéreo activo en la GPU (hito 17): el modelo de mascaraEstereo (src/core/profundidad.ts, el de los tests) sobre los
+// renders de profundidad del imager izquierdo y del derecho y la luminancia del color: sombras de la línea base y
+// píxeles sin textura (la propia más la del proyector) que no se emparejan.
+const ESTEREO_FRAG = /* glsl */ `precision highp float;
+uniform sampler2D uZ, uZDer, uColor; uniform vec2 uTam; uniform float uFx, uB, uProy, uAlcance, uUmbral, uSemilla;
+varying vec2 vUv;
+float hash(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+float lum(vec2 uv) { vec3 c = texture2D(uColor, uv).rgb; return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+void main() {
+  vec2 uv = gl_FragCoord.xy / uTam;
+  float z = texture2D(uZ, uv).r;
+  if (z <= 0.0) { gl_FragColor = vec4(0.0); return; }
+  // sombra: el punto en el imager derecho (b a la derecha): u − fx·b/z
+  float ur = floor(gl_FragCoord.x - uFx * uB / z) + 0.5;
+  float zr = ur >= 0.0 ? texture2D(uZDer, vec2(ur / uTam.x, uv.y)).r : 0.0;
+  bool fuera = ur < 0.0 || (zr > 0.0 && zr < z * 0.99 - 0.005);
+  if (!fuera) {
+    vec2 d = 1.0 / uTam;
+    float t = abs(lum(uv + vec2(d.x, 0.0)) - lum(uv - vec2(d.x, 0.0))) + abs(lum(uv + vec2(0.0, d.y)) - lum(uv - vec2(0.0, d.y)));
+    t += uProy * uUmbral * (uAlcance / z) * (uAlcance / z);
+    if (t < uUmbral && hash(vec3(gl_FragCoord.xy, uSemilla)) > t / uUmbral) fuera = true;
+  }
+  gl_FragColor = vec4(fuera ? 0.0 : z, 0.0, 0.0, 1.0);
+}`;
 
 const PROF_VERT = /* glsl */ `varying float vZ; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vZ = -mv.z; gl_Position = projectionMatrix * mv; }`;
 const PROF_FRAG = /* glsl */ `precision highp float; varying float vZ; void main() { gl_FragColor = vec4(vZ, 0.0, 0.0, 1.0); }`;
@@ -81,6 +107,8 @@ export class CamaraRgbd {
   private readonly rtSensor: THREE.WebGLRenderTarget;
   private readonly matSensor: THREE.ShaderMaterial;
   private readonly escenaSensor = new THREE.Scene();
+  /** Estéreo activo (sombras y textura); null: profundidad del render tal cual. */
+  private readonly estereo: { rtDer: THREE.WebGLRenderTarget; rtMasc: THREE.WebGLRenderTarget; mat: THREE.ShaderMaterial; escena: THREE.Scene; camDer: THREE.PerspectiveCamera; b: number } | null = null;
   private readonly camSensor = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly bufProf: Float32Array;
   private readonly bufSeg: Uint8Array;
@@ -123,6 +151,32 @@ export class CamaraRgbd {
       depthWrite: false,
     });
     this.escenaSensor.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.matSensor));
+    if (ESTEREO_RGBD) {
+      const e = ESTEREO_RGBD;
+      const rtDer = new THREE.WebGLRenderTarget(m.width, m.height, { type: THREE.FloatType, format: THREE.RedFormat });
+      const rtMasc = new THREE.WebGLRenderTarget(m.width, m.height, { type: THREE.FloatType, format: THREE.RedFormat });
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: SENSOR_VERT,
+        fragmentShader: ESTEREO_FRAG,
+        uniforms: {
+          uZ: { value: this.rtProf.texture },
+          uZDer: { value: rtDer.texture },
+          uColor: { value: this.rtColor.texture },
+          uTam: { value: new THREE.Vector2(m.width, m.height) },
+          uFx: { value: m.fx },
+          uB: { value: e.lineaBase },
+          uProy: { value: e.proyector ? 1 : 0 },
+          uAlcance: { value: e.alcanceProyector },
+          uUmbral: { value: e.umbralTextura },
+          uSemilla: { value: 0 },
+        },
+        depthTest: false,
+        depthWrite: false,
+      });
+      const escena = new THREE.Scene();
+      escena.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat));
+      this.estereo = { rtDer, rtMasc, mat, escena, camDer: this.cam.clone(), b: e.lineaBase };
+    }
     this.bufProf = new Float32Array(m.width * m.height);
     this.bufSeg = new Uint8Array(m.width * m.height * 4);
   }
@@ -178,7 +232,23 @@ export class CamaraRgbd {
     renderer.setRenderTarget(this.rtProf);
     renderer.clear();
     renderer.render(scene, this.cam);
-    renderer.readRenderTargetPixels(this.rtProf, 0, 0, w, h, this.bufProf);
+    if (this.estereo) {
+      // imager derecho: la misma cámara, b a su derecha (+x local); y la máscara de estéreo
+      const E = this.estereo;
+      E.camDer.matrix.copy(this.cam.matrix).multiply(new THREE.Matrix4().makeTranslation(E.b, 0, 0));
+      E.camDer.matrixAutoUpdate = false;
+      E.camDer.matrixWorldNeedsUpdate = true;
+      E.camDer.updateMatrixWorld(true);
+      renderer.setRenderTarget(E.rtDer);
+      renderer.clear();
+      renderer.render(scene, E.camDer);
+      scene.overrideMaterial = null;
+      E.mat.uniforms.uSemilla.value = (foto % 991) + 0.5;
+      renderer.setRenderTarget(E.rtMasc);
+      renderer.render(E.escena, this.camSensor);
+      renderer.readRenderTargetPixels(E.rtMasc, 0, 0, w, h, this.bufProf);
+      scene.overrideMaterial = this.matProf;
+    } else renderer.readRenderTargetPixels(this.rtProf, 0, 0, w, h, this.bufProf);
     scene.overrideMaterial = null;
     const originales = meshes.map((x) => x.material);
     meshes.forEach((x, i) => (x.material = this.matSeg[i]));

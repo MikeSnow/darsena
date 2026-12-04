@@ -179,7 +179,10 @@ export interface LidarScan {
   intensidades: Float32Array;
 }
 
-/** Intensidad de un eco (0–255, entera): reflectividad ρ, distancia y un 5 % de ruido multiplicativo. */
+/**
+ * Intensidad de un eco (0–255, entera): reflectividad ρ (ya multiplicada por |cos θ| de la incidencia: superficie
+ * lambertiana), distancia y un 5 % de ruido multiplicativo.
+ */
 export function intensidadEco(rho: number, d: number, rRef: number, rng: Rng) {
   const i = 255 * rho * Math.min(1, (rRef / Math.max(d, 1e-3)) ** 2) * (1 + 0.05 * rng.gauss());
   return Math.max(0, Math.min(255, Math.round(i)));
@@ -211,13 +214,17 @@ export class Lidar extends Periodic<LidarScan> {
         const l = [Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el)];
         for (let r = 0; r < 3; r++) vecs[3 * i + r] = R[3 * r] * l[0] + R[3 * r + 1] * l[1] + R[3 * r + 2] * l[2];
       }
-      const { dist, geom } = sim.multiRayGeom(p, vecs, exclude);
+      const { dist, geom, normal } = sim.multiRayGeom(p, vecs, exclude);
       for (let i = 0; i < s.beams; i++) {
         let d = dist[i];
         if (d < 0 || d > s.rangeMax || d < s.rangeMin || this.rng.next() < s.dropout) d = NaN;
         else d = quantize(d + (s.sigma + (s.sigmaRel ?? 0) * d) * this.rng.gauss(), s.resolution);
         ranges[li * s.beams + i] = d;
-        if (Number.isFinite(d)) intensidades[li * s.beams + i] = intensidadEco(sim.reflectividad(geom[i]), d, s.rangoReferencia ?? 2, this.rngI);
+        if (Number.isFinite(d)) {
+          // superficie lambertiana: la intensidad cae con el coseno del ángulo de incidencia
+          const cos = Math.abs(vecs[3 * i] * normal[3 * i] + vecs[3 * i + 1] * normal[3 * i + 1] + vecs[3 * i + 2] * normal[3 * i + 2]);
+          intensidades[li * s.beams + i] = intensidadEco(sim.reflectividad(geom[i]) * cos, d, s.rangoReferencia ?? 2, this.rngI);
+        }
       }
     });
     return { stamp: sim.time, value: { angleMin: a0, angleInc: inc, layers: s.layers, ranges, intensidades } };
@@ -330,7 +337,7 @@ export class Lidar3D {
         k++;
       }
     }
-    const { dist, geom } = sim.multiRayGeom(p, vecs, exclude, s.rangeMax);
+    const { dist, geom, normal } = sim.multiRayGeom(p, vecs, exclude, s.rangeMax);
     for (let i = 0; i < nr; i++) {
       // ecos del haz: los sub-rayos a menos de 0,3 m entre sí forman uno (distancia media ponderada por energía)
       const ecos: { d: number; i: number }[] = [];
@@ -338,7 +345,10 @@ export class Lidar3D {
         const d = dist[i * sub.length + j];
         if (d < 0 || d > s.rangeMax || d < s.rangeMin) continue;
         const e = energia[j];
-        const inten = e * sim.reflectividad(geom[i * sub.length + j]) * Math.min(1, ((s.rangoReferencia ?? 5) / d) ** 2);
+        // lambertiana: |cos θ| entre el rayo y la normal de la superficie
+        const o = 3 * (i * sub.length + j);
+        const cos = Math.abs(vecs[o] * normal[o] + vecs[o + 1] * normal[o + 1] + vecs[o + 2] * normal[o + 2]);
+        const inten = e * sim.reflectividad(geom[i * sub.length + j]) * cos * Math.min(1, ((s.rangoReferencia ?? 5) / d) ** 2);
         const g = ecos.find((x) => Math.abs(x.d - d) < 0.3);
         if (g) {
           g.d = (g.d * g.i + d * inten) / (g.i + inten || 1);

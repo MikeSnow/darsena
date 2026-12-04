@@ -34,6 +34,7 @@ export const TYPES = {
   Vector3Stamped: 'geometry_msgs::msg::dds_::Vector3Stamped_',
   Vector3: 'geometry_msgs::msg::dds_::Vector3_',
   MagneticField: 'sensor_msgs::msg::dds_::MagneticField_',
+  FluidPressure: 'sensor_msgs::msg::dds_::FluidPressure_',
   String: 'std_msgs::msg::dds_::String_',
   PointCloud2: 'sensor_msgs::msg::dds_::PointCloud2_',
 } as const;
@@ -295,6 +296,14 @@ export function encodeVector3Stamped(m: { stamp: Time; frame: string; v: ArrayLi
 }
 
 /** sensor_msgs/MagneticField [T], con la covarianza diagonal. */
+/** sensor_msgs/FluidPressure: presión [Pa] y su varianza. */
+export function encodeFluidPressure(m: { stamp: Time; frame: string; presion: number; varianza: number }) {
+  const w = new CdrWriter(96);
+  header(w, m.stamp, m.frame);
+  w.f64(m.presion).f64(m.varianza);
+  return w.bytes();
+}
+
 export function encodeMagneticField(m: { stamp: Time; frame: string; b: ArrayLike<number>; varianza: number }) {
   const w = new CdrWriter(160);
   header(w, m.stamp, m.frame);

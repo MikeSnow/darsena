@@ -12,7 +12,8 @@
     "a_m",
     "perfil por defecto (848×480 de profundidad y 640×480 de color)",
     "campo del color a 640×480 (69,4° × 54,9°: el de 1920×1080 es 69° × 42°)",
-    "color: tiempo de línea, pozo y ruido de lectura (del OV2740, no de la hoja de la D435)"
+    "color: tiempo de línea, pozo y ruido de lectura (del OV2740, no de la hoja de la D435)",
+    "profundidad: alcance del proyector y umbral de textura del emparejamiento estéreo"
   ],
   "parametros": {
     "hz": 30,
@@ -28,7 +29,11 @@
       "rms_2pct_a_m": 2,
       "a_m": 0.001,
       "huecos": 0.01,
-      "resolucion_m": 0.001
+      "resolucion_m": 0.001,
+      "linea_base_m": 0.05,
+      "proyector": true,
+      "alcance_proyector_m": 4,
+      "umbral_textura": 0.04
     },
     "obturador_color": "rolling",
     "color": {
@@ -42,7 +47,6 @@
     }
   },
   "no_modelado": [
-    "proyector IR y sombras de la línea base (55 mm)",
     "IMU (solo en la D435i)"
   ],
   "notas": "La profundidad se publica en milímetros (16UC1, 0 = sin medida), como el driver; el render es único y se registra al color.",

@@ -2,6 +2,7 @@
 // parámetros en las unidades de su hoja de datos y el contrato ROS de su driver oficial (topics, tipos, frame_id,
 // codificaciones). Aquí se pasan a los modelos de error genéricos de src/core: un sensor nuevo de un tipo que ya
 // existe es solo un JSON.
+import type { Estereo } from '../core/profundidad';
 import { sesgoParaInestabilidad } from '../core/noise';
 import type { AxisNoise } from '../core/noise';
 import type { CodificadorSpec, ForceTorqueSpec, GpsSpec, ImuSpec, Lidar3DSpec, LidarSpec } from '../core/sensors';
@@ -139,13 +140,17 @@ export const intrinsecos = (ancho: number, alto: number, hfov: number, vfov: num
  * Cámara RGB-D: intrínsecos del color (la profundidad se registra al color, como con align_depth) y modelo de
  * error de la profundidad σ = a + b·z², con b de la hoja de datos («RMS < 2 % a 2 m» → b = 0,02/2).
  */
-export function rgbdDesdeParametros(p: Record<string, unknown>): { hz: number; intr: Intrinsecos; prof: ModeloProfundidad } {
+export function rgbdDesdeParametros(p: Record<string, unknown>): { hz: number; intr: Intrinsecos; prof: ModeloProfundidad; estereo: Estereo | null } {
   const d = p.profundidad as Record<string, number>;
   const b = d.rms_2pct_a_m ? 0.02 / d.rms_2pct_a_m : d.rms_1pct_a_m ? 0.01 / d.rms_1pct_a_m : num(d, 'b');
   return {
     hz: num(p, 'hz'),
     intr: intrinsecos(num(p, 'ancho'), num(p, 'alto'), num(p, 'hfov_grados'), num(p, 'vfov_grados')),
     prof: { a: num(d, 'a_m', 0), b, zMin: num(d, 'z_min_m'), zMax: num(d, 'z_max_m'), huecos: num(d, 'huecos', 0), resolucion: num(d, 'resolucion_m', 0.001) },
+    // estéreo activo (hito 17): con línea base en la ficha
+    estereo: d.linea_base_m
+      ? { lineaBase: num(d, 'linea_base_m'), proyector: (d as unknown as Record<string, unknown>).proyector !== false, alcanceProyector: num(d, 'alcance_proyector_m', 4), umbralTextura: num(d, 'umbral_textura', 0.04) }
+      : null,
   };
 }
 

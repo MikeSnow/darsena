@@ -250,17 +250,19 @@ export class Sim {
    * Muchos rayos desde el mismo punto p (direcciones unitarias `vecs`, planas: x0 y0 z0 x1 …) en una sola
    * llamada a MuJoCo: mucho más rápido que un mj_ray por haz. Distancias (−1 = sin choque o más allá de `cutoff`).
    */
-  /** Como multiRay, y además el geom que alcanza cada rayo (−1 si ninguno). */
-  multiRayGeom(p: number[], vecs: Float64Array, exclude = -1, cutoff = 1e6): { dist: Float64Array; geom: Int32Array } {
+  /** Como multiRay, y además el geom que alcanza cada rayo (−1 si ninguno) y la normal de la superficie allí. */
+  multiRayGeom(p: number[], vecs: Float64Array, exclude = -1, cutoff = 1e6): { dist: Float64Array; geom: Int32Array; normal: Float64Array } {
     const n = vecs.length / 3;
     const gid = new this.mj.IntBuffer(n);
     const dist = new this.mj.DoubleBuffer(n);
+    const nor = new this.mj.DoubleBuffer(3 * n);
     try {
-      this.mj.mj_multiRay(this.model, this.data, p, Array.from(vecs), [1, 1, 1, 1, 1, 1], true, exclude, gid, dist, null, n, cutoff);
-      return { dist: Float64Array.from(dist.GetView() as Float64Array), geom: Int32Array.from(gid.GetView() as Int32Array) };
+      this.mj.mj_multiRay(this.model, this.data, p, Array.from(vecs), [1, 1, 1, 1, 1, 1], true, exclude, gid, dist, nor, n, cutoff);
+      return { dist: Float64Array.from(dist.GetView() as Float64Array), geom: Int32Array.from(gid.GetView() as Int32Array), normal: Float64Array.from(nor.GetView() as Float64Array) };
     } finally {
       gid.delete();
       dist.delete();
+      nor.delete();
     }
   }
 
