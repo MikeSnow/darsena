@@ -240,6 +240,8 @@ export interface EscenaConstruida {
   contactos?: Partial<Record<'agarre' | 'ruedas' | 'patas', string[]>>;
   /** Posturas iniciales de los modelos (Ficha.postura). */
   posturas?: Record<string, number>;
+  /** Cuerpo raíz de cada modelo colocado (prefijo + raíz de su ficha), en el orden del escenario: para el editor. */
+  raices?: string[];
   /** Articulaciones con el nombre del driver real (fichas de los modelos, ver Ficha.alias). */
   alias?: NonNullable<Ficha['alias']>;
 }
@@ -290,7 +292,8 @@ export async function construirEscena(def: string | EscenarioV2, l: Lector = lec
     const alias = Object.assign({}, ...(c?.modelos ?? []).map((x) => x.ficha.alias ?? {}));
     const posturas = Object.assign({}, ...(c?.modelos ?? []).map((x) => x.ficha.postura ?? {}));
     const contactos = c ? unirContactos(c.modelos, modelos) : undefined;
-    return { xml, archivos: c?.archivos, montajes, base: m.escena, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas, imperfecciones: e.imperfecciones, contactos };
+    const raices = modelos.map((x) => (x.prefijo ?? '') + (c?.modelos.find((y) => y.ficha.id === x.id)?.raiz ?? ''));
+    return { xml, archivos: c?.archivos, montajes, base: m.escena, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas, imperfecciones: e.imperfecciones, contactos, raices };
   }
   const espacio = m.tipo === 'espacio';
   const g = espacio ? 0 : (m.gravedad ?? 9.81);
@@ -316,7 +319,8 @@ export async function construirEscena(def: string | EscenarioV2, l: Lector = lec
   const contactos = unirContactos(c.modelos, modelos);
   const movil = c.modelos.find((x) => x.ficha.movil?.diferencial);
   const diferencial = movil ? { ...movil.ficha.movil!.diferencial!, base: movil.ficha.ros?.marcoBase ?? movil.raiz } : undefined;
-  return { xml, archivos: c.archivos, montajes, base: null, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas, diferencial, imperfecciones: e.imperfecciones, contactos };
+  const raices = modelos.map((x) => (x.prefijo ?? '') + (c.modelos.find((y) => y.ficha.id === x.id)?.raiz ?? ''));
+  return { xml, archivos: c.archivos, montajes, base: null, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas, diferencial, imperfecciones: e.imperfecciones, contactos, raices };
 }
 
 /** Ajustes de contacto de las fichas, por tipo (los patrones son trozos del nombre del cuerpo: valen con prefijo). */

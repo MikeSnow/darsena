@@ -5,28 +5,78 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Dársena · simulador de robótica</title>
     <style>
-      :root { color-scheme: dark; font-family: system-ui, sans-serif; }
-      body { margin: 0; background: #070d1c; color: #cbd5e1; display: grid; grid-template-columns: 1fr 300px; height: 100vh; }
-      #vista { width: 100%; height: 100vh; display: block; }
-      aside { padding: 14px; border-left: 1px solid #1e293b; overflow-y: auto; font-size: 14px; }
-      h1 { font-size: 18px; margin: 0 0 4px; color: #f8fafc; }
-      h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .12em; color: #64748b; margin: 18px 0 6px; }
-      select, input, button { width: 100%; box-sizing: border-box; background: #0f172a; color: #e2e8f0; border: 1px solid #334155; border-radius: 8px; padding: 6px 8px; margin: 3px 0; }
-      button { cursor: pointer; background: #0ea5e9; color: #020617; font-weight: 600; border: 0; }
+      :root { color-scheme: dark; font-family: system-ui, sans-serif; --borde: #1e293b; --fondo: #070d1c; --panel: #0b1324; --acento: #0ea5e9; }
+      body { margin: 0; background: var(--fondo); color: #cbd5e1; height: 100vh; display: grid; grid-template-columns: 1fr; grid-template-rows: 44px 1fr auto; grid-template-areas: "barra" "centro" "sim"; font-size: 13px; }
+      body.con-editor { grid-template-columns: 240px 1fr 290px; grid-template-areas: "barra barra barra" "izq centro der" "sim sim sim"; }
+      #barra { grid-area: barra; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-bottom: 1px solid var(--borde); background: var(--panel); white-space: nowrap; overflow-x: auto; }
+      #barra h1 { font-size: 15px; margin: 0 8px 0 0; color: #f8fafc; }
+      #barra .sep { width: 1px; height: 24px; background: var(--borde); margin: 0 4px; }
+      #barra select, #barra button { width: auto; margin: 0; padding: 5px 9px; }
+      #barra select { max-width: 210px; }
+      #barra .solo-editor { display: none; }
+      body.con-editor #barra .solo-editor { display: inline-flex; }
+      #ed-estado { flex: 1; overflow: hidden; text-overflow: ellipsis; color: #94a3b8; font-size: 12px; min-width: 120px; }
+      #izq, #der { display: none; background: var(--panel); overflow-y: auto; }
+      body.con-editor #izq { display: flex; flex-direction: column; grid-area: izq; border-right: 1px solid var(--borde); }
+      body.con-editor #der { display: block; grid-area: der; border-left: 1px solid var(--borde); padding: 10px 12px; }
+      #centro { grid-area: centro; position: relative; min-height: 0; }
+      #vista { width: 100%; height: 100%; display: block; }
+      #ayuda { position: absolute; left: 10px; bottom: 8px; font-size: 11px; color: #64748b; pointer-events: none; }
+      #sim { grid-area: sim; border-top: 1px solid var(--borde); background: var(--panel); }
+      #sim-tabs { display: flex; gap: 2px; padding: 0 8px; }
+      #sim-tabs button, .tabs button { width: auto; margin: 0; padding: 6px 12px; background: transparent; color: #94a3b8; border-radius: 0; border-bottom: 2px solid transparent; font-weight: 500; }
+      #sim-tabs button.activo, .tabs button.activo { color: #f8fafc; border-bottom-color: var(--acento); }
+      #sim-panel { max-height: 34vh; overflow-y: auto; padding: 6px 14px 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 0 18px; }
+      #sim-panel[hidden] { display: none; }
+      .pane { display: contents; }
+      .pane[hidden] { display: none; }
+      h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: #64748b; margin: 12px 0 6px; }
+      h3 { font-size: 14px; margin: 2px 0 2px; color: #f8fafc; }
+      select, input, button { width: 100%; box-sizing: border-box; background: #0f172a; color: #e2e8f0; border: 1px solid #334155; border-radius: 7px; padding: 5px 8px; margin: 3px 0; font-size: 13px; }
+      button { cursor: pointer; background: var(--acento); color: #020617; font-weight: 600; border: 0; }
+      button:disabled { opacity: .4; cursor: default; }
+      button.sec { background: #1e293b; color: #e2e8f0; }
+      button.activo { outline: 2px solid var(--acento); background: #0c4a6e; color: #f8fafc; }
+      button.peligro { background: #7f1d1d; color: #fecaca; }
       .stat { display: flex; justify-content: space-between; font-family: ui-monospace, monospace; }
       .stat span:first-child { color: #64748b; }
-      p.nota { color: #94a3b8; font-size: 12px; line-height: 1.4; }
-      kbd { background: #1e293b; border-radius: 4px; padding: 1px 5px; }
-      @media (max-width: 700px) { body { grid-template-columns: 1fr; grid-template-rows: 60vh auto; } #vista { height: 60vh; } }
+      p.nota, .nota { color: #94a3b8; font-size: 12px; line-height: 1.4; }
+      kbd { background: #1e293b; border-radius: 4px; padding: 1px 5px; font-size: 11px; }
+      /* editor */
+      .tabs { display: flex; border-bottom: 1px solid var(--borde); }
+      .tabs button { flex: 1; }
+      #ed-buscar { margin: 8px 8px 4px; width: calc(100% - 16px); }
+      #ed-arbol, #ed-biblioteca { padding: 0 6px 10px; overflow-y: auto; flex: 1; }
+      .ed-grupo { display: flex; justify-content: space-between; padding: 8px 6px 3px; color: #64748b; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; cursor: pointer; user-select: none; }
+      .ed-cuenta { background: #1e293b; border-radius: 8px; padding: 0 6px; color: #94a3b8; }
+      .ed-fila { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 6px; cursor: pointer; }
+      .ed-fila:hover { background: #111c33; }
+      .ed-fila.sel { background: #0c4a6e; color: #f8fafc; }
+      .ed-nombre { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .ed-icono { width: 16px; text-align: center; opacity: .8; }
+      .ed-mini { width: auto; padding: 0 5px; margin: 0; background: transparent; color: #64748b; visibility: hidden; }
+      .ed-fila:hover .ed-mini { visibility: visible; }
+      .ed-mini:hover { color: #f8fafc; }
+      .ed-vacio { color: #475569; font-size: 12px; padding: 2px 8px 6px 28px; }
+      .ed-item { display: flex; justify-content: space-between; gap: 6px; padding: 5px 8px; margin: 2px 0; border: 1px solid var(--borde); border-radius: 7px; cursor: grab; background: #0f172a; }
+      .ed-item:hover { border-color: var(--acento); }
+      .ed-sub { color: #64748b; font-size: 11px; }
+      .ed-campo { margin: 8px 0; }
+      .ed-etiqueta { color: #64748b; font-size: 11px; margin-bottom: 2px; }
+      .ed-vector { display: flex; gap: 4px; }
+      .ed-vector label { flex: 1; display: flex; align-items: center; gap: 3px; }
+      .ed-vector label span { color: #64748b; font-size: 11px; }
+      .ed-vector input { padding: 4px; }
+      .ed-tipo { color: #64748b; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; }
+      .ed-botones { display: flex; gap: 4px; margin-top: 10px; }
+      #ed-sin { padding: 10px; }
+      @media (max-width: 900px) { body.con-editor { grid-template-columns: 1fr; grid-template-areas: "barra" "centro" "der" "izq" "sim"; grid-template-rows: 44px 55vh auto auto auto; } }
     </style>
   </head>
   <body>
-    <canvas id="vista"></canvas>
-    <aside>
+    <header id="barra">
       <h1>Dársena</h1>
-      <p class="nota">Simulador de robótica y RPO. La física (MuJoCo) corre en un Web Worker con paso fijo; los sensores tienen ruido, sesgo y retardo configurables.</p>
-      <h2>Escena</h2>
-      <select id="escena">
+      <select id="escena" title="Escena predefinida o modelo de la biblioteca">
         <option value="diferencial">Robot diferencial con lidar</option>
         <option value="diferencial_3d">Robot diferencial con lidar 3D y cámara RGB-D</option>
         <option value="ackermann">Coche Ackermann 1:10</option>
@@ -39,39 +89,43 @@
         <option value="orbita_real">Laboratorio RPO: órbita real (J2, arrastre, Sol, sensores)</option>
         <option value="cuadrupedo">Cuadrúpedo (rendimiento)</option>
       </select>
-      <div id="gestor" hidden>
-        <h2>Escenarios</h2>
-        <select id="esc-sel"></select>
-        <div style="display:flex;gap:4px"><button id="esc-abrir">Abrir</button><button id="esc-duplicar">Duplicar</button></div>
-        <div style="display:flex;gap:4px"><select id="esc-plantilla"></select><button id="esc-nuevo" style="width:40%">Nuevo</button></div>
-        <div id="esc-editor" hidden>
-          <label>Nombre <input id="esc-nombre" /></label>
-          <label>Archivo (escenarios/…json) <input id="esc-archivo" /></label>
-          <label>Categoría <select id="esc-categoria"><option value="terrestre">Terrestre</option><option value="espacio">Espacio</option><option value="mesa">Mesa de aire</option></select></label>
-          <label>Descripción <input id="esc-descripcion" /></label>
-          <p class="nota" id="esc-mundo"></p>
-          <h2>Modelos</h2>
-          <div id="esc-modelos"></div>
-          <div style="display:flex;gap:4px"><select id="esc-modelo-sel"></select><button id="esc-modelo-add" style="width:40%">Añadir</button></div>
-          <h2>Sensores</h2>
-          <div id="esc-sensores"></div>
-          <div style="display:flex;gap:4px"><select id="esc-sensor-sel"></select><button id="esc-sensor-add" style="width:40%">Añadir</button></div>
-          <div id="esc-objetos-bloque">
-            <h2>Objetos del mundo</h2>
-            <div id="esc-objetos"></div>
-            <div style="display:flex;gap:4px"><button id="esc-objeto-caja">+ Caja</button><button id="esc-objeto-esfera">+ Esfera</button><button id="esc-objeto-cilindro">+ Cilindro</button></div>
-          </div>
-          <p class="nota">Coloca con «colocar» y un clic o arrastrando en la vista; Mayúsculas + arrastrar mueve lo más cercano. Para añadir un modelo nuevo, suelta en la vista su carpeta o su URDF, xacro, SDF o MJCF con las mallas.</p>
-          <h2>Prueba</h2>
-          <label>Duración [s] <input id="esc-duracion" type="number" min="0.1" step="0.5" /></label>
-          <label>Criterio de éxito <select id="esc-exito"><option value="ninguno">Que corra sin errores</option><option value="quieto">Que se quede quieto</option><option value="acoplado" disabled>Acoplado (editar el JSON)</option><option value="posicion" disabled>Posición (editar el JSON)</option></select></label>
-          <label style="display:flex;gap:6px;align-items:center"><input id="esc-caliente" type="checkbox" checked style="width:auto" /> Aplicar los cambios en caliente</label>
-          <div style="display:flex;gap:4px"><button id="esc-guardar">Guardar</button><button id="esc-ejecutar">Ejecutar prueba</button></div>
-        </div>
-        <p class="nota" id="esc-salida" style="white-space:pre-wrap"></p>
-        <p class="nota">La prueba corre el escenario guardado, sin interfaz, y comprueba su criterio. En caliente, la simulación sigue con su reloj, el robot y ROS (Nav2 no se entera).</p>
+      <span class="sep solo-editor"></span>
+      <select id="ed-escenarios" class="solo-editor" title="Abrir un escenario guardado"></select>
+      <select id="ed-nuevo" class="solo-editor" title="Escenario nuevo desde una plantilla"></select>
+      <button id="ed-duplicar" class="sec solo-editor" title="Copia del escenario">Copiar</button>
+      <button id="ed-guardar" class="solo-editor" title="Guardar en escenarios/ (Ctrl+S)">Guardar</button>
+      <button id="ed-probar" class="sec solo-editor" title="Guardar y probar sin interfaz con su criterio de éxito">▶ Probar</button>
+      <span class="sep solo-editor"></span>
+      <button id="ed-mover" class="sec solo-editor" title="Mover (M)">✥ Mover</button>
+      <button id="ed-girar" class="sec solo-editor" title="Girar (G)">⟳ Girar</button>
+      <span class="sep solo-editor"></span>
+      <button id="ed-deshacer" class="sec solo-editor" title="Deshacer (Ctrl+Z)">↶</button>
+      <button id="ed-rehacer" class="sec solo-editor" title="Rehacer (Ctrl+Y)">↷</button>
+      <label class="solo-editor nota" style="gap:4px;align-items:center" title="Cada cambio se aplica a la simulación sin pararla"><input id="ed-caliente" type="checkbox" checked style="width:auto;margin:0" /> en caliente</label>
+      <span id="ed-estado"></span>
+      <button id="sim-plegar" class="sec" title="Mostrar u ocultar los paneles de la simulación">Simulación ▾</button>
+    </header>
+    <nav id="izq">
+      <div class="tabs"><button id="ed-tab-escena">Escena</button><button id="ed-tab-biblioteca">Biblioteca</button></div>
+      <input id="ed-buscar" placeholder="Buscar…" />
+      <div id="ed-sin" class="nota" hidden>Abre un escenario guardado o crea uno nuevo desde la barra de arriba. Luego arrastra modelos, sensores y objetos desde la biblioteca a la vista.</div>
+      <div id="ed-arbol"></div>
+      <div id="ed-biblioteca" hidden></div>
+    </nav>
+    <main id="centro">
+      <canvas id="vista"></canvas>
+      <div id="ayuda">clic: seleccionar · <kbd>M</kbd> mover · <kbd>G</kbd> girar · <kbd>C</kbd> centrar · <kbd>Supr</kbd> borrar · <kbd>Ctrl+D</kbd> duplicar · <kbd>Ctrl+Z</kbd>/<kbd>Ctrl+Y</kbd> · arrastra de la biblioteca o suelta ficheros de un modelo</div>
+    </main>
+    <section id="der">
+      <div id="ed-props"></div>
+      <p class="nota" id="ed-mensaje" style="white-space:pre-wrap"></p>
+    </section>
+    <footer id="sim">
+      <div id="sim-tabs">
+        <button data-pane="camaras">Cámaras</button><button data-pane="tiempo">Tiempo</button><button data-pane="depuracion">Depuración</button><button data-pane="fallos">Fallos</button><button data-pane="datos">Datos</button><button data-pane="ros">ROS 2</button>
       </div>
-      <p class="nota">Conduce con <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o las flechas. Dron: <kbd>R</kbd>/<kbd>F</kbd> sube y baja, <kbd>Q</kbd>/<kbd>E</kbd> de lado. Arrastra para girar la vista.</p>
+      <div id="sim-panel" hidden>
+        <div class="pane" data-pane="camaras"><div><p class="nota">Conduce con <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o las flechas. Dron: <kbd>R</kbd>/<kbd>F</kbd> sube y baja, <kbd>Q</kbd>/<kbd>E</kbd> de lado. Arrastra para girar la vista.</p>
       <h2>Cámara del robot</h2>
       <canvas id="camara" width="320" height="240" style="width:100%;border-radius:8px;background:#000"></canvas>
       <p class="nota">320×240 a 10 Hz con distorsión barril (k₁ = −0,25) y ruido de sensor. Se publica en /camera/image_raw y /camera/camera_info.</p>
@@ -86,16 +140,8 @@
         <div class="stat"><span>fotos por segundo</span><span id="rgbd-hz">—</span></div>
         <p class="nota">Una D435 del catálogo de sensores: 640×480 a 30 Hz de tiempo simulado, profundidad con el error de su hoja de datos (σ = 1 mm + 0,01·z²: el 2 % a 2 m), huecos y cuantización de 1 mm. Por ROS, como realsense2_camera: /camera/camera/color/image_raw (rgb8), /camera/camera/depth/image_rect_raw (16UC1, mm), sus camera_info y /tf_static. La segmentación va en /camera/camera/darsena/etiquetas. El lidar 3D es una VLP-16 (16 canales × 1800, 10 Hz) en /velodyne_points.</p>
       </div>
-      <h2>Depuración</h2>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
-        <label style="display:flex;gap:6px;align-items:center"><input id="dep-marcos" type="checkbox" style="width:auto" /> Marcos (TF)</label>
-        <label style="display:flex;gap:6px;align-items:center"><input id="dep-cdm" type="checkbox" style="width:auto" /> Centros de masa</label>
-        <label style="display:flex;gap:6px;align-items:center"><input id="dep-inercias" type="checkbox" style="width:auto" /> Inercias</label>
-        <label style="display:flex;gap:6px;align-items:center"><input id="dep-contactos" type="checkbox" style="width:auto" /> Contactos y fuerzas</label>
-      </div>
-      <p class="nota" id="dep-resumen">Ejes x rojo, y verde, z azul. Centro de masa del conjunto en blanco. Inercia: la caja maciza equivalente. Flechas: fuerza normal de contacto (1 cm por newton).</p>
-      <h2>Tiempo</h2>
-      <div class="stat"><span>tiempo simulado</span><span id="t">—</span></div>
+</div></div>
+        <div class="pane" data-pane="tiempo"><div>      <div class="stat"><span>tiempo simulado</span><span id="t">—</span></div>
       <div class="stat"><span>paso de física</span><span id="dt">—</span></div>
       <div class="stat"><span>física</span><span id="hz">—</span></div>
       <div class="stat"><span>tiempo real</span><span id="rtf">—</span></div>
@@ -116,17 +162,25 @@
       <p class="nota" id="lockstep-nota" hidden>En lockstep la simulación espera, cada periodo de control (2 ms), un mando de ROS: /cmd_vel, /joint_commands, /caza/valvulas o /caza/rueda.</p>
       <button id="bench-btn">Medir rendimiento (20 000 pasos)</button>
       <div class="stat"><span>prueba</span><span id="bench">—</span></div>
-      <h2>Fallos</h2>
-      <input id="fallo" placeholder="en 30 valvula 2 abierta" />
+</div></div>
+        <div class="pane" data-pane="depuracion"><div>      <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
+        <label style="display:flex;gap:6px;align-items:center"><input id="dep-marcos" type="checkbox" style="width:auto" /> Marcos (TF)</label>
+        <label style="display:flex;gap:6px;align-items:center"><input id="dep-cdm" type="checkbox" style="width:auto" /> Centros de masa</label>
+        <label style="display:flex;gap:6px;align-items:center"><input id="dep-inercias" type="checkbox" style="width:auto" /> Inercias</label>
+        <label style="display:flex;gap:6px;align-items:center"><input id="dep-contactos" type="checkbox" style="width:auto" /> Contactos y fuerzas</label>
+      </div>
+      <p class="nota" id="dep-resumen">Ejes x rojo, y verde, z azul. Centro de masa del conjunto en blanco. Inercia: la caja maciza equivalente. Flechas: fuerza normal de contacto (1 cm por newton).</p>
+</div></div>
+        <div class="pane" data-pane="fallos"><div>      <input id="fallo" placeholder="en 30 valvula 2 abierta" />
       <button id="fallo-btn">Inyectar fallo</button>
       <p class="nota" id="fallo-nota">valvula &lt;i&gt; abierta|cerrada · rueda parada · imu sesgo z 0.01 · sensor gnss perdido · limpiar. Con «en &lt;t&gt;», en ese instante simulado. También por ROS: /darsena/fallo.</p>
-      <h2>Datos</h2>
-      <button id="grabar-btn">● Grabar datos (CSV)</button>
+</div></div>
+        <div class="pane" data-pane="datos"><div>      <button id="grabar-btn">● Grabar datos (CSV)</button>
       <p class="nota">Cada medida (IMU, GPS, odometría, cámara cenital) junto a su verdad: para practicar estimación en Python.</p>
       <button id="mcap-btn">● Grabar MCAP (Foxglove, ros2 bag)</button>
       <p class="nota" id="mcap-nota">Todos los topics que publica la escena, en CDR con su esquema, sin necesidad de ROS. Se abre en Foxglove o con <code>ros2 bag play</code>.</p>
-      <h2>ROS 2 (opcional)</h2>
-      <div id="local" hidden>
+</div></div>
+        <div class="pane" data-pane="ros"><div>      <div id="local" hidden>
         <div class="stat"><span>puente (zenohd)</span><span id="local-puente">—</span></div>
         <div class="stat"><span>nodos ROS</span><span id="local-nodos">—</span></div>
         <button id="local-puente-btn">Arrancar el puente en WSL</button>
@@ -135,7 +189,9 @@
       <button id="ros-btn">Conectar con zenohd</button>
       <p class="nota" id="ros">sin conectar</p>
       <p class="nota">Publica /clock, /imu, /scan, /odom y /tf, y escucha /cmd_vel. Arranca el puente con <code>puente/arrancar.cmd</code>.</p>
-    </aside>
+</div></div>
+      </div>
+    </footer>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

@@ -6,6 +6,7 @@ import { registrarCacheCompilados } from './core/sim';
 import { traspasar } from './escenarios/recarga';
 import type { EscenarioV2 } from './escenarios/escenario';
 import { SCENES, SimRunner } from './core/runner';
+import { elementosDeGeoms } from './escenarios/elementos';
 import type { RosBridge } from './ros/bridge';
 import type { GeomInfo } from './view/meshes';
 import { DEFAULT_CAMERA } from './view/camera';
@@ -38,7 +39,7 @@ export type ToWorker =
   | { t: 'depuracion'; capas: CapasDepuracion };
 
 export type FromWorker =
-  | { t: 'loaded'; geoms: GeomInfo[]; actuators: string[]; dt: number; traspaso?: { articulaciones: number; odometria: boolean; relojBase: number } }
+  | { t: 'loaded'; geoms: GeomInfo[]; elementos?: (string | null)[]; actuators: string[]; dt: number; traspaso?: { articulaciones: number; odometria: boolean; relojBase: number } }
   | { t: 'frame'; time: number; xpos: Float64Array; xmat: Float64Array; robot: { p: number[]; q: number[] } | null; scan: Float32Array | null; physHz: number; rtf: number; reloj: EstadoBucle; aislado: boolean; ros: ReturnType<RosBridge['status']> | null; depuracion?: DatosDepuracion }
   | { t: 'camera'; width: number; height: number; pixels: Uint8Array }
   /** Vista previa de la RGB-D: color, profundidad o etiquetas ya pasadas a RGBA (filas de arriba abajo). */
@@ -162,7 +163,7 @@ async function load(scene: string | EscenarioV2, seed: number, caliente = false)
     if (sim.sites.has('camara')) camNext = 0;
     if (hayRgbd) rgbdNext = 0;
   }
-  post({ t: 'loaded', geoms, actuators: [...sim.actuators.keys()], dt: sim.dt, traspaso: traspaso ? { articulaciones: traspaso.articulaciones.length, odometria: traspaso.odometria, relojBase: traspaso.relojBase } : undefined });
+  post({ t: 'loaded', geoms, elementos: typeof scene === 'string' ? undefined : elementosDeGeoms(runner, scene), actuators: [...sim.actuators.keys()], dt: sim.dt, traspaso: traspaso ? { articulaciones: traspaso.articulaciones.length, odometria: traspaso.odometria, relojBase: traspaso.relojBase } : undefined });
 }
 
 function crearCamara(): Worker {
