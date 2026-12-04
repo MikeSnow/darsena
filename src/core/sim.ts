@@ -250,6 +250,11 @@ export class Sim {
    * Muchos rayos desde el mismo punto p (direcciones unitarias `vecs`, planas: x0 y0 z0 x1 …) en una sola
    * llamada a MuJoCo: mucho más rápido que un mj_ray por haz. Distancias (−1 = sin choque o más allá de `cutoff`).
    */
+  /** Nombre de un geom ('' si no tiene). */
+  nombreGeom(g: number): string {
+    return this.mj.mj_id2name(this.model, this.mj.mjtObj.mjOBJ_GEOM.value, g) ?? '';
+  }
+
   /** Como multiRay, y además el geom que alcanza cada rayo (−1 si ninguno) y la normal de la superficie allí. */
   multiRayGeom(p: number[], vecs: Float64Array, exclude = -1, cutoff = 1e6): { dist: Float64Array; geom: Int32Array; normal: Float64Array } {
     const n = vecs.length / 3;

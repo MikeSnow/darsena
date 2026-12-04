@@ -565,7 +565,21 @@ Hecho (`src/escenarios/`, `src/view/gestor.ts`):
 | Recarga en caliente con Nav2 en marcha (6 rondas) | `/clock` nunca va hacia atrás (de 10,2 s sigue hasta 35,2 s); `bt_navigator`, `controller_server` y `planner_server` siguen vivos ✓ |
 | Traspaso de estado (test) | pose, velocidad y odometría idénticas; los sellos siguen el reloj de antes ✓ |
 
-Añadido en el hito 17 (probado en el navegador):
+**Editor de escenarios** (hito 17, sustituye al gestor de una sola columna; `src/view/editor.ts`):
+- **Barra arriba:** abrir, nuevo desde plantilla, copiar, guardar, probar, mover y girar, deshacer y rehacer, «en caliente».
+- **Izquierda:** el árbol de la escena (modelos, sensores, objetos), con buscador y la biblioteca para arrastrar a la vista.
+- **Derecha:** las propiedades de lo seleccionado, o las del escenario.
+- **Abajo:** la simulación en pestañas plegables (cámaras, tiempo, depuración, fallos, datos, ROS 2).
+- **En la vista:** clic para seleccionar y manipulador 3D para mover y girar. El worker dice a qué elemento pertenece cada geom (`src/escenarios/elementos.ts`).
+- **Atajos:** `M`/`G` mover y girar, `C` centrar, `Supr` borrar, `Ctrl+D` duplicar, `Ctrl+Z`/`Ctrl+Y` deshacer y rehacer, `Ctrl+S` guardar.
+
+Probado en el navegador:
+- Clic en la mesa: queda seleccionada, con recuadro y manipulador.
+- Arrastrar la flecha x: la mesa pasa a x = 1,44 m y las piezas caen al suelo. `Ctrl+Z` la devuelve.
+- Añadir una caja desde la biblioteca, duplicarla y soltar una D435 en la vista.
+- Test (`tests/elementos.test.ts`): en el pick and place, cada modelo, el sensor y los 15 objetos tienen sus geoms; solo el suelo queda sin elemento.
+
+Añadido antes en el hito 17 (probado en el navegador):
 - **Colocar arrastrando**: con «colocar», un clic deja el elemento encima de lo que se pinche (para subir un brazo a una mesa), y arrastrar lo mueve en el plano de su base, con un aro bajo el puntero. Mayúsculas + arrastrar mueve lo más cercano en 3D a donde se pinche: el UR5e se mueve sobre la mesa (sigue a 0,75 m) y la mesa no se toca.
 - **Objetos del mundo editables**: caja, esfera, cilindro o cápsula; medidas, masa (vacía: fijo) y pose; añadir, colocar y quitar.
 - **Modelos nuevos soltándolos en la vista**: su carpeta, o su URDF, xacro, SDF o MJCF con las mallas. El servidor los añade a la biblioteca (`POST /api/modelos/anadir`, el mismo `añadir` que `npm run modelo`, con el validador) y, si hay un escenario abierto, entran donde se soltaron. Con un URDF de dos eslabones, el validador corrige la inercia rota del dedo y lo avisa en la página.

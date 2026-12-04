@@ -1,5 +1,5 @@
 // Vista de Dársena: Three.js dibuja lo que calcula el Worker; aquí solo hay interfaz y teclado.
-import { iniciarGestor } from './view/gestor';
+import { iniciarEditor, type Editor } from './view/editor';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { FromWorker, ToWorker } from './worker';
@@ -73,6 +73,7 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     nubePts.visible = false;
     // en una recarga en caliente la vista se queda donde estaba
     if (!m.traspaso) encuadrar(selEscena.value);
+    editor?.alCargar(m.elementos);
   } else if (m.t === 'frame') {
     ultimoFrame = m;
     capasVista.dibujar(m.depuracion ?? null);
@@ -84,6 +85,7 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
       M.set(R[0], R[1], R[2], p[0], R[3], R[4], R[5], p[1], R[6], R[7], R[8], p[2], 0, 0, 0, 1);
       mesh.matrix.copy(M);
     });
+    editor?.trasMallas();
     if (m.robot) {
       const [w, x, y, z] = m.robot.q;
       robotPose = new THREE.Matrix4().compose(new THREE.Vector3(...m.robot.p), new THREE.Quaternion(x, y, z, w), new THREE.Vector3(1, 1, 1));
@@ -302,15 +304,32 @@ void fetch('./api/modelos')
   })
   .catch(() => {});
 
-// gestor de escenarios (con el servidor local)
-void iniciarGestor({
+// editor de escenarios (con el servidor local): árbol, biblioteca, propiedades y manipulador en la vista
+let editor: Editor | null = null;
+void iniciarEditor({
   cargar: (e, caliente) => send({ t: 'load', scene: e, seed: e.semilla ?? 1, caliente }),
   camara: camera,
   lienzo: renderer.domElement,
   mallas: () => meshes,
   escena: scene,
   controles: controls,
-});
+}).then((e) => (editor = e));
+
+// paneles de la simulación (abajo): una pestaña a la vez; «Simulación ▾» los pliega
+{
+  const panel = $('sim-panel');
+  const pestañas = [...document.querySelectorAll<HTMLButtonElement>('#sim-tabs button')];
+  const mostrarPane = (n: string | null) => {
+    panel.hidden = !n;
+    pestañas.forEach((b) => b.classList.toggle('activo', b.dataset.pane === n));
+    document.querySelectorAll<HTMLElement>('#sim-panel .pane').forEach((p) => (p.hidden = p.dataset.pane !== n));
+    localStorage.setItem('darsena.pane', n ?? '');
+  };
+  let ultimo = localStorage.getItem('darsena.pane') || 'camaras';
+  pestañas.forEach((b) => (b.onclick = () => (panel.hidden || b.dataset.pane !== ultimo ? mostrarPane((ultimo = b.dataset.pane!)) : mostrarPane(null))));
+  $('sim-plegar').onclick = () => mostrarPane(panel.hidden ? ultimo : null);
+  mostrarPane(localStorage.getItem('darsena.pane') === '' ? null : ultimo);
+}
 
 // escena inicial desde la URL (?escena=mesa_rpo): así Próxima abre directamente la escena de cada proyecto
 const inicial = new URLSearchParams(location.search).get('escena') ?? 'diferencial';
