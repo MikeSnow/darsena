@@ -30,6 +30,8 @@ export interface Ficha {
    * Robot móvil (URDF): base libre y sin compensación de gravedad. `diferencial`: las ruedas, su radio y la vía;
    * llevan actuadores de velocidad y Dársena las mueve con /cmd_vel y publica su odometría, como el driver real.
    */
+  /** Política entrenada de su marcha (hito 17), relativa a modelos/<id>/: los pesos de src/core/politica.ts. */
+  politica?: string;
   movil?: { diferencial?: { izquierda: string; derecha: string; radio: number; via: number; velMax: number; parMax: number } };
   licencia: string;
   atribucion: string;

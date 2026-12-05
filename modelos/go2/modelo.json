@@ -34,5 +34,11 @@
     "scene.xml",
     "scene_mjx.xml"
   ],
-  "raiz": "base"
+  "raiz": "base",
+  "politica": "politica.json",
+  "contactos": {
+    "patas": [
+      "calf"
+    ]
+  }
 }

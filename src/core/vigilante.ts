@@ -2,9 +2,9 @@
 // «explota»), detectado y avisado en cuanto pasa, con el cuerpo y el instante:
 //   penetración: un contacto con más de `penetracionMax` [m] (por defecto 5 mm): geometrías que se atraviesan,
 //                contactos demasiado blandos o mallas mal escaladas
-//   energía:     la energía cinética crece más de ×3 en cada una de tres revisiones seguidas (0,3 s) y pasa de 1 J:
-//                crecimiento exponencial sostenido, el de una inestabilidad numérica o unas restricciones
-//                incompatibles. Un movimiento por orden acelera y frena, y no avisa (un balance con el trabajo de los
+//   energía:     la energía cinética, ya por encima de 0,01 J, se duplica en cada una de cinco revisiones seguidas
+//                (0,5 s) y pasa de 1 J: crecimiento exponencial sostenido, el de una inestabilidad numérica o unas
+//                restricciones incompatibles (echar a andar desde parado crece mucho, pero menos tiempo). Un movimiento por orden acelera y frena, y no avisa (un balance con el trabajo de los
 //                actuadores no sirve: el amortiguamiento de los servos se integra de forma implícita y su fuerza
 //                publicada no es la aplicada)
 //   no finito:   posiciones o velocidades NaN o infinitas
@@ -21,7 +21,7 @@ export class Vigilante {
   penetracionMax = 0.005;
   private siguiente = 0;
   private energiaAnterior: number | null = null;
-  /** Revisiones seguidas en que la energía cinética ha crecido más de ×3. */
+  /** Revisiones seguidas en que la energía cinética se ha duplicado. */
   private crecimientos = 0;
   private energiaInicio = 0;
   private readonly ultimo = new Map<string, number>();
@@ -79,11 +79,11 @@ export class Vigilante {
       avisar('penetracion', `${this.nombreCuerpo(peor.g1)} y ${this.nombreCuerpo(peor.g2)} se atraviesan ${(-peor.dist * 1000).toFixed(1)} mm (contacto blando, malla mal escalada o geometría que empieza dentro de otra)`);
     const e = this.energia();
     if (this.energiaAnterior !== null && Number.isFinite(e)) {
-      if (e > 3 * this.energiaAnterior && e > 1e-6) {
+      if (e > 2 * this.energiaAnterior && this.energiaAnterior > 0.01) {
         if (this.crecimientos === 0) this.energiaInicio = this.energiaAnterior;
         this.crecimientos++;
       } else this.crecimientos = 0;
-      if (this.crecimientos >= 3 && e > 1)
+      if (this.crecimientos >= 5 && e > 1)
         avisar('energia', `la energía cinética crece sin parar: de ${this.energiaInicio.toExponential(2)} J a ${e.toFixed(2)} J en ${(this.crecimientos / 10).toFixed(1)} s (paso demasiado largo, restricciones incompatibles o un actuador desbocado)`);
     }
     this.energiaAnterior = e;

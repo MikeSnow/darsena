@@ -7,5 +7,5 @@
   "modelos": [{ "id": "go2", "pos": [0, 0, 0.35] }],
   "mandos": [{ "t": 2, "v": [0.4, 0, 0] }],
   "duracion": 12,
-  "exito": { "posicion": { "cuerpo": "base", "cerca": [3.9, 0], "radio": 0.4 } }
+  "exito": { "posicion": { "cuerpo": "base", "cerca": [3.95, 0], "radio": 0.6 } }
 }

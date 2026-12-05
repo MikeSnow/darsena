@@ -7,6 +7,7 @@ __pycache__/
 bench/.*
 bench/montecarlo/
 bench/gemelo/
+bench/go2/
 
 # >>> normas v4: gestionado por MikeSnow/normas (aplicar.py); no lo edites aquí
 # Secretos: nunca en git

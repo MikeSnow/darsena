@@ -7,7 +7,11 @@
 // cuerpo cabecea), así que la velocidad que se pide al patrón de pasos se corrige con la medida del cuerpo
 // (vx, vy en su marco de rumbo y ωz, filtradas con un periodo de paso) con un PI, como el estimador y el control de
 // velocidad del «sport mode» real.
+// Política entrenada (hito 17): una red (PPO) añade a las consignas de las 12 articulaciones una corrección de hasta
+// ±0,2 rad a 50 Hz, a partir de lo que mediría el robot (gravedad en el cuerpo, velocidades, articulaciones, fase de
+// la marcha, mando y su última acción). Se entrenó con la física de Dársena (src/gym/go2.ts, ejemplos/rl/go2/).
 import type { Sim } from './sim';
+import type { Politica } from './politica';
 import type { Command, Odom, Vehicle } from './vehicles';
 
 const PATAS = ['FL', 'FR', 'RL', 'RR'] as const;
@@ -49,6 +53,15 @@ export class MarchaGo2 implements Vehicle {
   compensar = 1;
   private medida = [0, 0, 0];
   private integral = [0, 0, 0];
+  /** Corrección de las consignas (FL, FR, RL, RR × cadera, muslo, pantorrilla) [rad]: la de la política o la de fuera. */
+  readonly residuo = new Float64Array(12);
+  /** Política entrenada (corrige las consignas cada 20 ms); null: solo la marcha en lazo cerrado. */
+  politica: Politica | null = null;
+  /** Acción anterior de la política (en −1…1; también va en la observación). */
+  readonly accionAnterior = new Float64Array(12);
+  private siguientePolitica = 0;
+  /** Consignas de la última llamada (para la observación: las posiciones se dan respecto a ellas). */
+  private readonly consigna = new Float64Array(12);
 
   constructor(sim: Sim) {
     const m = sim.model as unknown as { body_jntadr: Int32Array; jnt_qposadr: Int32Array; jnt_dofadr: Int32Array };
@@ -56,9 +69,56 @@ export class MarchaGo2 implements Vehicle {
     this.dofBase = m.jnt_dofadr[m.body_jntadr[sim.bodies.get('base')!]];
   }
 
+  /**
+   * Observación de la política (50 valores): gravedad en el cuerpo (3), velocidad angular (3) y lineal (3) en el
+   * cuerpo, posición de las articulaciones respecto a la consigna de la marcha (12), sus velocidades ×0,05 (12),
+   * seno y coseno de la fase (2), mando (3) y la acción anterior (12).
+   */
+  observacion(sim: Sim, cmd: Command): number[] {
+    const q = sim.qpos.subarray(this.base + 3, this.base + 7);
+    const [w, x, y, z] = [q[0], q[1], q[2], q[3]];
+    // Rᵀ·(0, 0, −1): la gravedad vista desde el cuerpo
+    const g = [-(2 * (x * z - w * y)), -(2 * (y * z + w * x)), -(1 - 2 * (x * x + y * y))];
+    const v = sim.qvel.subarray(this.dofBase, this.dofBase + 6);
+    // lineal del mundo al cuerpo: Rᵀ·v
+    const R = [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y), 2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x), 2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)];
+    const vb = [0, 1, 2].map((i) => R[i] * v[0] + R[3 + i] * v[1] + R[6 + i] * v[2]);
+    const art: number[] = [];
+    const vel: number[] = [];
+    PATAS.forEach((pata, i) =>
+      ['hip', 'thigh', 'calf'].forEach((parte, k) => {
+        const j = sim.joint(`${pata}_${parte}_joint`);
+        art.push(j.q - this.consigna[3 * i + k]);
+        vel.push(0.05 * j.v);
+      }),
+    );
+    return [...g, v[3], v[4], v[5], ...vb, ...art, ...vel, Math.sin(2 * Math.PI * this.fase), Math.cos(2 * Math.PI * this.fase), cmd.v[0], cmd.v[1], cmd.w, ...this.accionAnterior];
+  }
+
+  /** Vuelve al estado de recién creada (para reutilizar la simulación entre episodios de entrenamiento). */
+  reiniciar(t: number) {
+    this.fase = 0;
+    this.ultimo = t;
+    this.siguienteOdom = t;
+    this.siguientePolitica = t;
+    this.medida.fill(0);
+    this.integral.fill(0);
+    this.residuo.fill(0);
+    this.accionAnterior.fill(0);
+  }
+
   apply(sim: Sim, cmd: Command) {
     const dt = sim.time - this.ultimo;
     this.ultimo = sim.time;
+    // política: una acción cada 20 ms (entre medias se mantiene)
+    if (this.politica && sim.time + 1e-9 >= this.siguientePolitica) {
+      this.siguientePolitica = sim.time + 0.02;
+      const a = this.politica.accion(this.observacion(sim, cmd)).map((x) => Math.max(-1, Math.min(1, x)));
+      for (let k = 0; k < 12; k++) {
+        this.accionAnterior[k] = a[k];
+        this.residuo[k] = 0.2 * a[k];
+      }
+    }
     const andando = Math.abs(cmd.v[0]) > 0.02 || Math.abs(cmd.v[1]) > 0.02 || Math.abs(cmd.w) > 0.05;
     if (andando) this.fase = (this.fase + dt / PERIODO) % 1;
     // velocidad del cuerpo en su marco de rumbo (la del eje libre: lineal en el mundo, angular en el cuerpo)
@@ -117,9 +177,9 @@ export class MarchaGo2 implements Vehicle {
       const objetivo = [qh - this.compensar * alabeo, q1, q2];
       ['hip', 'thigh', 'calf'].forEach((parte, k) => {
         const j = sim.joint(`${pata}_${parte}_joint`);
-        sim.setCtrl(`${pata}_${parte}`, this.kp * (objetivo[k] - j.q) - this.kd * j.v);
+        this.consigna[3 * i + k] = objetivo[k];
+        sim.setCtrl(`${pata}_${parte}`, this.kp * (objetivo[k] + this.residuo[3 * i + k] - j.q) - this.kd * j.v);
       });
-      void i;
     }
   }
 

@@ -240,6 +240,8 @@ export interface EscenaConstruida {
   contactos?: Partial<Record<'agarre' | 'ruedas' | 'patas', string[]>>;
   /** Posturas iniciales de los modelos (Ficha.postura). */
   posturas?: Record<string, number>;
+  /** Política entrenada de la marcha (ruta en la biblioteca), si algún modelo la tiene. */
+  politica?: string;
   /** Cuerpo raíz de cada modelo colocado (prefijo + raíz de su ficha), en el orden del escenario: para el editor. */
   raices?: string[];
   /** Articulaciones con el nombre del driver real (fichas de los modelos, ver Ficha.alias). */
@@ -320,7 +322,9 @@ export async function construirEscena(def: string | EscenarioV2, l: Lector = lec
   const movil = c.modelos.find((x) => x.ficha.movil?.diferencial);
   const diferencial = movil ? { ...movil.ficha.movil!.diferencial!, base: movil.ficha.ros?.marcoBase ?? movil.raiz } : undefined;
   const raices = modelos.map((x) => (x.prefijo ?? '') + (c.modelos.find((y) => y.ficha.id === x.id)?.raiz ?? ''));
-  return { xml, archivos: c.archivos, montajes, base: null, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas, diferencial, imperfecciones: e.imperfecciones, contactos, raices };
+  const conPolitica = c.modelos.find((x) => x.ficha.politica);
+  const politica = conPolitica ? `modelos/${conPolitica.ficha.id}/${conPolitica.ficha.politica}` : undefined;
+  return { xml, archivos: c.archivos, montajes, base: null, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas, diferencial, imperfecciones: e.imperfecciones, contactos, raices, politica };
 }
 
 /** Ajustes de contacto de las fichas, por tipo (los patrones son trozos del nombre del cuerpo: valen con prefijo). */

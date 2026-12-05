@@ -15,6 +15,9 @@ import { EstimadorCrazyflie } from './estimador';
 import { HardwareImperfecto } from './imperfecciones';
 import { ajustarContactos } from './contactos';
 import { Vigilante } from './vigilante';
+import { MarchaGo2 } from './cuadrupedo';
+import { Politica, type PesosPolitica } from './politica';
+import { lector } from '../modelos/biblioteca';
 import type { Contrato } from '../sensores/contrato';
 import { lidar3dDesdeParametros, topicDe, type FichaSensor } from '../sensores/catalogo';
 import vlp16 from '../../sensores/vlp16.json';
@@ -234,6 +237,11 @@ export class SimRunner {
       .filter((n) => sim.sensors.has(n))
       .map((n) => new Touch({ sensor: n, rate: 100, relNoise: 0.05, floorNoise: 0.02, threshold: 0.1, resolution: 0.01 }, rng.fork(n)));
     const runner = new SimRunner(sim, scene, c, vehicleFor(sim, rng.fork('vehiculo'), c.diferencial), labs, imu, lidar, gps, ft, tacto, fallos);
+    // política entrenada de la marcha (hito 17): la del Go2, si la ficha la trae y está en la biblioteca
+    if (c.politica && runner.vehicle instanceof MarchaGo2) {
+      const datos = await lector()(c.politica).catch(() => null);
+      if (datos) runner.vehicle.politica = new Politica(JSON.parse(new TextDecoder().decode(datos)) as PesosPolitica);
+    }
     for (const l of labs)
       if (l.prefijo) runner.imusExtra.push({ imu: new Imu({ gyro: l.n('giro'), accel: l.n('acel'), rate: 200, ...MEMS_IMU }, rng.fork(`imu/${l.prefijo}`)), topic: `${l.ns}/caza/imu` });
     // en órbita «de verdad», el giróscopo mide el giro inercial: el del caza en LVLH más el del propio LVLH
