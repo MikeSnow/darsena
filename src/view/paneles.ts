@@ -166,6 +166,8 @@ function ejemplo(t: TopicPanel, articulacion?: string): string | null {
 
 let claveTablas = '';
 const celdasHz = new Map<string, HTMLElement>();
+const celdasTam = new Map<string, HTMLElement>();
+const tamaño = (t: TopicPanel) => (t.bytes ? (t.bytes < 2048 ? `${t.bytes} B` : `${(t.bytes / 1024).toFixed(0)} kB`) : (t.para ?? ''));
 
 /**
  * Tablas de topics: lo que entra (y qué mueve) y lo que sale (frecuencia y tamaño). El nombre se puede editar
@@ -176,6 +178,7 @@ export function actualizarTopics(entradas: TopicPanel[], salidas: TopicPanel[], 
   if (clave !== claveTablas && !document.activeElement?.closest('.tabla')) {
     claveTablas = clave;
     celdasHz.clear();
+    celdasTam.clear();
     const nombre = (t: TopicPanel) => {
       const i = el('input', { value: t.nombre, title: t.nombre === t.original ? 'Escribe otro nombre y pulsa Intro para reasignarlo' : `Reasignado: en la simulación es ${t.original} (borra el texto para volver a ese nombre)`, className: t.nombre !== t.original ? 'remap' : '' }) as HTMLInputElement;
       i.onkeydown = (ev) => {
@@ -215,13 +218,17 @@ export function actualizarTopics(entradas: TopicPanel[], salidas: TopicPanel[], 
     ts.replaceChildren(el('tr', {}, el('th', {}, `Salen: lo que publica (${salidas.length})`), el('th', {}, 'tipo'), el('th', {}, 'frecuencia'), el('th', {}, 'tamaño')));
     for (const t of salidas) {
       const hz = el('td', { className: 'mono' }, '');
+      const tam = el('td', { className: 'mono nota' }, tamaño(t));
       celdasHz.set(t.original, hz);
-      ts.append(el('tr', {}, el('td', { style: 'width:30%' }, nombre(t)), el('td', { className: 'mono nota' }, t.tipo), hz, el('td', { className: 'mono nota' }, t.bytes ? `${t.bytes < 2048 ? `${t.bytes} B` : `${(t.bytes / 1024).toFixed(0)} kB`}` : t.para ?? '')));
+      celdasTam.set(t.original, tam);
+      ts.append(el('tr', {}, el('td', { style: 'width:30%' }, nombre(t)), el('td', { className: 'mono nota' }, t.tipo), hz, tam));
     }
   }
   for (const t of salidas) {
     const c = celdasHz.get(t.original);
     if (c) c.textContent = t.hz ? `${t.hz} Hz` : '—';
+    const k = celdasTam.get(t.original);
+    if (k) k.textContent = tamaño(t);
   }
 }
 

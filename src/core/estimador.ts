@@ -80,7 +80,9 @@ export class EstimadorCrazyflie {
     private readonly cuerpo: string,
     rng: Rng,
   ) {
-    this.imu = new Imu({ gyro: 'body_gyro', accel: 'body_linacc', rate: 500, ...MEMS_IMU }, rng.fork('imu'));
+    // la IMU del ejemplar: sus sensores llevan el mismo prefijo que el cuerpo («b_cf2» → «b_body_gyro»)
+    const p = cuerpo.slice(0, -'cf2'.length);
+    this.imu = new Imu({ gyro: `${p}body_gyro`, accel: `${p}body_linacc`, rate: 500, ...MEMS_IMU }, rng.fork('imu'));
     this.rng = rng.fork('lighthouse');
   }
 

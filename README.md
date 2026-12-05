@@ -36,6 +36,7 @@ npm run gemelo     # ajusta la mesa a un robot con sus ensayos (o a uno simulado
 - **Izquierda**: el árbol de la escena (🌍 da el mundo: tamaño del suelo, gravedad, criterio de éxito) y «Añadir» (objetos, modelos, sensores; un URDF propio soltándolo en la vista o desde el topic `/robot_description`).
 - **Derecha**: propiedades. En un brazo, un deslizador por articulación y «Guardar como postura inicial».
 - **Abajo**: «Sensores» (lo que mide cada uno, con su topic y frecuencia), «ROS 2 · topics» (lo que entra y qué mueve, con un `ros2 topic pub` de ejemplo; lo que sale; el nombre de cada topic se cambia escribiéndolo encima), tiempo, depuración, grabar (CSV, MCAP, vídeo) y, solo en el laboratorio RPO, fallos.
+- **Demos**: `escenarios/ur5e-ajedrez.json` (el UR5e mueve piezas de ajedrez) y `escenarios/crazyflie-cola.json` (dos drones en cola); se abren desde «Abrir» y corren solas.
 - **Exportar**: el escenario (JSON), el modelo de MuJoCo con sus mallas (.zip) o un vídeo de la vista (WebM).
 
 **Reloj** (selector «Reloj» en la página, `--modo` sin interfaz):

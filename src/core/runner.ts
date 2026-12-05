@@ -11,6 +11,7 @@ import { SensoresMontados, type Montaje } from '../sensores/montaje';
 import { LabCubesat, type MedidaCubesat } from './espacio/cubesat';
 import { LabServicio } from './espacio/servicio';
 import { AutopilotoCrazyflie } from './dron';
+import { crearTarea } from './tareas';
 import { EstimadorCrazyflie } from './estimador';
 import { HardwareImperfecto } from './imperfecciones';
 import { ajustarContactos } from './contactos';
@@ -72,6 +73,10 @@ export class SimRunner {
   relojBase = 0;
   /** Autopiloto del Crazyflie (hito 13): consigna de posición desde ROS o el escenario. */
   dron: AutopilotoCrazyflie | null = null;
+  /** Todos los Crazyflie de la escena (el primero es `dron`): cada uno con su prefijo, autopiloto y estimador. */
+  readonly drones: AutopilotoCrazyflie[] = [];
+  /** Tarea de demostración del escenario (src/core/tareas.ts), que corre en cada paso. */
+  tarea: { paso(r: SimRunner): void; readonly estado: string } | null = null;
   private siguienteDron = 0;
   /** Servicio en órbita (hito 13): brazo en un satélite libre que captura otro. */
   servicio: LabServicio | null = null;
@@ -203,7 +208,16 @@ export class SimRunner {
       // postura inicial: el primer keyframe de los modelos (en Menagerie, «home»), posiciones y consignas
       const m = sim.model as unknown as { nkey: number; nq: number; nu: number; key_qpos: Float64Array; key_ctrl: Float64Array };
       if (m.nkey > 0) {
+        // los cuerpos libres conservan la x, y de su colocación en el escenario (el keyframe trae la de su fichero:
+        // con dos drones, los dos acabarían en el origen); la altura y la orientación, las del keyframe
+        const mj = sim.model as unknown as { njnt: number; jnt_type: Int32Array; jnt_qposadr: Int32Array };
+        const xy: [number, number, number][] = [];
+        for (let j = 0; j < mj.njnt; j++) if (mj.jnt_type[j] === 0) xy.push([mj.jnt_qposadr[j], sim.qpos[mj.jnt_qposadr[j]], sim.qpos[mj.jnt_qposadr[j] + 1]]);
         sim.qpos.set(m.key_qpos.subarray(0, m.nq));
+        for (const [a, x, y] of xy) {
+          sim.qpos[a] += x - m.key_qpos[a] === 0 ? 0 : x - m.key_qpos[a];
+          sim.qpos[a + 1] += y - m.key_qpos[a + 1] === 0 ? 0 : y - m.key_qpos[a + 1];
+        }
         sim.ctrl.set(m.key_ctrl.subarray(0, m.nu));
         sim.forward();
       }
@@ -260,11 +274,17 @@ export class SimRunner {
     if (sim.sites.has('lidar3d')) runner.lidar3d = new Lidar3D({ site: 'lidar3d', body: 'robot', ...lidar3dDesdeParametros(VLP16_FICHA.parametros) }, rng.fork('lidar3d'));
     if (montajes.length) runner.montados = new SensoresMontados(sim, montajes, rng.fork('catalogo'));
     if (sim.bodies.has('cubesat')) runner.cubesat = new LabCubesat(sim, rng.fork('cubesat'));
-    if (sim.bodies.has('cf2')) {
-      runner.dron = new AutopilotoCrazyflie(sim);
-      // estimador de a bordo (IMU y Lighthouse), como el firmware: el autopiloto vuela con lo que estima
-      runner.dron.estimador = new EstimadorCrazyflie(sim, 'cf2', rng.fork('dron'));
-    }
+    // Crazyflie (uno o varios, con prefijo): autopiloto y estimador de a bordo (IMU y Lighthouse), como el
+    // firmware: cada uno vuela con lo que estima
+    for (const [nombre] of sim.bodies)
+      if (nombre.endsWith('cf2')) {
+        const p = nombre.slice(0, -3);
+        const d = new AutopilotoCrazyflie(sim, p);
+        d.estimador = new EstimadorCrazyflie(sim, nombre, rng.fork(p ? `dron/${p}` : 'dron'));
+        runner.drones.push(d);
+      }
+    runner.dron = runner.drones.find((d) => !d.prefijo) ?? runner.drones[0] ?? null;
+    if (c.tarea) runner.tarea = crearTarea(c.tarea, runner);
     if (c.contactos) ajustarContactos(sim, c.contactos);
     if (c.imperfecciones) runner.hardware = new HardwareImperfecto(c.imperfecciones, rng.fork('hardware'));
     if (sim.bodies.has('servicio') && sim.bodies.has('cliente')) runner.servicio = new LabServicio(sim, rng.fork('servicio'));
@@ -626,17 +646,21 @@ export class SimRunner {
         }
       this.cubesat?.aplicar();
       this.servicio?.aplicar();
-      this.dron?.aplicar();
+      this.tarea?.paso(this);
+      for (const d of this.drones) d.aplicar();
       s.step();
-      this.dron?.estimador?.paso();
-      if (this.dron && s.time + 1e-9 >= this.siguienteDron) {
-        // pose y odometría a 100 Hz, como las del Crazyflie con crazyswarm2 (marco «world»)
+      for (const d of this.drones) d.estimador?.paso();
+      if (this.drones.length && s.time + 1e-9 >= this.siguienteDron) {
+        // pose y odometría a 100 Hz, como las del Crazyflie con crazyswarm2 (marco «world»); con varios, cada uno
+        // en su espacio de nombres (prefijo «b_» → /b/crazyflie/…)
         this.siguienteDron = s.time + 0.01;
-        const d = this.dron;
         const st = toTime(s.time);
-        const [w, x, y, z] = d.cuaternion;
-        this.publish('/crazyflie/pose', TYPES.PoseStamped, encodePoseStamped({ stamp: st, frame: 'world', p: d.posicion, q: [x, y, z, w] }), s.time);
-        this.publish('/crazyflie/odom', TYPES.Odometry, encodeOdometry({ stamp: st, frame: 'world', child: 'cf2', p: d.posicion, q: [x, y, z, w], v: d.velocidad, w: d.omega, poseVar: 1e-4, twistVar: 1e-3 }), s.time);
+        for (const d of this.drones) {
+          const ns = d.prefijo ? `/${d.prefijo.replace(/_+$/, '')}` : '';
+          const [w, x, y, z] = d.cuaternion;
+          this.publish(`${ns}/crazyflie/pose`, TYPES.PoseStamped, encodePoseStamped({ stamp: st, frame: 'world', p: d.posicion, q: [x, y, z, w] }), s.time);
+          this.publish(`${ns}/crazyflie/odom`, TYPES.Odometry, encodeOdometry({ stamp: st, frame: 'world', child: `${d.prefijo}cf2`, p: d.posicion, q: [x, y, z, w], v: d.velocidad, w: d.omega, poseVar: 1e-4, twistVar: 1e-3 }), s.time);
+        }
       }
       if (this.servicio) this.publicarServicio();
       if (this.cubesat)

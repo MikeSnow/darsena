@@ -62,8 +62,8 @@ export interface TopicPanel {
 export type FromWorker =
   | { t: 'loaded'; geoms: GeomInfo[]; elementos?: (string | null)[]; articulaciones: Articulacion[]; fallos: ReturnType<SimRunner['fallosAplicables']>; actuators: string[]; dt: number; traspaso?: { articulaciones: number; odometria: boolean; relojBase: number } }
   /** Panel de topics y sensores (unas 3 veces por segundo): lo que sale, lo que entra y vistas previas de las medidas. */
-  | { t: 'topics'; salidas: TopicPanel[]; entradas: TopicPanel[]; vistas: VistaPrevia[]; articulaciones: { nombre: string; q: number }[] }
-  | { t: 'frame'; time: number; xpos: Float64Array; xmat: Float64Array; robot: { p: number[]; q: number[] } | null; scan: Float32Array | null; physHz: number; rtf: number; reloj: EstadoBucle; aislado: boolean; ros: ReturnType<RosBridge['status']> | null; depuracion?: DatosDepuracion }
+  | { t: 'topics'; salidas: TopicPanel[]; entradas: TopicPanel[]; vistas: VistaPrevia[]; articulaciones: { nombre: string; q: number }[]; tarea: string | null }
+  | { t: 'frame'; time: number; xpos: Float64Array; xmat: Float64Array; robot: { p: number[]; q: number[] } | null; scan: Float32Array | null; drones?: number[][]; physHz: number; rtf: number; reloj: EstadoBucle; aislado: boolean; ros: ReturnType<RosBridge['status']> | null; depuracion?: DatosDepuracion }
   | { t: 'camera'; width: number; height: number; pixels: Uint8Array }
   /** Vista previa de la RGB-D: color, profundidad o etiquetas ya pasadas a RGBA (filas de arriba abajo). */
   | { t: 'rgbd'; width: number; height: number; rgba: Uint8ClampedArray; error?: { media: number; max: number; n: number }; hz: number; ms: number; desglose?: string }
@@ -349,7 +349,8 @@ function frame() {
   const scan = r.lastScan ? Float32Array.from(r.lastScan) : null;
   const robot = s.bodies.has('robot') ? s.bodyPose('robot') : null;
   const depuracion = Object.values(capas).some(Boolean) ? datosDepuracion(s, capas) : undefined;
-  post({ t: 'frame', time: s.time + (runner?.relojBase ?? 0), xpos, xmat, robot, scan, physHz: e.hz, rtf: e.rtf, reloj: e, aislado, ros: ros?.status() ?? null, depuracion }, [xpos.buffer, xmat.buffer]);
+  const drones = r.drones.length ? r.drones.map((d) => d.verdad.p) : undefined;
+  post({ t: 'frame', time: s.time + (runner?.relojBase ?? 0), xpos, xmat, robot, scan, drones, physHz: e.hz, rtf: e.rtf, reloj: e, aislado, ros: ros?.status() ?? null, depuracion }, [xpos.buffer, xmat.buffer]);
   const ahora = performance.now();
   if (ahora >= siguientePanel) {
     siguientePanel = ahora + 330;
@@ -371,7 +372,7 @@ function panel(r: SimRunner) {
   salidas.sort((a, b) => a.nombre.localeCompare(b.nombre));
   const entradas: TopicPanel[] = r.entradas().map((x) => ({ ...x, original: x.nombre, nombre: nombre(x.nombre) }));
   const articulaciones = recolocador ? recolocador.articulaciones().map((a) => ({ nombre: a.nombre, q: a.q })) : [];
-  post({ t: 'topics', salidas, entradas, vistas: vistasPrevias(r, nombre), articulaciones });
+  post({ t: 'topics', salidas, entradas, vistas: vistasPrevias(r, nombre), articulaciones, tarea: r.tarea?.estado ?? null });
 }
 
 const bucle = new Bucle({ get dt() { return runner?.sim.dt ?? 0.002; }, paso, puedeAvanzar: () => runner?.puedeAvanzar() ?? true }, plataformaWorker(), frame);
