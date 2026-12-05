@@ -37,6 +37,8 @@ npm run gemelo     # ajusta la mesa a un robot con sus ensayos (o a uno simulado
 - **Derecha**: propiedades. En un brazo, un deslizador por articulación y «Guardar como postura inicial».
 - **Abajo**: «Sensores» (lo que mide cada uno, con su topic y frecuencia), «ROS 2 · topics» (lo que entra y qué mueve, con un `ros2 topic pub` de ejemplo; lo que sale; el nombre de cada topic se cambia escribiéndolo encima), tiempo, depuración, grabar (CSV, MCAP, vídeo) y, solo en el laboratorio RPO, fallos.
 - **Demos**: `escenarios/ur5e-ajedrez.json` (el UR5e mueve piezas de ajedrez) y `escenarios/crazyflie-cola.json` (dos drones en cola); se abren desde «Abrir» y corren solas.
+- **ROS en la barra**: un punto de color dice si el puente (zenohd en WSL) está parado, arrancando o en marcha, si la página está conectada, cuántos nodos hay y cuántos mensajes van y vienen; «▶ Arrancar ROS» arranca el puente y se conecta (también `?ros=auto`).
+- **Paneles**: sus bordes se arrastran para cambiar el tamaño (doble clic: el de por defecto); `?compacto=1` deja solo la vista y la barra.
 - **Exportar**: el escenario (JSON), el modelo de MuJoCo con sus mallas (.zip) o un vídeo de la vista (WebM).
 
 **Reloj** (selector «Reloj» en la página, `--modo` sin interfaz):

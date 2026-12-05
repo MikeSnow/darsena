@@ -175,6 +175,10 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     $('resinc').textContent = String(m.reloj.resincronizaciones);
     $('espera').textContent = `${m.reloj.espera}${Number.isFinite(m.reloj.granularidadMs) ? ` (dormir ≈ ${m.reloj.granularidadMs.toFixed(1)} ms)` : ''}`;
     $('aislado').textContent = m.aislado ? 'sí' : 'no (web pública)';
+    if (!!m.ros?.connected !== !!rosStats?.connected || m.ros?.sent !== rosStats?.sent) {
+      rosStats = m.ros;
+      pintarRos();
+    }
     $('ros').textContent = m.ros
       ? `conectado · ${m.ros.hashes} tipos conocidos · ${m.ros.sent} enviados · ${m.ros.received} recibidos${m.ros.pending.length ? ` · esperando hash de: ${m.ros.pending.map((p) => p.split('::')[3].replace(/_$/, '')).join(', ')}` : ''}`
       : 'sin conectar';
@@ -206,6 +210,7 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
   } else if (m.t === 'bench') {
     $('bench').textContent = `${m.steps} pasos en ${m.ms.toFixed(0)} ms → ${Math.round(m.hz)} Hz`;
   } else if (m.t === 'error') {
+    if (/remote api|timeout|websocket/i.test(m.msg)) ultimoIntento = performance.now() - 9000; // reintenta en unos 3 s
     $('ros').textContent = `error: ${m.msg}`;
     $('ed-estado').textContent = `error: ${m.msg.split('\n')[0]}`;
   }
@@ -380,39 +385,110 @@ function guardar(nombre: string, texto: string | Uint8Array, tipo = 'text/csv') 
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-// ---------- Dársena local (darsena.cmd): estado del puente y botón para arrancarlo
+// ---------- ROS en la barra: el puente (zenohd en WSL), la conexión de la página y los nodos; arrancar y conectar
+interface EstadoLocal {
+  puente: boolean;
+  router: boolean;
+  wsUrl?: string;
+}
+let estadoLocal: EstadoLocal | null = null;
+let nodosRos: string[] = [];
+let rosStats: Extract<FromWorker, { t: 'frame' }>['ros'] = null;
+/** La página quiere estar conectada (se reintenta si el primer intento falla: el puente tarda en aceptar). */
+let quiereRos = false;
+let ultimoIntento = 0;
+let arrancando = 0;
+const urlRos = () => $<HTMLInputElement>('ros-url').value || estadoLocal?.wsUrl || 'ws://localhost:10000';
+function conectarRos() {
+  quiereRos = true;
+  ultimoIntento = performance.now();
+  send({ t: 'ros', url: urlRos() });
+}
+function pintarRos() {
+  if (!estadoLocal && !rosStats) return;
+  $('ros-pildora').hidden = false;
+  const punto = $('ros-punto');
+  const texto = $('ros-texto');
+  const accion = $<HTMLButtonElement>('ros-accion');
+  const nodos = nodosRos.filter((n) => !/darsena/.test(n));
+  if (rosStats?.connected) {
+    punto.className = 'punto verde';
+    texto.textContent = `conectado · ${nodos.length} nodo${nodos.length === 1 ? '' : 's'} · ↑${rosStats.sent} ↓${rosStats.received}`;
+    accion.hidden = false;
+    accion.textContent = 'Desconectar';
+  } else if (estadoLocal?.puente) {
+    punto.className = quiereRos ? 'punto ambar' : 'punto ambar';
+    texto.textContent = quiereRos ? 'conectando…' : 'puente en marcha · sin conectar';
+    accion.hidden = quiereRos;
+    accion.textContent = '▶ Conectar';
+  } else if (estadoLocal) {
+    const arr = performance.now() - arrancando < 30000;
+    punto.className = arr ? 'punto ambar' : 'punto rojo';
+    texto.textContent = arr ? 'arrancando el puente en WSL…' : 'parado';
+    accion.hidden = arr;
+    accion.textContent = '▶ Arrancar ROS';
+  }
+  $('ros-pildora').title = `Puente zenohd: ${estadoLocal?.puente ? 'en marcha' : 'parado'}\nPágina: ${rosStats?.connected ? 'conectada' : 'sin conectar'}\nNodos ROS: ${nodosRos.length ? nodosRos.join(', ') : 'ninguno'}\n(clic: topics)`;
+}
 async function local() {
   const r = await fetch('./api/estado', { cache: 'no-store' }).catch(() => null);
   if (!r?.ok) return; // web pública o servidor de desarrollo: sin API local
-  const e = (await r.json()) as { puente: boolean; router: boolean; wsUrl?: string };
+  const e = (await r.json()) as EstadoLocal;
+  estadoLocal = e;
   // la URL que de verdad responde (si WSL dejó de reenviar localhost, la de su IP)
   if (e.wsUrl && !rosUrl && $<HTMLInputElement>('ros-url').value === 'ws://localhost:10000') $<HTMLInputElement>('ros-url').value = e.wsUrl;
   $('local').hidden = false;
   $('local-puente').textContent = e.puente ? 'en marcha' : e.router ? 'arrancando…' : 'parado';
   $('local-puente-btn').hidden = e.puente;
   if (e.puente) {
-    const n = (await (await fetch('./api/ros/nodos')).json()) as { nodos: string[] };
-    $('local-nodos').textContent = n.nodos.length ? n.nodos.join(', ') : 'ninguno';
+    nodosRos = ((await (await fetch('./api/ros/nodos')).json()) as { nodos: string[] }).nodos;
+    $('local-nodos').textContent = nodosRos.length ? nodosRos.join(', ') : 'ninguno';
+    // recién arrancado o primer intento fallido: (re)conectar
+    if (quiereRos && !rosStats?.connected && performance.now() - ultimoIntento > 12000) conectarRos();
   } else $('local-nodos').textContent = '—';
-  setTimeout(() => void local(), 5000);
+  pintarRos();
+  setTimeout(() => void local(), 3000);
 }
-$('local-puente-btn').onclick = async () => {
-  $('local-puente').textContent = 'arrancando…';
+async function arrancarRos() {
+  arrancando = performance.now();
+  quiereRos = true;
+  pintarRos();
   await fetch('./api/puente/arrancar', { method: 'POST' });
+}
+$('local-puente-btn').onclick = () => void arrancarRos();
+$('ros-accion').onclick = () => {
+  if (rosStats?.connected) {
+    quiereRos = false;
+    send({ t: 'ros', url: null });
+  } else if (estadoLocal?.puente) conectarRos();
+  else void arrancarRos();
+  pintarRos();
 };
+$('ros-pildora').onclick = () => (document.querySelector('#sim-tabs button[data-pane=ros]') as HTMLButtonElement).click();
 void local();
 
-// ?ros=ws://localhost:10000: se conecta solo al puente al cargar (para pruebas y ejemplos)
+// ?ros=ws://…: se conecta solo al puente al cargar (para pruebas y ejemplos); ?ros=auto: arranca el puente si hace
+// falta y se conecta
 const rosUrl = parametros.get('ros');
-if (rosUrl) {
+if (rosUrl === 'auto') {
+  quiereRos = true;
+  void (async () => {
+    for (let i = 0; i < 20 && !estadoLocal; i++) await new Promise((ok) => setTimeout(ok, 300));
+    const e = estadoLocal as EstadoLocal | null;
+    if (e && !e.puente) await arrancarRos();
+    else conectarRos();
+  })();
+} else if (rosUrl) {
   $<HTMLInputElement>('ros-url').value = rosUrl;
-  send({ t: 'ros', url: rosUrl });
+  conectarRos();
 }
-$('ros-btn').onclick = () => send({ t: 'ros', url: $<HTMLInputElement>('ros-url').value || null });
+$('ros-btn').onclick = () => conectarRos();
 
 // ?lienzo=1280x720: la vista a ese tamaño fijo (los vídeos salen así); ?limpio=1: solo la vista, sin paneles
 const lienzo = /^(\d+)x(\d+)$/.exec(parametros.get('lienzo') ?? '');
 if (parametros.get('limpio')) document.body.classList.add('limpio');
+// ?compacto=1: sin los paneles laterales ni las herramientas del editor (ventanas estrechas, vídeos)
+if (parametros.get('compacto')) document.body.classList.add('compacto');
 if (lienzo) renderer.setPixelRatio(1);
 function resize() {
   const c = renderer.domElement;
@@ -478,6 +554,44 @@ function encuadrar(e: EscenarioV2) {
   pestañas.forEach((b) => (b.onclick = () => (panel.hidden || b.dataset.pane !== ultimo ? mostrarPane((ultimo = b.dataset.pane!)) : mostrarPane(null))));
   $('sim-plegar').onclick = () => mostrarPane(panel.hidden ? ultimo : null);
   mostrarPane(guardado === '' ? null : ultimo);
+}
+
+// bordes de los paneles: se arrastran para cambiar su tamaño (se recuerda; doble clic: el de por defecto)
+{
+  const VARS: Record<string, string> = { izq: 'ancho-izq', der: 'ancho-der', sim: 'alto-sim' };
+  const tam = JSON.parse(localStorage.getItem('darsena.tamanos') ?? '{}') as Record<string, number>;
+  const aplicar = () => {
+    for (const [k, v] of Object.entries(VARS)) {
+      if (tam[k]) document.body.style.setProperty(`--${v}`, `${tam[k]}px`);
+      else document.body.style.removeProperty(`--${v}`);
+    }
+    localStorage.setItem('darsena.tamanos', JSON.stringify(tam));
+  };
+  aplicar();
+  for (const t of document.querySelectorAll<HTMLElement>('.tirador')) {
+    const k = t.dataset.tira!;
+    t.onpointerdown = (ev) => {
+      ev.preventDefault();
+      t.setPointerCapture(ev.pointerId);
+      t.classList.add('arrastrando');
+      const panel = $('sim-panel');
+      if (k === 'sim' && panel.hidden) $('sim-plegar').click();
+      t.onpointermove = (e) => {
+        if (k === 'izq') tam.izq = Math.max(150, Math.min(700, e.clientX));
+        else if (k === 'der') tam.der = Math.max(200, Math.min(800, window.innerWidth - e.clientX));
+        else tam.sim = Math.max(60, Math.min(window.innerHeight * 0.75, panel.getBoundingClientRect().bottom - e.clientY));
+        aplicar();
+      };
+      t.onpointerup = () => {
+        t.onpointermove = null;
+        t.classList.remove('arrastrando');
+      };
+    };
+    t.ondblclick = () => {
+      delete tam[k];
+      aplicar();
+    };
+  }
 }
 
 // ---------- editor de escenarios (con el servidor local) y escena inicial
