@@ -75,3 +75,29 @@ export class MagnetometroTerrestre {
     return { stamp: sim.time, campo: b };
   }
 }
+
+/**
+ * Termómetro interno (hito 17: los de la ZED 2, IMU y cada cámara): T = T_ambiente + ΔT·(1 − e^(−t/τ)) + N(0, σ),
+ * el calentamiento de un aparato recién encendido hasta su régimen.
+ */
+export interface TermometroSpec {
+  hz: number;
+  ambiente: number;
+  subida: number;
+  tau: number;
+  sigma: number;
+}
+
+export class Termometro {
+  private siguiente = 0;
+  constructor(
+    readonly s: TermometroSpec,
+    private readonly rng: Rng,
+  ) {}
+  poll(sim: Sim): { stamp: number; temperatura: number } | null {
+    if (sim.time + 1e-12 < this.siguiente) return null;
+    this.siguiente += 1 / this.s.hz;
+    const T = this.s.ambiente + this.s.subida * (1 - Math.exp(-sim.time / this.s.tau));
+    return { stamp: sim.time, temperatura: T + this.s.sigma * this.rng.gauss() };
+  }
+}

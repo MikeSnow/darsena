@@ -13,7 +13,8 @@
     "a_m",
     "imu: ruido (la hoja no lo da)",
     "color: tiempo de línea, pozo y ruido de lectura",
-    "barómetro y magnetómetro: ruido, deriva y hierro duro (la hoja no los da); campo terrestre del origen de las escenas (45° N)"
+    "barómetro y magnetómetro: ruido, deriva y hierro duro (la hoja no los da); campo terrestre del origen de las escenas (45° N)",
+    "temperaturas: régimen, constante de tiempo, ruido y tasa (la hoja no los da; marcos de setTFCoordFrameNames: mTempLeftFrameId = mLeftCamFrameId)"
   ],
   "parametros": {
     "hz": 30,
@@ -72,11 +73,21 @@
       "campo_ut": 47,
       "inclinacion_grados": 61,
       "declinacion_grados": 1
+    },
+    "temperatura": {
+      "publicar": false,
+      "hz": 10,
+      "ambiente_grados": 25,
+      "tau_s": 300,
+      "sigma_grados": 0.05,
+      "subida_grados": {
+        "temp_imu": 12,
+        "temp_izq": 8,
+        "temp_der": 8
+      }
     }
   },
-  "no_modelado": [
-    "temperaturas (temperature/imu, left, right: desactivadas por defecto en el driver)"
-  ],
+  "no_modelado": [],
   "ros": {
     "driver": "zed-ros2-wrapper (master), camera_model:=zed2",
     "topics": [
@@ -130,8 +141,29 @@
         "tipo": "sensor_msgs/msg/MagneticField",
         "frame_id": "zed_imu_link",
         "hz": 50
+      },
+      {
+        "rol": "temp_imu",
+        "nombre": "/zed/zed_node/temperature/imu",
+        "tipo": "sensor_msgs/msg/Temperature",
+        "frame_id": "zed_imu_link",
+        "hz": 10
+      },
+      {
+        "rol": "temp_izq",
+        "nombre": "/zed/zed_node/temperature/left",
+        "tipo": "sensor_msgs/msg/Temperature",
+        "frame_id": "zed_left_camera_frame",
+        "hz": 10
+      },
+      {
+        "rol": "temp_der",
+        "nombre": "/zed/zed_node/temperature/right",
+        "tipo": "sensor_msgs/msg/Temperature",
+        "frame_id": "zed_right_camera_frame",
+        "hz": 10
       }
     ]
   },
-  "notas": " Barómetro (atm_press) y magnetómetro (imu/mag) modelados pero sin publicar por defecto, como el driver (sensors.publish_baro y publish_mag a false): «publicar»: true en la ficha para tenerlos."
+  "notas": " Barómetro (atm_press), magnetómetro (imu/mag) y temperaturas (temperature/imu, left, right) modelados pero sin publicar por defecto, como el driver (sensors.publish_baro, publish_mag y publish_temp a false): «publicar»: true en la ficha para tenerlos."
 }

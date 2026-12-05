@@ -86,3 +86,51 @@ describe('lidar 3D: intensidad y retornos', () => {
     expect(dobles).toBeLessThan(60);
   });
 });
+
+describe('Ouster: reflectividad calibrada y luz ambiente', () => {
+  it('la reflectividad no depende de la distancia (blanco a 4 y 8 m igual; gris, ρ = 0,2) y la luz ambiente es ρ·nivel con ruido de Poisson', async () => {
+    const n = await vuelta(
+      escena(`<geom type="box" pos="4 0 1" size="0.05 2 2" rgba="1 1 1 1"/><geom type="box" pos="-4 0 1" size="0.05 2 2" rgba="0.2 0.2 0.2 1"/>
+        <geom type="box" pos="0 8 1" size="2 0.05 2" rgba="1 1 1 1"/>`),
+      spec({ ouster: { ambiente: 400 }, columnas: 7200, canales: [-0.1, -0.05, 0, 0.05, 0.1] }),
+    );
+    const sel = (f: (x: number, y: number) => boolean, a: Uint16Array) => {
+      const v: number[] = [];
+      for (let i = 0; i < n.canal.length; i++) if (Number.isFinite(n.xyz[3 * i]) && f(n.xyz[3 * i], n.xyz[3 * i + 1])) v.push(a[i]);
+      const m = v.reduce((x, y) => x + y, 0) / v.length;
+      return { m, var: v.reduce((x, y) => x + (y - m) ** 2, 0) / (v.length - 1) };
+    };
+    const b4 = (x: number, y: number) => x > 3.9 && Math.abs(y) < 0.3;
+    const g4 = (x: number, y: number) => x < -3.9 && Math.abs(y) < 0.3;
+    const b8 = (x: number, y: number) => y > 7.9 && Math.abs(x) < 0.5;
+    const [r4, rg, r8] = [sel(b4, n.reflectividad!), sel(g4, n.reflectividad!), sel(b8, n.reflectividad!)];
+    const [a4, ag] = [sel(b4, n.ambiente!), sel(g4, n.ambiente!)];
+    console.log(`reflectividad: blanco a 4 m ${r4.m.toFixed(1)}, a 8 m ${r8.m.toFixed(1)}, gris ${rg.m.toFixed(1)}; ambiente: blanco ${a4.m.toFixed(1)} (var ${a4.var.toFixed(1)}), gris ${ag.m.toFixed(1)} (var ${ag.var.toFixed(1)})`);
+    expect(Math.abs(r4.m - 255)).toBeLessThan(5);
+    expect(Math.abs(r8.m - r4.m)).toBeLessThan(5);
+    expect(Math.abs(rg.m - 51)).toBeLessThan(2);
+    expect(Math.abs(a4.m - 400)).toBeLessThan(5);
+    expect(Math.abs(a4.var / 400 - 1)).toBeLessThan(0.15); // Poisson: varianza = media
+    expect(Math.abs(ag.m - 80)).toBeLessThan(2);
+  });
+
+  it('el PointCloud2 del Ouster lleva reflectivity, ambient y range, como ouster-ros', async () => {
+    const { encodePointCloud2 } = await import('../src/ros/msgs');
+    const { CdrReader } = await import('../src/ros/cdr');
+    const c = new CdrReader(encodePointCloud2({ stamp: { sec: 1, nanosec: 0 }, frame: 'os_lidar', xyz: new Float32Array([3, 4, 0]), canal: new Uint16Array([7]), intensidad: new Float32Array([90]), reflectividad: new Uint16Array([200]), ambiente: new Uint16Array([321]) }));
+    c.i32();
+    c.u32();
+    c.str();
+    c.u32();
+    c.u32();
+    const nc = c.u32();
+    const campos = Array.from({ length: nc }, () => [c.str(), c.u32(), c.u8(), c.u32()] as [string, number, number, number]);
+    expect(campos.map((f) => f[0])).toEqual(['x', 'y', 'z', 'intensity', 'ring', 'reflectivity', 'ambient', 'range']);
+    c.u8();
+    expect(c.u32()).toBe(28);
+    c.u32();
+    const largo = c.u32();
+    const d = new DataView(Uint8Array.from({ length: largo }, () => c.u8()).buffer);
+    expect([d.getUint16(18, true), d.getUint16(20, true), d.getUint32(24, true)]).toEqual([200, 321, 5000]); // 5 m en mm
+  });
+});

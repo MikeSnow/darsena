@@ -673,7 +673,10 @@ Pendiente:
       - Textura: la de la superficie más la del proyector IR, que cae con 1/z². Una pared lisa se mide entera dentro del alcance del proyector y se pierde sin él.
     - **Barómetro (ISA) y magnetómetro (campo terrestre) de la ZED 2**, sin publicar por defecto, como su driver.
     - **Los dos `camera_info` del color de la ZED 2**, comprobados en su código: `…/rect/image/camera_info` y el de `image_transport`, `…/rect/camera_info`.
-  - Sigue sin modelar: la reflectividad calibrada y la luz ambiente del OS1, y las temperaturas de la ZED (desactivadas por defecto en su driver).
+  - Y, al final:
+    - **OS1:** reflectividad calibrada (255·ρ, sin depender de la distancia) y luz ambiente (ρ·nivel, con ruido de Poisson). El PointCloud2 lleva además `reflectivity`, `ambient` y `range`, como ouster-ros.
+    - **ZED 2:** temperaturas de la IMU y de las dos cámaras. Suben hasta su régimen con su constante de tiempo y no se publican por defecto, como en su driver.
+  - Sigue sin modelar: las imágenes por canal del OS1 (`signal_image`, `reflec_image`, `nearir_image`, `range_image`).
 
 | Prueba (hito 17) | Resultado |
 |---|---|
@@ -693,6 +696,8 @@ Pendiente:
 | Barómetro (`tests/ambientales.test.ts`) | media a 150 m: 99 535,9 Pa (ISA 99 536,0); σ 10,01 Pa (ficha 10) ✓ |
 | Magnetómetro | 46,99 µT (47), inclinación 61,00° (61), σ 0,297 µT (0,3); al girar 90°, el norte pasa a −x ✓ |
 | ZED 2 con «publicar» | `/zed/zed_node/atm_press` a 25 Hz y `/zed/zed_node/imu/mag` a 50 Hz; sin él, solo la IMU ✓ |
+| OS1: reflectividad y luz ambiente (`tests/lidar-intensidad.test.ts`) | blanco 252,9 a 4 m y 253,2 a 8 m; gris 51,0 (255·0,2 = 51); ambiente 398,1 con varianza 393,4 (Poisson: 400) ✓ |
+| Temperaturas de la ZED 2 (`tests/ambientales.test.ts`) | 32,58 °C a τ (esperado 32,59), σ 0,050 °C; con «publicar», los tres topics a 10 Hz ✓ |
 
 Lo aprendido:
 - **Un solo Gauss-Markov no da el suelo de Allan**: su joroba se suma al ruido blanco y la curva sigue bajando, así que el «mínimo» acaba en el extremo del barrido. Hace falta ruido de parpadeo (varios Gauss-Markov) y algo que suba después.

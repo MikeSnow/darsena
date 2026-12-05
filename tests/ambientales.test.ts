@@ -80,3 +80,42 @@ describe('ZED 2 con barómetro y magnetómetro publicados', () => {
     }
   });
 });
+
+describe('temperaturas de la ZED 2', () => {
+  it('suben hacia su régimen con constante τ y su ruido; con «publicar», tres topics a 10 Hz', async () => {
+    const { Termometro } = await import('../src/core/ambientales');
+    const s = await Sim.fromXml(`<mujoco><option timestep="0.01"/><worldbody><geom type="sphere" size="0.01"/></worldbody></mujoco>`);
+    const t = new Termometro({ hz: 10, ambiente: 25, subida: 12, tau: 300, sigma: 0.05 }, new Rng(5));
+    const v: { t: number; T: number }[] = [];
+    while (s.time < 900) {
+      s.step(10);
+      const x = t.poll(s);
+      if (x) v.push({ t: x.stamp, T: x.temperatura });
+    }
+    const en = (t0: number) => v.filter((x) => Math.abs(x.t - t0) < 5).map((x) => x.T);
+    const media = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+    const [T0, Ttau, Tfin] = [media(en(5)), media(en(300)), media(en(895))];
+    // ruido: residuo frente a la curva verdadera
+    const res = v.map((x) => x.T - (25 + 12 * (1 - Math.exp(-x.t / 300))));
+    const sd = Math.sqrt(res.reduce((a, r) => a + r * r, 0) / res.length);
+    console.log(`temperatura: ${T0.toFixed(2)} °C al encender, ${Ttau.toFixed(2)} a τ (esperado ${(25 + 12 * (1 - Math.exp(-1))).toFixed(2)}), ${Tfin.toFixed(2)} a 3τ; σ ${sd.toFixed(3)} °C`);
+    expect(Math.abs(Ttau - (25 + 12 * (1 - Math.exp(-1))))).toBeLessThan(0.1);
+    expect(Math.abs(sd / 0.05 - 1)).toBeLessThan(0.1);
+    s.dispose();
+
+    const { leerSensor } = await import('../src/sensores/catalogo');
+    const { SensoresMontados, sensoresMjcf } = await import('../src/sensores/montaje');
+    const ficha = await leerSensor('zed2');
+    (ficha.parametros as Record<string, Record<string, unknown>>).temperatura.publicar = true;
+    const montajes = [{ ficha, site: 's', ns: '', nombre: 'zed' }];
+    const s2 = await Sim.fromXml(`<mujoco><worldbody><body pos="0 0 1"><site name="s"/><geom type="sphere" size="0.01"/></body></worldbody><sensor>${sensoresMjcf(montajes)}</sensor></mujoco>`);
+    const m = new SensoresMontados(s2, montajes, new Rng(3));
+    const n = new Map<string, number>();
+    while (s2.time < 2) {
+      s2.step(1);
+      m.poll(s2, (topic) => n.set(topic, (n.get(topic) ?? 0) + 1));
+    }
+    for (const lado of ['imu', 'left', 'right']) expect(n.get(`/zed/zed_node/temperature/${lado}`), lado).toBeCloseTo(20, -1);
+    s2.dispose();
+  });
+});
