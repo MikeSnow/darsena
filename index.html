@@ -93,6 +93,9 @@
       .art .ed-etiqueta { grid-column: 1 / -1; margin: 4px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .art input[type=number] { padding: 2px 4px; margin: 0; }
       #grabando { color: #f87171; font-weight: 600; }
+      body.limpio, body.limpio.con-editor { grid-template-columns: 1fr; grid-template-rows: 1fr; grid-template-areas: "centro"; }
+      body.limpio #barra, body.limpio #izq, body.limpio #der, body.limpio #sim, body.limpio #ayuda { display: none !important; }
+      body.limpio #vista { object-fit: contain; }
       @media (max-width: 900px) { body.con-editor { grid-template-columns: 1fr; grid-template-areas: "barra" "centro" "der" "izq" "sim"; grid-template-rows: 44px 55vh auto auto auto; } }
     </style>
   </head>
@@ -116,6 +119,7 @@
       <button id="ed-deshacer" class="sec solo-editor" title="Deshacer (Ctrl+Z)">↶</button>
       <button id="ed-rehacer" class="sec solo-editor" title="Rehacer (Ctrl+Y)">↷</button>
       <span id="grabando" hidden></span>
+      <span id="tarea" hidden title="Tarea de demostración del escenario" style="color:#fbbf24;font-size:12px"></span>
       <span id="ed-estado"></span>
       <button id="sim-plegar" class="sec" title="Mostrar u ocultar los paneles de abajo">Paneles ▾</button>
     </header>

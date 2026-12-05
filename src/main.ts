@@ -61,6 +61,38 @@ scene.add(nubePts);
 const scanGeom = new THREE.BufferGeometry();
 const scanPts = new THREE.Points(scanGeom, new THREE.PointsMaterial({ color: 0xf59e0b, size: 0.04 }));
 scene.add(scanPts);
+// drones: una marca de color y su estela (un Crazyflie mide 9 cm: de lejos no se ve)
+const COLORES_DRON = [0x22d3ee, 0xfbbf24, 0xa78bfa, 0x4ade80];
+const ESTELA = 360;
+const marcasDron: { marca: THREE.Mesh; estela: THREE.Line; puntos: Float32Array; n: number }[] = [];
+function dibujarDrones(ps: number[][] | undefined) {
+  ps ??= [];
+  while (marcasDron.length > ps.length) {
+    const m = marcasDron.pop()!;
+    scene.remove(m.marca, m.estela);
+  }
+  ps.forEach((p, i) => {
+    let m = marcasDron[i];
+    if (!m) {
+      const color = COLORES_DRON[i % COLORES_DRON.length];
+      const marca = new THREE.Mesh(new THREE.SphereGeometry(0.045, 16, 12), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.45 }));
+      const puntos = new Float32Array(3 * ESTELA);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(puntos, 3));
+      const estela = new THREE.Line(g, new THREE.LineBasicMaterial({ color }));
+      estela.frustumCulled = false;
+      scene.add(marca, estela);
+      m = marcasDron[i] = { marca, estela, puntos, n: 0 };
+    }
+    m.marca.position.set(p[0], p[1], p[2]);
+    // la estela: los últimos ESTELA puntos (se desplaza el búfer)
+    m.puntos.copyWithin(0, 3);
+    m.puntos.set(p, 3 * (ESTELA - 1));
+    if (m.n === 0) for (let k = 0; k < ESTELA; k++) m.puntos.set(p, 3 * k);
+    m.n++;
+    (m.estela.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+  });
+}
 // capas de depuración: marcos, centros de masa, inercias y contactos
 const capasVista = new CapasVista(scene);
 const capasIds = { marcos: 'dep-marcos', cdm: 'dep-cdm', inercias: 'dep-inercias', contactos: 'dep-contactos' } as const;
@@ -128,6 +160,7 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
       mesh.matrix.copy(M);
     });
     editor?.trasMallas();
+    dibujarDrones(m.drones);
     if (m.robot) {
       const [w, x, y, z] = m.robot.q;
       robotPose = new THREE.Matrix4().compose(new THREE.Vector3(...m.robot.p), new THREE.Quaternion(x, y, z, w), new THREE.Vector3(1, 1, 1));
@@ -149,6 +182,8 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     actualizarSensores(m.vistas, m.salidas);
     actualizarTopics(m.entradas, m.salidas, (original, nuevo) => (editor ? editor.reasignar(original, nuevo) : send({ t: 'remap', mapa: { [original]: nuevo } })), primeraArticulacion);
     editor?.alArticulaciones(m.articulaciones);
+    $('tarea').hidden = !m.tarea;
+    $('tarea').textContent = m.tarea ? `▶ ${m.tarea}` : '';
   } else if (m.t === 'mcap') {
     guardar(`darsena-${m.scene}-${sello()}.mcap`, m.bytes, 'application/octet-stream');
     $('mcap-nota').textContent = `Grabado: ${m.resumen}`;
@@ -375,10 +410,14 @@ if (rosUrl) {
 }
 $('ros-btn').onclick = () => send({ t: 'ros', url: $<HTMLInputElement>('ros-url').value || null });
 
+// ?lienzo=1280x720: la vista a ese tamaño fijo (los vídeos salen así); ?limpio=1: solo la vista, sin paneles
+const lienzo = /^(\d+)x(\d+)$/.exec(parametros.get('lienzo') ?? '');
+if (parametros.get('limpio')) document.body.classList.add('limpio');
+if (lienzo) renderer.setPixelRatio(1);
 function resize() {
   const c = renderer.domElement;
-  const w = c.clientWidth;
-  const h = c.clientHeight;
+  const w = lienzo ? Number(lienzo[1]) : c.clientWidth;
+  const h = lienzo ? Number(lienzo[2]) : c.clientHeight;
   if (c.width !== w || c.height !== h) {
     renderer.setSize(w, h, false);
     camera.aspect = w / h;

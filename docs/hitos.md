@@ -839,5 +839,20 @@ Lo que pedía el uso real de la página:
 | Postura del escenario | aplicada al cargar; se conserva al reiniciar en la página ✓ |
 | `/joint_commands` → `/ur/joint_commands` con ROS real | `ros2 topic pub` al nombre nuevo mueve el brazo; el antiguo se ignora ✓ |
 
+## Demos: ajedrez con el UR5e y dos drones en cola
+Tareas de demostración que corren dentro de la simulación, en la página y sin interfaz (`tarea` en el escenario, `src/core/tareas.ts`):
+- **`escenarios/ur5e-ajedrez.json`**: el UR5e con la Robotiq 2F-85 juega la apertura italiana (1. e4 e5 2. Cf3 Cc6 3. Ac4 Ac5) en un tablero de 36 cm con las 32 piezas. La cinemática inversa (mínimos cuadrados amortiguados con `mj_jacSite` del punto de agarre, pinza vertical) se resuelve al empezar; luego se interpola en articulaciones con perfil coseno. La pinza se abre solo lo justo (mando 150 de 255): abierta del todo tocaría las piezas vecinas.
+- **`escenarios/crazyflie-cola.json`**: dos Crazyflie recorren la misma curva cerrada (Catmull-Rom por 8 puntos, con dos puertas) a 0,6 m/s, separados 2 s, tres vueltas, y aterrizan. Varios drones con prefijo: un autopiloto y un estimador por dron, y sus topics en `/<prefijo>/crazyflie/…`. El autopiloto acepta velocidad y aceleración de referencia (como el seguidor de trayectorias del firmware): sin ellas iba 30 cm por detrás del punto móvil.
+- **Vídeos**: `?escena=escenario:<x>&limpio=1&lienzo=1280x720&grabar=<s>&nombre=<x>&orbitar=<°/s>` graba la vista a 30 fps y la deja en `videos/` (no va al repo). En una ventana tapada el navegador deja de pintar: se graba en una ventana de Edge aparte con `--disable-backgrounding-occluded-windows`.
+
+| Prueba (`tests/demos.test.ts`) | Resultado |
+|---|---|
+| Ajedrez: 6 jugadas | cada pieza a 0,8–2,9 mm de su casilla, de pie (< 0,1°), ninguna otra movida; error de la IK < 1 mm; 27 s |
+| Cola: seguimiento de la ruta | error medio 0,5 cm, máximo 2,3 cm; separación mínima 1,12 m; los dos aterrizan |
+
+Arreglado de paso:
+- **Fuga de memoria en `Sim.contactos()`**: `data.contact` crea una copia de la lista en cada acceso y no se libera. Con 32 piezas apoyadas, el vigilante (10 Hz) agotaba los 2 GB de WASM en medio minuto, también en la página.
+- **El keyframe de un modelo pisaba la x, y de su colocación** (con dos drones, el primero aparecía en el origen).
+
 ## Orden
 12 → 15 → 14 → 13 → 16 → 17: primero la biblioteca y los sensores (los ejemplos se construyen con ellos), luego el gestor y los ejemplos, y al final la paridad y los arreglos.

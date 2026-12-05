@@ -20,7 +20,7 @@ const matQ = (q: ArrayLike<number>) => {
 
 export class AutopilotoCrazyflie {
   /** Consigna: posición [m] y guiñada [rad] en el mundo. */
-  objetivo = { p: [0, 0, 0.1] as number[], yaw: 0 };
+  objetivo: { p: number[]; yaw: number; v?: number[]; a?: number[] } = { p: [0, 0, 0.1], yaw: 0 };
   private integral = [0, 0, 0];
   private readonly qadr: number;
   private readonly dadr: number;
@@ -31,9 +31,13 @@ export class AutopilotoCrazyflie {
   kR = [1.2e-2, 1.2e-2, 4e-3];
   kw = [1.2e-3, 1.2e-3, 8e-4];
 
-  constructor(private readonly sim: Sim) {
+  constructor(
+    private readonly sim: Sim,
+    /** Prefijo del ejemplar (varios drones en la escena: «b_cf2», «b_body_thrust»…). */
+    readonly prefijo = '',
+  ) {
     const m = sim.model as unknown as { body_jntadr: Int32Array; jnt_qposadr: Int32Array; jnt_dofadr: Int32Array };
-    const b = sim.bodies.get('cf2')!;
+    const b = sim.bodies.get(`${prefijo}cf2`)!;
     const j = m.body_jntadr[b];
     this.qadr = m.jnt_qposadr[j];
     this.dadr = m.jnt_dofadr[j];
@@ -82,7 +86,11 @@ export class AutopilotoCrazyflie {
     // integral con antisaturación: solo cerca de la consigna (en un desplazamiento largo se acumularía y pasaría
     // de largo) y limitada (±0,15 m·s → ±0,6 m/s²: lo justo para el error de empuje en vuelo estacionario)
     for (let i = 0; i < 3; i++) if (Math.abs(e[i]) < 0.25) this.integral[i] = Math.max(-0.15, Math.min(0.15, this.integral[i] + e[i] * dt));
-    const a = [0, 1, 2].map((i) => this.kp[i] * e[i] - this.kd[i] * v[i] + this.ki[i] * this.integral[i]);
+    // con trayectoria (velocidad y aceleración de referencia, como el seguidor de trayectorias del firmware): sigue un
+    // punto que se mueve sin quedarse atrás; sin ella, v* = 0
+    const vr = this.objetivo.v ?? [0, 0, 0];
+    const ar = this.objetivo.a ?? [0, 0, 0];
+    const a = [0, 1, 2].map((i) => ar[i] + this.kp[i] * e[i] + this.kd[i] * (vr[i] - v[i]) + this.ki[i] * this.integral[i]);
     a[2] += G;
     // inclinación máxima de 30°
     const h = Math.hypot(a[0], a[1]);
@@ -106,9 +114,10 @@ export class AutopilotoCrazyflie {
     const D = E1.map((x, i) => x - E2[i]);
     const eR = [0.5 * D[7], 0.5 * D[2], 0.5 * D[3]];
     const tau = [0, 1, 2].map((i) => -this.kR[i] * eR[i] - this.kw[i] * w[i] + 0 * INERCIA[i]);
-    s.setCtrl('body_thrust', empuje);
-    s.setCtrl("x_moment", Math.max(-300, Math.min(300, tau[0] / MOMENTO)));
-    s.setCtrl("y_moment", Math.max(-300, Math.min(300, tau[1] / MOMENTO)));
-    s.setCtrl("z_moment", Math.max(-300, Math.min(300, tau[2] / MOMENTO)));
+    const pre = this.prefijo;
+    s.setCtrl(`${pre}body_thrust`, empuje);
+    s.setCtrl(`${pre}x_moment`, Math.max(-300, Math.min(300, tau[0] / MOMENTO)));
+    s.setCtrl(`${pre}y_moment`, Math.max(-300, Math.min(300, tau[1] / MOMENTO)));
+    s.setCtrl(`${pre}z_moment`, Math.max(-300, Math.min(300, tau[2] / MOMENTO)));
   }
 }

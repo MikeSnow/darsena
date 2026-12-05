@@ -105,7 +105,7 @@ export interface EscenarioV2 {
 /** Tareas de demostración (src/core/tareas.ts). */
 export type Tarea =
   /** Un brazo con pinza mueve piezas: cada movimiento, de un punto a otro (centro de la pieza, en el mundo). */
-  | { tipo: 'recoger'; movimientos: { de: [number, number, number]; a: [number, number, number] }[]; alturaPaso?: number; velocidad?: number }
+  | { tipo: 'recoger'; movimientos: { de: [number, number, number]; a: [number, number, number] }[]; alturaPaso?: number; velocidad?: number; pinzaAbierta?: number }
   /** Drones en cola: recorren la misma ruta cerrada uno detrás de otro, separados `separacion` segundos. */
   | { tipo: 'cola'; ruta: [number, number, number][]; velocidad?: number; separacion?: number; vueltas?: number };
 
@@ -278,6 +278,8 @@ export interface EscenaConstruida {
   politica?: string;
   /** Cuerpo raíz de cada modelo colocado (prefijo + raíz de su ficha), en el orden del escenario: para el editor. */
   raices?: string[];
+  /** Tarea de demostración del escenario (EscenarioV2.tarea). */
+  tarea?: Tarea;
   /** Postura inicial dada en el escenario para cada ejemplar (articulación con prefijo → valor): tras el keyframe. */
   posturasColocadas?: Record<string, number>;
   /** Articulaciones con el nombre del driver real (fichas de los modelos, ver Ficha.alias). */
@@ -333,7 +335,7 @@ export async function construirEscena(def: string | EscenarioV2, l: Lector = lec
     const contactos = c ? unirContactos(c.modelos, modelos) : undefined;
     const posturasColocadas = posturasDe(modelos);
     const raices = modelos.map((x) => (x.prefijo ?? '') + (c?.modelos.find((y) => y.ficha.id === x.id)?.raiz ?? ''));
-    return { xml, archivos: c?.archivos, montajes, base: m.escena, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas, imperfecciones: e.imperfecciones, contactos, raices, posturasColocadas };
+    return { xml, archivos: c?.archivos, montajes, base: m.escena, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas, imperfecciones: e.imperfecciones, contactos, raices, posturasColocadas, tarea: e.tarea };
   }
   const espacio = m.tipo === 'espacio';
   const g = espacio ? 0 : (m.gravedad ?? 9.81);
@@ -362,7 +364,7 @@ export async function construirEscena(def: string | EscenarioV2, l: Lector = lec
   const raices = modelos.map((x) => (x.prefijo ?? '') + (c.modelos.find((y) => y.ficha.id === x.id)?.raiz ?? ''));
   const conPolitica = c.modelos.find((x) => x.ficha.politica);
   const politica = conPolitica ? `modelos/${conPolitica.ficha.id}/${conPolitica.ficha.politica}` : undefined;
-  return { xml, archivos: c.archivos, montajes, base: null, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas, diferencial, imperfecciones: e.imperfecciones, contactos, raices, politica, posturasColocadas: posturasDe(modelos) };
+  return { xml, archivos: c.archivos, montajes, base: null, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas, diferencial, imperfecciones: e.imperfecciones, contactos, raices, politica, posturasColocadas: posturasDe(modelos), tarea: e.tarea };
 }
 
 /** Posturas iniciales dadas en el escenario (Colocacion.postura), con el prefijo de cada ejemplar. */

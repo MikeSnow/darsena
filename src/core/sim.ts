@@ -303,12 +303,16 @@ export class Sim {
 
   /** Contactos activos: geoms, distancia (negativa = penetración) [m], punto y fuerza normal [N]. */
   contactos(conFuerza = false): { g1: number; g2: number; dist: number; pos: number[]; normal: number[]; fuerza: number }[] {
-    const d = this.data as unknown as { ncon: number; contact: { get(i: number): { geom1: number; geom2: number; dist: number; pos: ArrayLike<number>; frame: ArrayLike<number>; delete(): void } | undefined } };
+    const d = this.data as unknown as { ncon: number; contact: { get(i: number): { geom1: number; geom2: number; dist: number; pos: ArrayLike<number>; frame: ArrayLike<number>; delete(): void } | undefined; delete?(): void } };
     const out = [];
     const f = conFuerza ? new this.mj.DoubleBuffer(6) : null;
+    // `data.contact` es una copia nueva de la lista en cada acceso (y queda en la memoria de WASM hasta borrarla):
+    // se toma una vez y se borra al final; en el bucle, con cien contactos, se comía 2 GB en medio minuto
+    const lista = d.contact;
     try {
-      for (let i = 0; i < d.ncon; i++) {
-        const c = d.contact.get(i);
+      const n = d.ncon;
+      for (let i = 0; i < n; i++) {
+        const c = lista.get(i);
         if (!c) continue;
         let fuerza = 0;
         if (f) {
@@ -320,6 +324,7 @@ export class Sim {
       }
     } finally {
       f?.delete();
+      lista.delete?.();
     }
     return out;
   }
