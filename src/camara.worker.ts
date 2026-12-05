@@ -22,6 +22,8 @@ export type ACamara =
   | { t: 'ros'; url: string | null }
   /** Hashes de tipo que ya conoce el Worker de física (esta sesión no siempre los aprende sola). */
   | { t: 'hashes'; mapa: Record<string, string> }
+  /** Reasignación de topics del escenario (también para las imágenes). */
+  | { t: 'remap'; mapa: Record<string, string> }
   /**
    * Foto RGB-D: la profundidad se corrompe con el Rng de (semilla, n) y, si viene `verdad` (profundidad exacta
    * calculada con rayos de MuJoCo en algunos píxeles), se compara con el render antes del ruido.
@@ -64,6 +66,7 @@ let rig: { renderer: THREE.WebGLRenderer; scene: THREE.Scene; meshes: THREE.Mesh
 /** Tablas de ruido de profundidad de la escena actual (se rehacen si cambia la semilla). */
 let ruido: { semilla: number; r: RuidoProfundidad } | null = null;
 let ros: RosBridge | null = null;
+let remap: Record<string, string> = {};
 
 /**
  * Publica una foto RGB-D con el contrato del driver de la cámara del catálogo (D435: los mismos topics, marcos y
@@ -110,6 +113,11 @@ async function atender(m: ACamara) {
     ros?.hashes.merge(m.mapa);
     return;
   }
+  if (m.t === 'remap') {
+    remap = m.mapa;
+    await ros?.reasignar(remap);
+    return;
+  }
   if (m.t === 'ros') {
     await ros?.close();
     ros = null;
@@ -117,6 +125,7 @@ async function atender(m: ACamara) {
       const { RosBridge } = await import('./ros/bridge');
       const b = new RosBridge({ url: m.url, node: 'darsena_camara' });
       await b.connect();
+      await b.reasignar(remap);
       ros = b;
     }
     return;

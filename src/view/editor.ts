@@ -1,16 +1,31 @@
-// Editor de escenarios (hito 17), como el de un programa 3D: árbol de la escena a la izquierda (con buscador y la
-// biblioteca para añadir), propiedades del elemento seleccionado a la derecha, y en la vista: clic para seleccionar,
-// manipulador para mover y girar, arrastrar desde la biblioteca o soltar ficheros de un modelo nuevo. Deshacer y
-// rehacer, duplicar, borrar y atajos. Cada cambio se aplica en caliente (la simulación sigue con su reloj y ROS).
-// Necesita el servidor local (guarda en escenarios/ y añade modelos a la biblioteca); sin él no aparece.
+// Editor de escenarios, como el de un programa 3D: árbol de la escena a la izquierda (con buscador y lo que se puede
+// añadir), propiedades del elemento seleccionado a la derecha, y en la vista: clic para seleccionar, manipulador para
+// mover y girar, arrastrar desde «Añadir» o soltar ficheros de un modelo nuevo. Todo lo que se abre (un ejemplo, un
+// escenario guardado o uno nuevo) es un escenario editable.
+//   - mover y girar no recompila: la simulación en marcha se cambia en sitio (src/escenarios/mover.ts), así el
+//     elemento sigue al manipulador sin retardo; el resto de cambios se aplican en caliente (sin cortar ROS ni el reloj);
+//   - las articulaciones de un modelo se mueven con deslizadores y la postura se puede guardar como la inicial;
+//   - deshacer y rehacer, duplicar, borrar, atajos; exportar el escenario o el modelo de MuJoCo.
+// Necesita el servidor local (guarda en escenarios/ y añade modelos a la biblioteca); sin él, solo los ejemplos.
 import * as THREE from 'three';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import type { EscenarioV2, Primitiva } from '../escenarios/escenario';
 import { aV2, validarEscenario } from '../escenarios/escenario';
+import type { Articulacion } from '../escenarios/mover';
 
 export interface ContextoEditor {
   /** Carga un escenario en la simulación (en caliente si ya hay una). */
   cargar: (e: EscenarioV2, caliente: boolean) => void;
+  /** Mueve un elemento en la simulación en marcha (sin recompilar). */
+  mover: (clave: string, pos: number[], rpy: number[]) => void;
+  /** Pone una articulación en un valor en la simulación en marcha. */
+  articulacion: (nombre: string, valor: number) => void;
+  /** Reasignación de topics, en la simulación en marcha. */
+  remap: (mapa: Record<string, string>) => void;
+  /** Se ha abierto un escenario (para encuadrar la vista). */
+  alAbrir: (e: EscenarioV2) => void;
+  /** Ejemplos (escenas predefinidas): clave → nombre. */
+  ejemplos: [string, string][];
   camara: THREE.PerspectiveCamera;
   lienzo: HTMLCanvasElement;
   /** Mallas de la escena, una por geom (en el orden de los geoms). */
@@ -21,9 +36,19 @@ export interface ContextoEditor {
 }
 
 export interface Editor {
-  /** La simulación ha cargado una escena: el elemento de cada geom (para seleccionar pinchando). */
-  alCargar(elementos?: (string | null)[]): void;
-  /** Tras colocar las mallas en cada fotograma: el arrastre en curso y el recuadro de la selección. */
+  /** Abre «diferencial» (un ejemplo), «escenario:<archivo>», «modelo:<id>» o «nuevo:<plantilla>». */
+  abrir(que: string): Promise<void>;
+  /** Vuelve al instante 0 (recarga sin traspaso). */
+  reiniciar(): void;
+  /** El escenario abierto. */
+  readonly actual: EscenarioV2 | null;
+  /** La simulación ha cargado una escena: el elemento de cada geom y las articulaciones. */
+  alCargar(elementos: (string | null)[] | undefined, articulaciones: Articulacion[]): void;
+  /** Valores actuales de las articulaciones (unas veces por segundo). */
+  alArticulaciones(valores: { nombre: string; q: number }[]): void;
+  /** Cambia el nombre de un topic (se guarda en el escenario: ros.remap). */
+  reasignar(original: string, nuevo: string): void;
+  /** Tras colocar las mallas en cada fotograma: el recuadro de la selección. */
   trasMallas(): void;
 }
 
@@ -49,7 +74,8 @@ const PRIMITIVAS: Record<Primitiva['tipo'], { tamano: number[]; etiquetas: strin
 };
 
 const PLANTILLAS: Record<string, [string, () => EscenarioV2]> = {
-  terrestre: ['Terrestre vacío', () => ({ version: 2, nombre: 'nuevo escenario terrestre', categoria: 'terrestre', mundo: { tipo: 'terrestre', objetos: [] }, modelos: [], sensores: [], duracion: 5 })],
+  terrestre: ['Terrestre vacío (10 × 10 m)', () => ({ version: 2, nombre: 'nuevo escenario terrestre', categoria: 'terrestre', mundo: { tipo: 'terrestre', objetos: [] }, modelos: [], sensores: [], duracion: 5 })],
+  grande: ['Terrestre grande (100 × 100 m)', () => ({ version: 2, nombre: 'nuevo escenario grande', categoria: 'terrestre', mundo: { tipo: 'terrestre', suelo: { tamano: [100, 100] }, objetos: [] }, modelos: [], sensores: [], duracion: 5 })],
   espacio: ['Espacio vacío', () => ({ version: 2, nombre: 'nuevo escenario en el espacio', categoria: 'espacio', mundo: { tipo: 'espacio', objetos: [] }, modelos: [], sensores: [], duracion: 5 })],
   brazo_mesa: [
     'UR5e en una mesa',
@@ -100,7 +126,7 @@ const base64 = async (f: File) => {
 };
 
 /** Pequeño constructor de nodos: el(tag, {atributos}, hijos…). */
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...hijos: (Node | string | null | undefined)[]): HTMLElementTagNameMap[K] {
+export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...hijos: (Node | string | null | undefined)[]): HTMLElementTagNameMap[K] {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
     if (k === 'style') n.style.cssText = String(v);
@@ -128,6 +154,7 @@ export async function iniciarEditor(ctx: ContextoEditor): Promise<Editor | null>
   let archivo = '';
   let sel: Clave | null = null;
   let elementos: (string | null)[] = [];
+  let articulaciones: Articulacion[] = [];
   const deshacer: string[] = [];
   const rehacer: string[] = [];
   let filtro = '';
@@ -138,10 +165,10 @@ export async function iniciarEditor(ctx: ContextoEditor): Promise<Editor | null>
     s.textContent = texto.split('\n')[0];
     s.title = texto;
     s.style.color = error ? '#f87171' : '#94a3b8';
-    if (texto.includes('\n')) $('ed-mensaje').textContent = texto;
+    $('ed-mensaje').textContent = texto.includes('\n') ? texto : '';
   };
 
-  const objetos = () => (actual && actual.mundo.tipo !== 'predefinido' ? (actual.mundo.objetos ??= []) : null);
+  const objetos = () => (actual ? (actual.mundo.objetos ??= []) : null);
   const tipoDe = (c: Clave) => (c[0] === 'm' ? 'modelo' : c[0] === 's' ? 'sensor' : 'objeto');
   const indice = (c: Clave) => Number(c.slice(1));
   const nombreDe = (c: Clave): string => {
@@ -157,14 +184,16 @@ export async function iniciarEditor(ctx: ContextoEditor): Promise<Editor | null>
     }
     return objetos()![i].nombre ?? `objeto ${i + 1}`;
   };
-  const poseDe = (c: Clave): { pos: number[]; rpy: number[] } => {
+  const elemento = (c: Clave) => {
     const i = indice(c);
-    const x = c[0] === 'm' ? actual!.modelos![i] : c[0] === 's' ? actual!.sensores![i] : objetos()![i];
+    return c[0] === 'm' ? actual!.modelos![i] : c[0] === 's' ? actual!.sensores![i] : objetos()![i];
+  };
+  const poseDe = (c: Clave): { pos: number[]; rpy: number[] } => {
+    const x = elemento(c);
     return { pos: x.pos ?? [0, 0, 0], rpy: x.rpy ?? [0, 0, 0] };
   };
   const ponerPose = (c: Clave, pos: number[], rpy: number[]) => {
-    const i = indice(c);
-    const x = c[0] === 'm' ? actual!.modelos![i] : c[0] === 's' ? actual!.sensores![i] : objetos()![i];
+    const x = elemento(c);
     x.pos = pos.map(r3) as [number, number, number];
     x.rpy = rpy.map((v) => Math.round(v * 1e4) / 1e4) as [number, number, number];
   };
@@ -182,7 +211,7 @@ export async function iniciarEditor(ctx: ContextoEditor): Promise<Editor | null>
     if (!actual) return;
     const errores = validarEscenario(actual, { modelos: modelos.map((m) => m.id), sensores: sensores.map((s) => s.id) });
     if (errores.length) mostrar(errores.join('\n'), true);
-    else if ($<HTMLInputElement>('ed-caliente').checked) ctx.cargar(structuredClone(actual), true);
+    else ctx.cargar(structuredClone(actual), true);
     dibujar();
   };
   const cambiar = (f: () => void) => {
@@ -190,12 +219,22 @@ export async function iniciarEditor(ctx: ContextoEditor): Promise<Editor | null>
     f();
     aplicar();
   };
+  /** Cambio de pose: en la simulación en marcha, sin recompilar. */
+  const cambiarPose = (c: Clave, pos: number[], rpy: number[]) => {
+    historia();
+    ponerPose(c, pos, rpy);
+    const p = poseDe(c);
+    ctx.mover(c, p.pos, p.rpy);
+    colocarProxy();
+    dibujar();
+  };
   const deshacerUno = () => {
     if (!actual || !deshacer.length) return;
     rehacer.push(JSON.stringify(actual));
     actual = JSON.parse(deshacer.pop()!);
-    if (sel && !claves().includes(sel)) seleccionar(null);
+    if (sel && !claves().includes(sel)) sel = null;
     aplicar();
+    colocarProxy();
     mostrar('deshecho');
   };
   const rehacerUno = () => {
@@ -203,6 +242,7 @@ export async function iniciarEditor(ctx: ContextoEditor): Promise<Editor | null>
     deshacer.push(JSON.stringify(actual));
     actual = JSON.parse(rehacer.pop()!);
     aplicar();
+    colocarProxy();
     mostrar('rehecho');
   };
 
@@ -212,28 +252,32 @@ export async function iniciarEditor(ctx: ContextoEditor): Promise<Editor | null>
   const tc = new TransformControls(ctx.camara, ctx.lienzo);
   tc.setSize(0.8);
   ctx.escena.add(tc.getHelper());
-  let inicioArrastre: THREE.Matrix4 | null = null;
-  const delta = new THREE.Matrix4();
-  /** Tras soltar: el desplazamiento que siguen teniendo las mallas hasta que llega la escena recargada. */
-  let pendiente: { clave: Clave; delta: THREE.Matrix4 } | null = null;
+  let arrastrando = false;
+  const poseProxy = () => {
+    const e = new THREE.Euler().setFromQuaternion(proxy.quaternion, 'ZYX');
+    return { pos: [proxy.position.x, proxy.position.y, proxy.position.z], rpy: [e.x, e.y, e.z] };
+  };
   tc.addEventListener('dragging-changed', (ev) => {
-    const arr = (ev as unknown as { value: boolean }).value;
-    ctx.controles.enabled = !arr;
-    if (arr) {
-      proxy.updateMatrixWorld(true);
-      inicioArrastre = proxy.matrixWorld.clone();
-    } else if (inicioArrastre && sel) {
-      // fin del arrastre: la pose del manipulador al elemento (las mallas se quedan ahí hasta la recarga)
-      proxy.updateMatrixWorld(true);
-      pendiente = { clave: sel, delta: proxy.matrixWorld.clone().multiply(inicioArrastre.clone().invert()) };
-      const e = new THREE.Euler().setFromQuaternion(proxy.quaternion, 'ZYX');
-      const c = sel;
-      cambiar(() => ponerPose(c, [proxy.position.x, proxy.position.y, proxy.position.z], [e.x, e.y, e.z]));
-      inicioArrastre = null;
+    arrastrando = (ev as unknown as { value: boolean }).value;
+    ctx.controles.enabled = !arrastrando;
+    if (!arrastrando && sel) {
+      // fin del arrastre: la pose al escenario (la simulación ya está ahí)
+      const { pos, rpy } = poseProxy();
+      cambiarPose(sel, pos, rpy);
     }
   });
+  // durante el arrastre, la simulación sigue al manipulador (sin recompilar: sin retardo)
+  let ultimoEnvio = 0;
+  tc.addEventListener('objectChange', () => {
+    if (!arrastrando || !sel) return;
+    const ahora = performance.now();
+    if (ahora - ultimoEnvio < 15) return;
+    ultimoEnvio = ahora;
+    const { pos, rpy } = poseProxy();
+    ctx.mover(sel, pos, rpy);
+  });
   const colocarProxy = () => {
-    if (!sel || !actual) {
+    if (!sel || !actual || !claves().includes(sel)) {
       tc.detach();
       return;
     }
@@ -263,16 +307,23 @@ export async function iniciarEditor(ctx: ContextoEditor): Promise<Editor | null>
     const arbol = $('ed-arbol');
     arbol.replaceChildren();
     if (!actual) {
-      arbol.append(el('p', { className: 'nota' }, 'Abre un escenario o crea uno nuevo (barra de arriba).'));
+      arbol.append(el('p', { className: 'nota', style: 'padding:0 8px' }, 'Abre un ejemplo o un escenario, o crea uno nuevo, con «Abrir» (arriba).'));
       return;
     }
+    arbol.append(
+      el(
+        'div',
+        { className: `ed-fila${sel === null ? ' sel' : ''}`, title: 'El mundo y el escenario: suelo, gravedad, criterio de éxito…', onclick: () => seleccionar(null) },
+        el('span', { className: 'ed-icono' }, '🌍'),
+        el('span', { className: 'ed-nombre' }, actual.mundo.tipo === 'predefinido' ? `${actual.nombre} (ejemplo)` : actual.nombre),
+      ),
+    );
     const grupos: [string, string, Clave[]][] = [
       ['m', 'Modelos', (actual.modelos ?? []).map((_, i) => `m${i}`)],
       ['s', 'Sensores', (actual.sensores ?? []).map((_, i) => `s${i}`)],
       ['o', 'Objetos', (objetos() ?? []).map((_, i) => `o${i}`)],
     ];
     for (const [k, titulo, cs] of grupos) {
-      if (k === 'o' && !objetos()) continue;
       const visibles = cs.filter((c) => !filtro || nombreDe(c).toLowerCase().includes(filtro));
       const plegado = plegados.has(k);
       arbol.append(
@@ -300,8 +351,9 @@ export async function iniciarEditor(ctx: ContextoEditor): Promise<Editor | null>
             el('button', { className: 'ed-mini', title: 'Borrar (Supr)', onclick: (ev: Event) => (ev.stopPropagation(), borrar(c)) }, '✕'),
           ),
         );
-      if (!visibles.length) arbol.append(el('div', { className: 'ed-vacio' }, filtro ? 'nada con ese nombre' : 'ninguno: añádelos desde la biblioteca'));
+      if (!visibles.length) arbol.append(el('div', { className: 'ed-vacio' }, filtro ? 'nada con ese nombre' : 'ninguno: añádelos desde «Añadir»'));
     }
+    if (actual.mundo.tipo === 'predefinido') arbol.append(el('p', { className: 'nota', style: 'padding:6px 8px' }, 'En un ejemplo, el robot y la sala vienen con la escena: lo que añadas (objetos, modelos, sensores) se puede mover, girar y borrar.'));
   };
 
   /** Campos x, y, z (o los tres ángulos, en grados) de un vector. */
@@ -314,14 +366,64 @@ export async function iniciarEditor(ctx: ContextoEditor): Promise<Editor | null>
     });
     return d;
   };
-  const campo = (titulo: string, ...hijos: Node[]) => el('div', { className: 'ed-campo' }, el('div', { className: 'ed-etiqueta' }, titulo), ...hijos);
+  const campo = (titulo: string, ...hijos: (Node | null)[]) => el('div', { className: 'ed-campo' }, el('div', { className: 'ed-etiqueta' }, titulo), ...hijos);
+
+  /** Deslizadores de las articulaciones de un modelo (la simulación las sigue al instante). */
+  const deslizadores = new Map<string, { rango: HTMLInputElement; num: HTMLInputElement; giro: boolean }>();
+  const panelArticulaciones = (c: Clave): Node[] => {
+    const js = articulaciones.filter((a) => a.clave === c);
+    deslizadores.clear();
+    if (!js.length) return [];
+    const m = actual!.modelos![indice(c)];
+    const pre = m.prefijo ?? '';
+    const sinPrefijo = (n: string) => (pre && n.startsWith(pre) ? n.slice(pre.length) : n);
+    const caja = el('div', { className: 'art' });
+    for (const a of js) {
+      const giro = a.tipo === 'giro';
+      const f = giro ? 1 / GRADO : 1;
+      const rango = el('input', { type: 'range', min: String(a.min * f), max: String(a.max * f), step: giro ? '0.5' : '0.001', value: String(a.q * f) }) as HTMLInputElement;
+      const num = el('input', { type: 'number', step: giro ? '1' : '0.01', value: String(Math.round(a.q * f * 10) / 10) }) as HTMLInputElement;
+      const poner = (v: number) => {
+        rango.value = String(v);
+        num.value = String(Math.round(v * 10) / 10);
+        ctx.articulacion(a.nombre, v / f);
+      };
+      rango.oninput = () => poner(Number(rango.value));
+      num.onchange = () => poner(Number(num.value));
+      deslizadores.set(a.nombre, { rango, num, giro });
+      caja.append(el('div', { className: 'ed-etiqueta', title: a.nombre }, `${sinPrefijo(a.nombre)} ${giro ? '[°]' : '[m]'}`), rango, num);
+    }
+    const guardarPostura = () =>
+      cambiar(() => {
+        m.postura = Object.fromEntries(
+          js.map((a) => {
+            const d = deslizadores.get(a.nombre)!;
+            return [sinPrefijo(a.nombre), Math.round((Number(d.rango.value) * (d.giro ? GRADO : 1)) * 1e4) / 1e4];
+          }),
+        );
+      });
+    return [
+      campo(
+        `Articulaciones (${js.length})`,
+        caja,
+        el(
+          'div',
+          { className: 'ed-botones' },
+          el('button', { onclick: () => (guardarPostura(), mostrar('postura guardada como la inicial (⟲ para empezar desde ella)')), title: 'Al reiniciar (⟲) o al abrir el escenario, el modelo empieza en esta postura' }, 'Guardar como postura inicial'),
+          m.postura ? el('button', { className: 'sec', onclick: () => cambiar(() => (m.postura = undefined)), title: 'Volver a la postura de la ficha del modelo' }, 'Quitar') : null,
+        ),
+        el('p', { className: 'nota' }, 'Mueve los deslizadores (mejor en pausa: ⏸). La simulación las pone ahí al instante; los servos de posición se quedan con esa consigna.'),
+      ),
+    ];
+  };
 
   const dibujarPropiedades = () => {
     const p = $('ed-props');
     p.replaceChildren();
+    deslizadores.clear();
     if (!actual) return;
     if (!sel) {
-      // el escenario
+      // el escenario y su mundo
       const e = actual;
       const inp = (valor: string, al: (v: string) => void, tipo = 'text') => {
         const i = el('input', { type: tipo, value: valor }) as HTMLInputElement;
@@ -338,17 +440,38 @@ export async function iniciarEditor(ctx: ContextoEditor): Promise<Editor | null>
       exito.onchange = () => cambiar(() => (e.exito = exito.value === 'quieto' ? { quieto: true } : exito.value === 'ninguno' ? undefined : e.exito));
       const arch = el('input', { value: archivo }) as HTMLInputElement;
       arch.onchange = () => (archivo = arch.value.trim());
+      const m = e.mundo;
+      const mundo: Node[] = [];
+      if (m.tipo === 'predefinido') mundo.push(campo('Mundo', el('div', { className: 'nota' }, `escena de ejemplo «${m.escena}»: su sala y su robot vienen con ella. Puedes añadirle objetos, modelos y sensores; para un mundo de otro tamaño, crea uno nuevo (Abrir → Nuevo).`)));
+      else if (m.tipo === 'terrestre') {
+        const tam = m.suelo?.tamano ?? [10, 10];
+        mundo.push(
+          campo(
+            'Suelo [m]',
+            vector(tam, (v) => cambiar(() => (m.suelo = { ...(m.suelo ?? {}), tamano: [Math.max(1, v[0]), Math.max(1, v[1])] })), { paso: 5, etiquetas: ['x', 'y'] }),
+            el('div', { className: 'ed-botones' }, ...[10, 50, 200].map((n) => el('button', { className: 'sec', onclick: () => cambiar(() => (m.suelo = { ...(m.suelo ?? {}), tamano: [n, n] })) }, `${n} × ${n}`))),
+          ),
+          campo('Gravedad [m/s²]', inp(String(m.gravedad ?? 9.81), (v) => (m.gravedad = Number(v)), 'number')),
+        );
+      } else mundo.push(campo('Mundo', el('div', { className: 'nota' }, 'espacio: sin gravedad ni suelo, luz del Sol; el tamaño no tiene límite.')));
       p.append(
         el('h3', {}, 'Escenario'),
         campo('Nombre', inp(e.nombre, (v) => (e.nombre = v))),
         campo('Archivo (escenarios/…json)', arch),
         campo('Categoría', cat),
         campo('Descripción', inp(e.descripcion ?? '', (v) => (e.descripcion = v || undefined))),
-        campo('Mundo', el('div', { className: 'nota' }, e.mundo.tipo === 'predefinido' ? `escena predefinida «${e.mundo.escena}»` : e.mundo.tipo === 'espacio' ? 'espacio: sin gravedad ni suelo, luz del Sol' : `terrestre: g = ${e.mundo.gravedad ?? 9.81} m/s², suelo`)),
+        ...mundo,
         campo('Duración de la prueba [s]', inp(String(e.duracion ?? 5), (v) => (e.duracion = Number(v)), 'number')),
         campo('Criterio de éxito', exito),
-        el('p', { className: 'nota' }, `${(e.modelos ?? []).length} modelos · ${(e.sensores ?? []).length} sensores · ${(objetos() ?? []).length} objetos. Selecciona uno en la vista o en el árbol para editarlo.`),
+        el(
+          'div',
+          { className: 'ed-botones' },
+          el('button', { className: 'sec', onclick: () => void probar(), title: 'Guardar y correrlo sin interfaz hasta su duración, con su criterio de éxito' }, '▶ Probar'),
+          el('button', { className: 'sec', onclick: copia, title: 'Seguir editando una copia (con otro archivo)' }, 'Hacer una copia'),
+        ),
       );
+      if (e.tarea) p.append(el('p', { className: 'nota' }, `Tarea de demostración: ${e.tarea.tipo === 'recoger' ? `el brazo mueve ${e.tarea.movimientos.length} piezas` : `drones en cola por una ruta de ${e.tarea.ruta.length} puntos`} (corre sola al abrir o al reiniciar con ⟲).`));
+      p.append(el('p', { className: 'nota' }, `${(e.modelos ?? []).length} modelos · ${(e.sensores ?? []).length} sensores · ${(objetos() ?? []).length} objetos. Pincha uno en la vista o en el árbol para editarlo.`));
       return;
     }
     const c = sel;
@@ -360,11 +483,9 @@ export async function iniciarEditor(ctx: ContextoEditor): Promise<Editor | null>
       const f = modelos.find((x) => x.id === m.id);
       const pre = el('input', { value: m.prefijo ?? '', placeholder: 'sin prefijo' }) as HTMLInputElement;
       pre.onchange = () => cambiar(() => (m.prefijo = pre.value.trim() || undefined));
-      p.append(
-        campo('Modelo de la biblioteca', el('div', {}, `${f?.nombre ?? m.id} (${m.id})`)),
-        campo('Prefijo (cuerpos, articulaciones y espacio de nombres ROS)', pre),
-        el('p', { className: 'nota' }, f?.licencia ? `Licencia: ${f.licencia}${f.atribucion ? ` · ${f.atribucion}` : ''}` : ''),
-      );
+      p.append(campo('Modelo de la biblioteca', el('div', {}, `${f?.nombre ?? m.id} (${m.id})`)), campo('Prefijo (cuerpos, articulaciones y espacio de nombres ROS)', pre));
+      p.append(...panelArticulaciones(c));
+      if (f?.licencia) p.append(el('p', { className: 'nota' }, `Licencia: ${f.licencia}${f.atribucion ? ` · ${f.atribucion}` : ''}`));
     } else if (c[0] === 's') {
       const s = actual.sensores![i];
       const tipo = el('select', {}, ...sensores.filter((x) => ['rgbd', 'imu', 'lidar3d', 'lidar2d', 'gnss'].includes(x.tipo)).map((x) => new Option(`${x.modelo} (${x.tipo})`, x.id))) as HTMLSelectElement;
@@ -373,7 +494,7 @@ export async function iniciarEditor(ctx: ContextoEditor): Promise<Editor | null>
       const nom = el('input', { value: s.nombre ?? '', placeholder: 'automático' }) as HTMLInputElement;
       nom.onchange = () => cambiar(() => (s.nombre = nom.value.trim() || undefined));
       const f = sensores.find((x) => x.id === s.tipo);
-      p.append(campo('Sensor del catálogo', tipo), campo('Nombre', nom), el('p', { className: 'nota' }, `${f?.fabricante ?? ''} ${f?.modelo ?? ''}: mira por su +x (gíralo con el manipulador o con los ángulos).`));
+      p.append(campo('Sensor del catálogo', tipo), campo('Nombre', nom), el('p', { className: 'nota' }, `${f?.fabricante ?? ''} ${f?.modelo ?? ''}: mira por su +x (gíralo con el manipulador o con los ángulos). Lo que mide sale en el panel «Sensores» de abajo y sus topics en «ROS 2 · topics».`));
     } else {
       const o = objetos()![i];
       const nom = el('input', { value: o.nombre ?? '' }) as HTMLInputElement;
@@ -389,17 +510,11 @@ export async function iniciarEditor(ctx: ContextoEditor): Promise<Editor | null>
       masa.onchange = () => cambiar(() => (o.masa = Number(masa.value) > 0 ? Number(masa.value) : undefined));
       const col = el('input', { type: 'color', value: '#' + (o.color ?? [0.6, 0.6, 0.65, 1]).slice(0, 3).map((x) => Math.round(x * 255).toString(16).padStart(2, '0')).join('') }) as HTMLInputElement;
       col.onchange = () => cambiar(() => (o.color = [1, 3, 5].map((k) => parseInt(col.value.slice(k, k + 2), 16) / 255).concat([1]) as [number, number, number, number]));
-      p.append(
-        campo('Nombre', nom),
-        campo('Forma', tipo),
-        campo('Medidas [m]', vector(o.tamano, (v) => cambiar(() => (o.tamano = v)), { paso: 0.01, etiquetas: PRIMITIVAS[o.tipo].etiquetas })),
-        campo('Masa [kg] (vacía: fijo)', masa),
-        campo('Color', col),
-      );
+      p.append(campo('Nombre', nom), campo('Forma', tipo), campo('Medidas [m]', vector(o.tamano, (v) => cambiar(() => (o.tamano = v)), { paso: 0.01, etiquetas: PRIMITIVAS[o.tipo].etiquetas })), campo('Masa [kg] (vacía: fijo)', masa), campo('Color', col));
     }
     p.append(
-      campo('Posición [m]', vector(pos, (v) => cambiar(() => ponerPose(c, v, rpy)), { paso: 0.05 })),
-      campo('Giro: alabeo, cabeceo, guiñada [°]', vector(rpy, (v) => cambiar(() => ponerPose(c, pos, v)), { paso: 5, grados: true, etiquetas: ['r', 'p', 'y'] })),
+      campo('Posición [m]', vector(pos, (v) => cambiarPose(c, v, rpy), { paso: 0.05 })),
+      campo('Giro: alabeo, cabeceo, guiñada [°]', vector(rpy, (v) => cambiarPose(c, pos, v), { paso: 5, grados: true, etiquetas: ['r', 'p', 'y'] })),
       el(
         'div',
         { className: 'ed-botones' },
@@ -434,11 +549,15 @@ export async function iniciarEditor(ctx: ContextoEditor): Promise<Editor | null>
     for (const m of modelos.filter((x) => coincide(`${x.nombre} ${x.id} ${x.categoria}`))) b.append(item(m.nombre, m.categoria, { tipo: 'modelo', id: m.id }));
     b.append(el('div', { className: 'ed-grupo' }, 'Sensores'));
     for (const s of sensores.filter((x) => ['rgbd', 'imu', 'lidar3d', 'lidar2d', 'gnss'].includes(x.tipo) && coincide(`${x.modelo} ${x.fabricante} ${x.tipo}`))) b.append(item(s.modelo, s.tipo, { tipo: 'sensor', id: s.id }));
-    b.append(el('p', { className: 'nota' }, 'Un modelo propio: suelta en la vista su carpeta o su URDF, xacro, SDF o MJCF con las mallas.'));
+    b.append(el('div', { className: 'ed-grupo' }, 'Un robot propio'));
+    const topic = el('input', { value: '/robot_description', title: 'Topic con el URDF (std_msgs/String, como el de robot_state_publisher)' }) as HTMLInputElement;
+    b.append(
+      el('p', { className: 'nota', style: 'margin:2px 6px' }, 'Suelta en la vista su carpeta o su URDF, xacro, SDF o MJCF con las mallas. O tómalo de ROS (con robot_state_publisher en marcha y el puente arrancado):'),
+      el('div', { style: 'display:flex;gap:4px;padding:0 6px' }, topic, el('button', { style: 'width:auto', onclick: () => void desdeTopic(topic.value.trim()) }, 'Cargar')),
+    );
   };
 
   const dibujar = () => {
-    $('ed-sin').hidden = !!actual;
     dibujarArbol();
     dibujarPropiedades();
     $<HTMLButtonElement>('ed-deshacer').disabled = !deshacer.length;
@@ -458,16 +577,16 @@ export async function iniciarEditor(ctx: ContextoEditor): Promise<Editor | null>
     ctx.camara.position.copy(ctx.controles.target).add(desde.setLength(Math.min(desde.length(), 3)));
     ctx.controles.update();
   };
-  /** Renumera las claves tras quitar el elemento i de su lista (la selección sigue al mismo elemento). */
   const borrar = (c: Clave) => {
     if (!actual) return;
     const i = indice(c);
+    if (sel === c) sel = null;
     cambiar(() => {
       if (c[0] === 'm') actual!.modelos!.splice(i, 1);
       else if (c[0] === 's') actual!.sensores!.splice(i, 1);
       else objetos()!.splice(i, 1);
     });
-    if (sel === c) seleccionar(null);
+    colocarProxy();
     mostrar(`borrado (Ctrl+Z para deshacer)`);
   };
   const nombreLibre = (base: string) => {
@@ -508,13 +627,12 @@ export async function iniciarEditor(ctx: ContextoEditor): Promise<Editor | null>
   type Nuevo = { tipo: 'objeto'; forma: Primitiva['tipo'] } | { tipo: 'modelo'; id: string } | { tipo: 'sensor'; id: string };
   /** Añade algo de la biblioteca donde se suelte (o en el centro de la vista) y lo selecciona. */
   const añadir = (n: Nuevo, donde: THREE.Vector3 | null) => {
-    if (!actual) return mostrar('primero abre o crea un escenario', true);
+    if (!actual) return mostrar('primero abre o crea un escenario (Abrir, arriba)', true);
     const p = donde ?? ctx.controles.target.clone();
     let c: Clave = '';
     cambiar(() => {
       if (n.tipo === 'objeto') {
-        const os = objetos();
-        if (!os) return;
+        const os = objetos()!;
         const t = [...PRIMITIVAS[n.forma].tamano];
         const alto = n.forma === 'box' ? t[2] : n.forma === 'sphere' ? t[0] : t[1] + (n.forma === 'capsule' ? t[0] : 0);
         os.push({ nombre: nombreLibre(n.forma === 'box' ? 'caja' : n.forma === 'sphere' ? 'esfera' : n.forma === 'cylinder' ? 'cilindro' : 'capsula'), tipo: n.forma, tamano: t, pos: [r3(p.x), r3(p.y), r3(Math.max(0, p.z) + alto)] });
@@ -532,6 +650,22 @@ export async function iniciarEditor(ctx: ContextoEditor): Promise<Editor | null>
     });
     if (c) seleccionar(c);
     mostrar('añadido: muévelo con el manipulador (M: mover · G: girar)');
+  };
+
+  /** Modelo nuevo en la biblioteca (ficheros soltados o del topic): se añade a la escena donde se pidió. */
+  const modeloAñadido = async (j: { ficha: { id: string; avisos?: string[] }; articulaciones: number; actuadores: number }, donde: THREE.Vector3 | null) => {
+    modelos = await fetch('./api/modelos').then((x) => x.json());
+    dibujarBiblioteca();
+    if (actual) añadir({ tipo: 'modelo', id: j.ficha.id }, donde);
+    mostrar(`«${j.ficha.id}» en la biblioteca: ${j.articulaciones} articulaciones, ${j.actuadores} actuadores${j.ficha.avisos?.length ? `\navisos del validador:\n${j.ficha.avisos.join('\n')}` : ''}`);
+  };
+  const desdeTopic = async (topic: string) => {
+    if (!/^\/[A-Za-z0-9_/]+$/.test(topic)) return mostrar('topic: un nombre como /robot_description', true);
+    mostrar(`esperando el URDF de ${topic} (ROS en WSL)…`);
+    const r = await fetch('./api/modelos/desde-topic', { method: 'POST', body: JSON.stringify({ topic }) });
+    const j = await r.json();
+    if (!r.ok) return mostrar(`no se añade: ${j.error}`, true);
+    await modeloAñadido(j, null);
   };
 
   // ------------------------------------------------------------------ vista: seleccionar, soltar
@@ -553,7 +687,7 @@ export async function iniciarEditor(ctx: ContextoEditor): Promise<Editor | null>
     const movido = Math.hypot(ev.clientX - abajo.x, ev.clientY - abajo.y) > 5;
     abajo = null;
     if (movido || tc.dragging || (tc as unknown as { axis: string | null }).axis) return;
-    // clic: el elemento de la malla pinchada (o nada: deseleccionar)
+    // clic: el elemento de la malla pinchada (o nada: el escenario)
     const mallas = ctx.mallas();
     const hits = rayo(ev.clientX, ev.clientY).intersectObjects(mallas, false);
     const k = hits.map((h) => elementos[mallas.indexOf(h.object as THREE.Mesh)]).find((x) => x);
@@ -577,75 +711,95 @@ export async function iniciarEditor(ctx: ContextoEditor): Promise<Editor | null>
     }
     if (!ev.dataTransfer.types.includes('Files')) return;
     ev.preventDefault();
+    // un escenario exportado (JSON): se abre
+    const fs = [...ev.dataTransfer.files];
+    if (fs.length === 1 && /\.json$/i.test(fs[0].name)) {
+      try {
+        const e = aV2(JSON.parse(await fs[0].text()));
+        const errores = validarEscenario(e, { modelos: modelos.map((m) => m.id), sensores: sensores.map((s) => s.id) });
+        if (errores.length) return mostrar(`ese JSON no es un escenario válido:\n${errores.join('\n')}`, true);
+        empezar(e, fs[0].name.replace(/\.json$/i, '').toLowerCase().replace(/[^a-z0-9_-]/g, '-'));
+        return mostrar('escenario abierto: guárdalo para tenerlo en escenarios/');
+      } catch (err) {
+        return mostrar(`no se lee: ${(err as Error).message}`, true);
+      }
+    }
     // un modelo nuevo: sus ficheros al servidor (npm run modelo -- añadir, con el validador)
     const { raiz, ficheros } = await ficherosSoltados(ev.dataTransfer);
-    if (!ficheros.some((f) => /\.(urdf|xacro|sdf|xml)$/i.test(f.ruta))) return mostrar('suelta la carpeta del modelo o su URDF, xacro, SDF o MJCF (con las mallas)', true);
+    if (!ficheros.some((f) => /\.(urdf|xacro|sdf|xml)$/i.test(f.ruta))) return mostrar('suelta la carpeta del modelo o su URDF, xacro, SDF o MJCF (con las mallas), o un escenario .json', true);
     mostrar(`añadiendo «${raiz}» a la biblioteca (${ficheros.length} ficheros)…`);
     const cuerpo = { nombre: raiz, ficheros: await Promise.all(ficheros.map(async (f) => ({ ruta: f.ruta, datos: await base64(f.fichero) }))) };
     const r = await fetch('./api/modelos/anadir', { method: 'POST', body: JSON.stringify(cuerpo) });
     const j = await r.json();
     if (!r.ok) return mostrar(`no se añade: ${j.error}`, true);
-    modelos = await fetch('./api/modelos').then((x) => x.json());
-    dibujarBiblioteca();
-    if (actual) añadir({ tipo: 'modelo', id: j.ficha.id }, donde);
-    mostrar(`«${j.ficha.id}» en la biblioteca: ${j.articulaciones} articulaciones, ${j.actuadores} actuadores${j.ficha.avisos?.length ? `\navisos del validador:\n${j.ficha.avisos.join('\n')}` : ''}`);
+    await modeloAñadido(j, donde);
   });
 
-  // ------------------------------------------------------------------ barra: escenarios
-  const selEsc = $<HTMLSelectElement>('ed-escenarios');
-  const rellenarLista = () => {
-    selEsc.replaceChildren(new Option('Abrir escenario…', ''));
+  // ------------------------------------------------------------------ barra: abrir, guardar
+  const selAbrir = $<HTMLSelectElement>('abrir');
+  const rellenarAbrir = () => {
+    selAbrir.replaceChildren(new Option('Abrir…', ''));
+    selAbrir.append(el('optgroup', { label: 'Nuevo' }, ...Object.entries(PLANTILLAS).map(([k, [n]]) => new Option(n, `nuevo:${k}`))));
+    selAbrir.append(el('optgroup', { label: 'Ejemplos' }, ...ctx.ejemplos.map(([k, n]) => new Option(n, k))));
     for (const [cat, etiqueta] of Object.entries(CATEGORIAS)) {
-      const g = el('optgroup', { label: etiqueta });
-      for (const e of lista.filter((x) => x.categoria === cat).sort((a, b) => a.nombre.localeCompare(b.nombre))) g.append(new Option(`${e.nombre}${e.version === 1 ? ' (v1)' : ''}`, e.archivo));
-      if (g.children.length) selEsc.append(g);
+      const g = el('optgroup', { label: `Escenarios · ${etiqueta}` });
+      for (const e of lista.filter((x) => x.categoria === cat).sort((a, b) => a.nombre.localeCompare(b.nombre))) g.append(new Option(`${e.nombre}${e.version === 1 ? ' (v1)' : ''}`, `escenario:${e.archivo}`));
+      if (g.children.length) selAbrir.append(g);
     }
   };
-  rellenarLista();
+  rellenarAbrir();
   const empezar = (e: EscenarioV2, a: string) => {
     actual = e;
     archivo = a;
     deshacer.length = 0;
     rehacer.length = 0;
-    seleccionar(null);
+    sel = null;
+    colocarProxy();
+    dibujar();
+    ctx.alAbrir(e);
     ctx.cargar(structuredClone(actual), false);
   };
-  selEsc.onchange = async () => {
-    if (!selEsc.value) return;
-    const a = selEsc.value;
-    empezar(aV2(await fetch(`./api/escenarios/${a}`).then((r) => r.json())), a);
-    mostrar(actual!.exito ? `criterio de éxito: ${JSON.stringify(actual!.exito)}` : 'abierto');
+  const abrir = async (que: string) => {
+    if (!que) return;
+    if (que.startsWith('nuevo:')) {
+      empezar(PLANTILLAS[que.slice(6)][1](), `escenario-${Date.now().toString(36)}`);
+      mostrar('nuevo: arrastra modelos, sensores y objetos desde «Añadir»');
+    } else if (que.startsWith('escenario:')) {
+      const a = que.slice(10);
+      empezar(aV2(await fetch(`./api/escenarios/${a}`).then((r) => r.json())), a);
+      mostrar(actual!.exito ? `criterio de éxito: ${JSON.stringify(actual!.exito)}` : 'abierto');
+    } else if (que.startsWith('modelo:')) {
+      const id = que.slice(7);
+      empezar({ version: 2, nombre: modelos.find((m) => m.id === id)?.nombre ?? id, categoria: 'terrestre', mundo: { tipo: 'terrestre', objetos: [] }, modelos: [{ id }], sensores: [] }, `${id}-${Date.now().toString(36)}`);
+    } else {
+      const n = ctx.ejemplos.find(([k]) => k === que)?.[1] ?? que;
+      empezar({ version: 2, nombre: n, categoria: /^orbita/.test(que) ? 'espacio' : que === 'mesa_rpo' ? 'mesa' : 'terrestre', mundo: { tipo: 'predefinido', escena: que } }, `mi-${que.replace(/_/g, '-')}`);
+      mostrar('ejemplo abierto: puedes añadirle cosas y guardarlo como escenario tuyo');
+    }
+    selAbrir.value = [...selAbrir.options].some((o) => o.value === que) ? que : '';
   };
-  const plantillas = $<HTMLSelectElement>('ed-nuevo');
-  plantillas.replaceChildren(new Option('Nuevo…', ''), ...Object.entries(PLANTILLAS).map(([k, [n]]) => new Option(n, k)));
-  plantillas.onchange = () => {
-    if (!plantillas.value) return;
-    empezar(PLANTILLAS[plantillas.value][1](), `escenario-${Date.now().toString(36)}`);
-    plantillas.value = '';
-    selEsc.value = '';
-    mostrar('nuevo: arrastra modelos, sensores y objetos desde la biblioteca');
-  };
+  selAbrir.onchange = () => void abrir(selAbrir.value);
+
   const guardar = async () => {
     if (!actual) return;
-    if (!/^[a-z0-9_-]+$/.test(archivo)) return mostrar('archivo: solo minúsculas, números, - y _ (en las propiedades del escenario)', true);
+    if (!/^[a-z0-9_-]+$/.test(archivo)) return mostrar('archivo: solo minúsculas, números, - y _ (en las propiedades del escenario: 🌍 en el árbol)', true);
     const r = await fetch(`./api/escenarios/${archivo}`, { method: 'PUT', body: JSON.stringify(actual) });
     const j = await r.json();
     if (!r.ok) return mostrar(`no se guarda:\n${(j.errores ?? [j.error]).join('\n')}`, true);
     lista = await fetch('./api/escenarios').then((x) => x.json());
-    rellenarLista();
-    selEsc.value = archivo;
+    rellenarAbrir();
+    selAbrir.value = `escenario:${archivo}`;
     mostrar(`guardado en escenarios/${archivo}.json`);
   };
-  $('ed-guardar').onclick = guardar;
-  $('ed-duplicar').onclick = () => {
+  const copia = () => {
     if (!actual) return;
     actual = { ...structuredClone(actual), nombre: `${actual.nombre} (copia)` };
     archivo = `${archivo}-copia`;
-    selEsc.value = '';
+    selAbrir.value = '';
     dibujar();
-    mostrar('copia: cambia el archivo en las propiedades del escenario y guárdala');
+    mostrar('copia: cambia el archivo si quieres y guárdala');
   };
-  $('ed-probar').onclick = async () => {
+  const probar = async () => {
     if (!archivo || !actual) return;
     await guardar();
     mostrar('probando sin interfaz…');
@@ -653,13 +807,14 @@ export async function iniciarEditor(ctx: ContextoEditor): Promise<Editor | null>
     const j = await r.json();
     mostrar(`${j.ok ? '✓ cumple' : '✗ no cumple'}: ${j.motivo}${j.segundos ? ` · ${j.segundos.toFixed(1)} s` : ''}`, !j.ok);
   };
+  $('ed-guardar').onclick = () => void guardar();
   $('ed-mover').onclick = () => modo('translate');
   $('ed-girar').onclick = () => modo('rotate');
   $('ed-deshacer').onclick = deshacerUno;
   $('ed-rehacer').onclick = rehacerUno;
   modo('translate');
 
-  // pestañas de la izquierda (escena · biblioteca) y buscador
+  // pestañas de la izquierda (escena · añadir) y buscador
   const pestaña = (cual: 'escena' | 'biblioteca') => {
     $('ed-arbol').hidden = cual !== 'escena';
     $('ed-biblioteca').hidden = cual !== 'biblioteca';
@@ -677,43 +832,69 @@ export async function iniciarEditor(ctx: ContextoEditor): Promise<Editor | null>
   pestaña('escena');
 
   // ------------------------------------------------------------------ teclado
-  window.addEventListener('keydown', (ev) => {
-    const t = ev.target as HTMLElement;
-    if (!actual || ['INPUT', 'SELECT', 'TEXTAREA'].includes(t.tagName)) return;
-    const ctrl = ev.ctrlKey || ev.metaKey;
-    const k = ev.key.toLowerCase();
-    const hecho = () => (ev.preventDefault(), ev.stopImmediatePropagation());
-    if (ctrl && k === 'z' && !ev.shiftKey) return hecho(), deshacerUno();
-    if (ctrl && (k === 'y' || (k === 'z' && ev.shiftKey))) return hecho(), rehacerUno();
-    if (ctrl && k === 's') return hecho(), void guardar();
-    if (ctrl && k === 'd' && sel) return hecho(), duplicar(sel);
-    if ((k === 'delete' || k === 'supr') && sel) return hecho(), borrar(sel);
-    if (k === 'escape') return hecho(), seleccionar(null);
-    if (!sel) return;
-    if (k === 'm') return hecho(), modo('translate');
-    if (k === 'g') return hecho(), modo('rotate');
-    if (k === 'c') return hecho(), centrar(sel);
-  }, true);
+  window.addEventListener(
+    'keydown',
+    (ev) => {
+      const t = ev.target as HTMLElement;
+      if (!actual || ['INPUT', 'SELECT', 'TEXTAREA'].includes(t.tagName)) return;
+      const ctrl = ev.ctrlKey || ev.metaKey;
+      const k = ev.key.toLowerCase();
+      const hecho = () => (ev.preventDefault(), ev.stopImmediatePropagation());
+      if (ctrl && k === 'z' && !ev.shiftKey) return hecho(), deshacerUno();
+      if (ctrl && (k === 'y' || (k === 'z' && ev.shiftKey))) return hecho(), rehacerUno();
+      if (ctrl && k === 's') return hecho(), void guardar();
+      if (ctrl && k === 'd' && sel) return hecho(), duplicar(sel);
+      if ((k === 'delete' || k === 'supr') && sel) return hecho(), borrar(sel);
+      if (k === 'escape') return hecho(), seleccionar(null);
+      if (!sel) return;
+      if (k === 'm') return hecho(), modo('translate');
+      if (k === 'g') return hecho(), modo('rotate');
+      if (k === 'c') return hecho(), centrar(sel);
+    },
+    true,
+  );
 
   dibujar();
 
   return {
-    alCargar(el2) {
+    abrir,
+    reiniciar() {
+      if (actual) ctx.cargar(structuredClone(actual), false);
+    },
+    get actual() {
+      return actual;
+    },
+    alCargar(el2, arts) {
       elementos = el2 ?? [];
-      pendiente = null;
+      articulaciones = arts;
+      if (sel && !claves().includes(sel)) sel = null;
+      colocarProxy();
+      // los deslizadores de las articulaciones dependen de lo cargado
+      if (sel?.[0] === 'm' && !document.activeElement?.closest('#ed-props')) dibujarPropiedades();
+    },
+    alArticulaciones(valores) {
+      for (const v of valores) {
+        const d = deslizadores.get(v.nombre);
+        if (!d || document.activeElement === d.rango || document.activeElement === d.num) continue;
+        const x = v.q * (d.giro ? 1 / GRADO : 1);
+        d.rango.value = String(x);
+        d.num.value = String(Math.round(x * 10) / 10);
+      }
+    },
+    reasignar(original, nuevo) {
+      if (!actual) return;
+      historia();
+      const mapa = { ...(actual.ros?.remap ?? {}) };
+      if (!nuevo || nuevo === original) delete mapa[original];
+      else mapa[original] = nuevo;
+      if (Object.keys(mapa).length) actual.ros = { ...(actual.ros ?? {}), remap: mapa };
+      else delete actual.ros;
+      ctx.remap(mapa);
+      mostrar(nuevo && nuevo !== original ? `${original} → ${nuevo} (guarda el escenario para conservarlo)` : `${original}: con su nombre original`);
+      dibujar();
     },
     trasMallas() {
       const mallas = ctx.mallas();
-      // arrastre en curso: las mallas del elemento siguen al manipulador (la simulación se cambia al soltar)
-      if (inicioArrastre && sel) {
-        proxy.updateMatrixWorld(true);
-        delta.copy(proxy.matrixWorld).multiply(inicioArrastre.clone().invert());
-        mallas.forEach((m, i) => elementos[i] === sel && m.matrix.premultiply(delta));
-      } else if (pendiente) {
-        const p = pendiente;
-        mallas.forEach((m, i) => elementos[i] === p.clave && m.matrix.premultiply(p.delta));
-      }
-      // recuadro de lo seleccionado
       recuadro.visible = false;
       if (!sel) return;
       caja.makeEmpty();

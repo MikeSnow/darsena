@@ -33,6 +33,39 @@ export class RosBridge {
   private tokens = new Map<string, unknown>();
   private entity = 1;
   private queue: Promise<unknown> = Promise.resolve();
+  /** Reasignación de topics (remapping): nombre en la simulación → nombre en ROS. */
+  private remapeo = new Map<string, string>();
+  /** Suscripciones hechas, por su nombre original: se declaran de nuevo con el nombre reasignado. */
+  private suscripciones: { original: string; declarados: Set<string>; declarar: (topic: string) => Promise<void> }[] = [];
+
+  /** Nombre en ROS de un topic de la simulación (tras la reasignación). */
+  nombre(topic: string): string {
+    return this.remapeo.get(topic) ?? topic;
+  }
+
+  /**
+   * Cambia la reasignación de topics: lo que se publica sale ya con el nombre nuevo, y lo que se escucha se suscribe
+   * también al nombre nuevo (los mensajes del nombre antiguo dejan de contar).
+   */
+  async reasignar(mapa: Record<string, string> = {}) {
+    this.remapeo = new Map(Object.entries(mapa).filter(([a, b]) => a && b && a !== b));
+    for (const s of this.suscripciones) {
+      const n = this.nombre(s.original);
+      if (!s.declarados.has(n)) {
+        s.declarados.add(n);
+        await s.declarar(n);
+      }
+    }
+  }
+
+  /** Registra una suscripción: el manejador solo atiende los mensajes del nombre vigente. */
+  private async suscribir(original: string, declarar: (topic: string, vigente: () => boolean) => Promise<void>) {
+    const s = { original, declarados: new Set<string>(), declarar: (t: string) => declarar(t, () => this.nombre(original) === t) };
+    this.suscripciones.push(s);
+    const n = this.nombre(original);
+    s.declarados.add(n);
+    await s.declarar(n);
+  }
 
   constructor(private readonly o: BridgeOptions) {
     this.hashes = new TypeHashes(o.hashes);
@@ -94,6 +127,7 @@ export class RosBridge {
    */
   publish(topic: string, type: string, payload: Uint8Array, stampNs: bigint): Promise<boolean> {
     if (!this.session) return Promise.resolve(false);
+    topic = this.nombre(topic);
     const hash = this.hashes.get(type);
     if (!hash) {
       this.pending.add(type);
@@ -117,33 +151,41 @@ export class RosBridge {
    * Suscripción a la velocidad (p. ej. /cmd_vel), sea geometry_msgs/Twist o TwistStamped
    * (Nav2 usa una u otra según la versión y `enable_stamped_cmd_vel`). Acepta cualquier hash del tipo.
    */
-  async onTwist(topic: string, cb: (t: ReturnType<typeof decodeTwist>) => void) {
+  async onTwist(original: string, cb: (t: ReturnType<typeof decodeTwist>) => void) {
     if (!this.session) return;
-    const base = `${this.domain}/${topic.replace(/^\/+/, '')}`;
-    await this.session.declareSubscriber(`${base}/${TYPES.Twist}/*`, {
-      handler: (s) => {
-        this.stats.received++;
-        cb(decodeTwist(s.payload().toBytes()));
-      },
+    await this.suscribir(original, async (topic, vigente) => {
+      if (!this.session) return;
+      const base = `${this.domain}/${topic.replace(/^\/+/, '')}`;
+      await this.session.declareSubscriber(`${base}/${TYPES.Twist}/*`, {
+        handler: (s) => {
+          if (!vigente()) return;
+          this.stats.received++;
+          cb(decodeTwist(s.payload().toBytes()));
+        },
+      });
+      await this.session.declareSubscriber(`${base}/${TYPES.TwistStamped}/*`, {
+        handler: (s) => {
+          if (!vigente()) return;
+          this.stats.received++;
+          cb(decodeTwistStamped(s.payload().toBytes()));
+        },
+      });
+      const hash = this.hashes.get(TYPES.Twist);
+      if (hash) await this.announce('MS', topic, TYPES.Twist, hash);
     });
-    await this.session.declareSubscriber(`${base}/${TYPES.TwistStamped}/*`, {
-      handler: (s) => {
-        this.stats.received++;
-        cb(decodeTwistStamped(s.payload().toBytes()));
-      },
-    });
-    const hash = this.hashes.get(TYPES.Twist);
-    if (hash) await this.announce('MS', topic, TYPES.Twist, hash);
   }
 
   /** Suscripción genérica a un topic de un tipo (cualquier hash): recibe el CDR en bruto. */
-  async subscribe(topic: string, type: string, cb: (cdr: Uint8Array) => void) {
+  async subscribe(original: string, type: string, cb: (cdr: Uint8Array) => void) {
     if (!this.session) return;
-    await this.session.declareSubscriber(`${this.domain}/${topic.replace(/^\/+/, '')}/${type}/*`, {
-      handler: (s) => {
-        this.stats.received++;
-        cb(s.payload().toBytes());
-      },
+    await this.suscribir(original, async (topic, vigente) => {
+      await this.session?.declareSubscriber(`${this.domain}/${topic.replace(/^\/+/, '')}/${type}/*`, {
+        handler: (s) => {
+          if (!vigente()) return;
+          this.stats.received++;
+          cb(s.payload().toBytes());
+        },
+      });
     });
   }
 

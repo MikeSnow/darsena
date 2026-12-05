@@ -30,6 +30,14 @@ npm run gemelo     # ajusta la mesa a un robot con sus ensayos (o a uno simulado
 **Aprendizaje por refuerzo** (Python en Windows, sin ROS): `npm run build:gym` y, con el entorno de `ejemplos/rl/requirements.txt`, `ejemplos/rl/entrenar.py` (PPO con 8 entornos en paralelo) y `ejemplos/rl/evaluar.py` (la política incluida acopla el 92 % de 100 mundos aleatorizados nuevos). El entorno es `ejemplos/rl/darsena_gym.py`: Gymnasium, y un `VecEnv` para Stable-Baselines3.
 `npm run headless -- --escena brazo --modo real|lockstep|rapido [--periodo 0.001] [--dt 0.001] [--js-hz 1000] [--velocidad 1] [--duracion 60] [--informe f.json] [--sin-ros] [--eco]`
 
+**La página**, como un editor 3D:
+- **Abrir** (arriba): escenario nuevo (también uno de 100 × 100 m), un ejemplo o un escenario guardado. Todo se puede editar y guardar en `escenarios/`; ⏸ pausa (también <kbd>Espacio</kbd>) y ⟲ vuelve al instante 0.
+- **Vista**: clic para seleccionar lo añadido; <kbd>M</kbd> mover, <kbd>G</kbd> girar, <kbd>Supr</kbd> borrar. Mover no recompila: la simulación sigue al manipulador sin retardo.
+- **Izquierda**: el árbol de la escena (🌍 da el mundo: tamaño del suelo, gravedad, criterio de éxito) y «Añadir» (objetos, modelos, sensores; un URDF propio soltándolo en la vista o desde el topic `/robot_description`).
+- **Derecha**: propiedades. En un brazo, un deslizador por articulación y «Guardar como postura inicial».
+- **Abajo**: «Sensores» (lo que mide cada uno, con su topic y frecuencia), «ROS 2 · topics» (lo que entra y qué mueve, con un `ros2 topic pub` de ejemplo; lo que sale; el nombre de cada topic se cambia escribiéndolo encima), tiempo, depuración, grabar (CSV, MCAP, vídeo) y, solo en el laboratorio RPO, fallos.
+- **Exportar**: el escenario (JSON), el modelo de MuJoCo con sus mallas (.zip) o un vídeo de la vista (WebM).
+
 **Reloj** (selector «Reloj» en la página, `--modo` sin interfaz):
 - **Tiempo real**: un paso en cada instante de pared. Windows solo despierta un hilo dormido cada ~15,6 ms, así que el último tramo se espera cediendo el turno sin dormir: preciso, pero ocupa un núcleo. El modo **eco** duerme siempre (menos CPU, más jitter).
 - **Lockstep**: cada periodo de control la simulación espera un mando de ROS (`/cmd_vel`, `/joint_commands`, `/caza/valvulas` o `/caza/rueda`). Va tan rápido como el controlador, y dos ejecuciones dan la misma huella. Si un mando tarda, se reenvían los mensajes de esa frontera con el mismo sello.

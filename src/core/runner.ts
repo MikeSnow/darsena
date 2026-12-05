@@ -218,6 +218,16 @@ export class SimRunner {
       if (x.w) sim.qvel.set(x.w, j.dof + 3);
     }
     if (c.inicial?.length) sim.forward();
+    // postura dada en el escenario (el editor la guarda al mover las articulaciones): tras el keyframe
+    if (Object.keys(c.posturasColocadas ?? {}).length) {
+      for (const [j, q] of Object.entries(c.posturasColocadas!))
+        if (sim.joints.has(j)) {
+          sim.qpos[sim.joints.get(j)!.qpos] = q;
+          const a = sim.actuadorDe.get(j) ?? (sim.actuators.has(j) ? j : null);
+          if (a) sim.setCtrl(a, q);
+        }
+      sim.forward();
+    }
     const rng = new Rng(seed);
     const imu = sim.sensors.has('giro') ? new Imu({ gyro: 'giro', accel: 'acel', rate: 200, ...MEMS_IMU }, rng) : null;
     const lidar = sim.sites.has('lidar')
@@ -516,8 +526,67 @@ export class SimRunner {
     };
   }
 
+  /**
+   * Lo que se ha publicado, por topic (para el panel de la página): tipo, mensajes y bytes, e instantes del último
+   * segundo simulado (su frecuencia).
+   */
+  readonly monitor = new Map<string, { tipo: string; n: number; bytes: number; t: number[] }>();
+
+  /** Frecuencia [Hz, tiempo simulado] y tamaño medio de cada topic publicado. */
+  resumenTopics(): { nombre: string; tipo: string; hz: number; bytes: number; n: number }[] {
+    const ahora = this.sim.time;
+    return [...this.monitor].map(([nombre, m]) => {
+      while (m.t.length && m.t[0] < ahora - 1) m.t.shift();
+      return { nombre, tipo: m.tipo, hz: m.t.length, bytes: m.n ? Math.round(m.bytes / m.n) : 0, n: m.n };
+    });
+  }
+
+  /**
+   * Lo que la simulación escucha de ROS en esta escena: el topic, su tipo y qué mueve (solo lo que aplica: /cmd_vel
+   * si hay un vehículo, /joint_commands si hay articulaciones con actuador…).
+   */
+  entradas(): { nombre: string; tipo: string; para: string }[] {
+    const out: { nombre: string; tipo: string; para: string }[] = [];
+    const v = this.vehicle;
+    if (v) out.push({ nombre: '/cmd_vel', tipo: 'geometry_msgs/msg/Twist', para: this.dron ? 'velocidad del dron' : 'mueve el robot: linear.x (avance), angular.z (giro)' + (this.construida.diferencial ? '' : '; linear.y/z en los que pueden') });
+    if (this.jointNames.length) {
+      out.push({ nombre: '/joint_commands', tipo: 'sensor_msgs/msg/JointState', para: `consigna de posición de las articulaciones (${this.jointNames.length}: ${this.jointNames.slice(0, 3).join(', ')}${this.jointNames.length > 3 ? '…' : ''}), como topic_based_ros2_control` });
+      out.push({ nombre: '/darsena/trayectoria', tipo: 'trajectory_msgs/msg/JointTrajectory', para: 'trayectoria articular (se interpola en tiempo simulado)' });
+    }
+    for (const l of this.labs) {
+      out.push({ nombre: `${l.ns}/caza/valvulas`, tipo: 'std_msgs/msg/UInt16', para: 'válvulas del caza (máscara de 8 bits)' });
+      out.push({ nombre: `${l.ns}/caza/rueda`, tipo: 'std_msgs/msg/Float32', para: 'par de la rueda de reacción [N·m]' });
+      out.push({ nombre: `${l.ns}/caza/impulso`, tipo: 'geometry_msgs/msg/Vector3', para: 'impulso Δv en el marco del caza [m/s]' });
+      if (l.espacio) out.push({ nombre: `${l.ns}/caza/magnetopar`, tipo: 'geometry_msgs/msg/Vector3', para: 'dipolo de los magnetopares [A·m²]' });
+    }
+    if (this.dron) out.push({ nombre: '/crazyflie/objetivo', tipo: 'geometry_msgs/msg/PoseStamped', para: 'consigna de posición y guiñada del Crazyflie' });
+    if (this.cubesat) {
+      out.push({ nombre: '/cubesat/magnetopar', tipo: 'geometry_msgs/msg/Vector3', para: 'dipolo de los magnetopares [A·m²]' });
+      out.push({ nombre: '/cubesat/ruedas', tipo: 'geometry_msgs/msg/Vector3', para: 'par de las ruedas de reacción [N·m]' });
+    }
+    if (this.servicio) {
+      out.push({ nombre: '/servicio/velocidad_efector', tipo: 'geometry_msgs/msg/Twist', para: 'velocidad del efector del brazo, en la base' });
+      out.push({ nombre: '/servicio/capturar', tipo: 'std_msgs/msg/Bool', para: 'cierra el pestillo del efector' });
+    }
+    if (this.labs.length) out.push({ nombre: '/darsena/fallo', tipo: 'std_msgs/msg/String', para: 'inyecta un fallo («en 30 valvula 2 abierta»)' });
+    return out;
+  }
+
+  /** Los fallos que se pueden inyectar en esta escena (solo los laboratorios RPO tienen válvulas, rueda y sensores de espacio). */
+  fallosAplicables(): { valvulas: number; rueda: boolean; sensores: string[] } | null {
+    const l = this.lab;
+    if (!l) return null;
+    return { valvulas: 8, rueda: true, sensores: ['imu', 'camara', 'tof', ...(l.espacio ? ['star_tracker', 'sol', 'magnetometro', 'gnss'] : [])] };
+  }
+
   private publish(topic: string, type: string, payload: Uint8Array, t: number) {
     this.escucha?.(topic, type, payload);
+    let m = this.monitor.get(topic);
+    if (!m) this.monitor.set(topic, (m = { tipo: type, n: 0, bytes: 0, t: [] }));
+    m.n++;
+    m.bytes += payload.length;
+    m.t.push(t);
+    if (m.t.length > 2000) m.t.splice(0, 1000);
     if (this.ros) void this.ros.publish(topic, type, payload, ns(t));
     if (this.lock && this.sim.time + 1e-12 >= this.lock.siguiente) this.frontera.push({ topic, type, payload, t });
   }

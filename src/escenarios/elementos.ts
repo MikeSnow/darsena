@@ -15,7 +15,7 @@ function elementosDeGeoms(r: SimRunner, e: EscenarioV2): (string | null)[] {
   const clave = new Map<string, string>();
   (r.construida.raices ?? []).forEach((n, i) => n && clave.set(n, `m${i}`));
   r.construida.montajes.filter((x) => x.site.startsWith('sensor_') || x.site === 'rgbd').forEach((x, i) => clave.set(`soporte_${x.site}`, `s${i}`));
-  const objetos = e.mundo.tipo !== 'predefinido' ? (e.mundo.objetos ?? []) : [];
+  const objetos = e.mundo.objetos ?? [];
   objetos.forEach((o, i) => clave.set(`${o.nombre ?? `objeto_${i}`}_cuerpo`, `o${i}`));
   const porNombreGeom = new Map(objetos.map((o, i) => [o.nombre ?? `objeto_${i}`, `o${i}`]));
   const prefijos = (e.modelos ?? []).map((x, i) => [x.prefijo, `m${i}`] as const).filter(([p]) => !!p) as [string, string][];

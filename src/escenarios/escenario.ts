@@ -33,7 +33,7 @@ export interface Primitiva {
 
 export type Mundo =
   /** Una escena generada por código (src/core/escenas.ts), tal cual. */
-  | { tipo: 'predefinido'; escena: string }
+  | { tipo: 'predefinido'; escena: string; objetos?: Primitiva[] }
   | { tipo: 'terrestre'; gravedad?: number; suelo?: { tamano?: [number, number]; color?: [number, number, number, number] }; objetos?: Primitiva[]; paso?: number; integrador?: Integrador }
   /** Sin gravedad local ni suelo; luz del Sol (dirección en el mundo). */
   | { tipo: 'espacio'; sol?: [number, number, number]; objetos?: Primitiva[]; paso?: number; integrador?: Integrador };
@@ -91,7 +91,23 @@ export interface EscenarioV2 {
   duracion?: number;
   /** Sin criterio: basta con que corra sin errores ni valores no finitos. */
   exito?: Exito;
+  /**
+   * ROS: reasignación de topics (como el remapping de ROS: «/cmd_vel» → «/robot1/cmd_vel»). Vale para lo que la
+   * simulación publica y para lo que escucha.
+   */
+  ros?: { remap?: Record<string, string> };
+  /** Tarea de demostración que corre dentro de la simulación (también en la página): ver src/core/tareas.ts. */
+  tarea?: Tarea;
+  /** Vista inicial de la cámara de la página: desde dónde y hacia dónde mira [m]. */
+  vista?: { desde: [number, number, number]; hacia: [number, number, number] };
 }
+
+/** Tareas de demostración (src/core/tareas.ts). */
+export type Tarea =
+  /** Un brazo con pinza mueve piezas: cada movimiento, de un punto a otro (centro de la pieza, en el mundo). */
+  | { tipo: 'recoger'; movimientos: { de: [number, number, number]; a: [number, number, number] }[]; alturaPaso?: number; velocidad?: number }
+  /** Drones en cola: recorren la misma ruta cerrada uno detrás de otro, separados `separacion` segundos. */
+  | { tipo: 'cola'; ruta: [number, number, number][]; velocidad?: number; separacion?: number; vueltas?: number };
 
 /** Escenario v1 (hito 10: «escena» por nombre) → v2. */
 export function aV2(e: Escenario | EscenarioV2): EscenarioV2 {
@@ -138,18 +154,16 @@ export function validarEscenario(x: unknown, opciones: { modelos?: string[]; sen
   if (!m || typeof m !== 'object') err.push('mundo: falta ({ "tipo": "terrestre" }, { "tipo": "espacio" } o { "tipo": "predefinido", "escena": … })');
   else if (m.tipo === 'predefinido') {
     if (!SCENES[m.escena as string]) err.push(`mundo.escena: «${String(m.escena)}» no existe (hay: ${Object.keys(SCENES).join(', ')})`);
+    validarObjetos(m.objetos, err);
   } else if (m.tipo === 'terrestre' || m.tipo === 'espacio') {
     if (m.gravedad !== undefined && !esNum(m.gravedad)) err.push('mundo.gravedad: un número (m/s²)');
     if (m.integrador !== undefined && !['implicitfast', 'RK4', 'Euler', 'implicit'].includes(m.integrador as string)) err.push('mundo.integrador: implicitfast, RK4, Euler o implicit');
     // en el espacio, sin contactos, se puede ir con pasos más largos (actitud de un satélite: 20 ms)
     const pasoMax = m.tipo === 'espacio' ? 0.05 : 0.01;
     if (m.paso !== undefined && !(esNum(m.paso) && (m.paso as number) > 0 && (m.paso as number) <= pasoMax)) err.push(`mundo.paso: entre 0 y ${String(pasoMax).replace('.', ',')} s`);
-    ((m.objetos as unknown[]) ?? []).forEach((p, i) => {
-      const q = p as Record<string, unknown>;
-      if (!['box', 'sphere', 'cylinder', 'capsule'].includes(q.tipo as string)) err.push(`mundo.objetos[${i}].tipo: box, sphere, cylinder o capsule`);
-      if (!Array.isArray(q.tamano) || !q.tamano.every(esNum) || !q.tamano.every((v: number) => v > 0)) err.push(`mundo.objetos[${i}].tamano: números positivos`);
-      if (!esVec(q.pos, 3)) err.push(`mundo.objetos[${i}].pos: tres números [x, y, z]`);
-    });
+    validarObjetos(m.objetos, err);
+    const su = m.suelo as { tamano?: unknown } | undefined;
+    if (su?.tamano !== undefined && !(esVec(su.tamano, 2) && (su.tamano as number[]).every((v) => v > 0))) err.push('mundo.suelo.tamano: dos números positivos [x, y] (m)');
   } else err.push(`mundo.tipo: «${String(m.tipo)}» no vale (terrestre, espacio o predefinido)`);
   ((o.modelos as unknown[]) ?? []).forEach((p, i) => {
     const q = p as Record<string, unknown>;
@@ -157,6 +171,7 @@ export function validarEscenario(x: unknown, opciones: { modelos?: string[]; sen
     else if (opciones.modelos && !opciones.modelos.includes(q.id)) err.push(`modelos[${i}].id: «${q.id}» no está en la biblioteca`);
     if (q.pos !== undefined && !esVec(q.pos, 3)) err.push(`modelos[${i}].pos: tres números [x, y, z]`);
     if (q.rpy !== undefined && !esVec(q.rpy, 3)) err.push(`modelos[${i}].rpy: tres ángulos [rad]`);
+    if (q.postura !== undefined && !(q.postura && typeof q.postura === 'object' && Object.values(q.postura).every(esNum))) err.push(`modelos[${i}].postura: articulación → valor (rad o m)`);
   });
   const claves = ((o.modelos as Colocacion[]) ?? []).map((q) => `${q.id}|${q.prefijo ?? ''}`);
   if (new Set(claves).size < claves.length) err.push('modelos: dos ejemplares del mismo modelo necesitan prefijos distintos («prefijo»: "a_")');
@@ -197,11 +212,30 @@ export function validarEscenario(x: unknown, opciones: { modelos?: string[]; sen
     if (typeof q.prefijo !== 'string') err.push(`zonas[${i}].prefijo: falta`);
     if (!esVec(q.min, 3) || !esVec(q.max, 3)) err.push(`zonas[${i}]: min y max, tres números cada uno`);
   });
+  const ros = o.ros as { remap?: Record<string, unknown> } | undefined;
+  for (const [k, v] of Object.entries(ros?.remap ?? {})) if (!/^\/[A-Za-z0-9_/]+$/.test(k) || typeof v !== 'string' || !/^\/[A-Za-z0-9_/]+$/.test(v)) err.push(`ros.remap: «${k}» → «${String(v)}»: nombres de topic que empiecen por /`);
+  if (o.tarea !== undefined) {
+    const t = o.tarea as Record<string, unknown>;
+    if (t.tipo === 'recoger') {
+      if (!Array.isArray(t.movimientos) || !t.movimientos.length || !t.movimientos.every((x: Record<string, unknown>) => esVec(x?.de, 3) && esVec(x?.a, 3))) err.push('tarea.movimientos: lista de { de: [x, y, z], a: [x, y, z] }');
+    } else if (t.tipo === 'cola') {
+      if (!Array.isArray(t.ruta) || t.ruta.length < 2 || !t.ruta.every((x: unknown) => esVec(x, 3))) err.push('tarea.ruta: al menos dos puntos [x, y, z]');
+    } else err.push('tarea.tipo: recoger o cola');
+  }
   if (o.exito !== undefined && 'enZona' in (o.exito as object)) {
     const z = (o.exito as { enZona: { zona: string } }).enZona;
     if (!((o.zonas as Zona[]) ?? []).some((x) => x.nombre === z.zona)) err.push(`exito.enZona.zona: «${z.zona}» no está en zonas`);
   }
   return err;
+}
+
+function validarObjetos(objetos: unknown, err: string[]) {
+  ((objetos as unknown[]) ?? []).forEach((p, i) => {
+    const q = p as Record<string, unknown>;
+    if (!['box', 'sphere', 'cylinder', 'capsule'].includes(q.tipo as string)) err.push(`mundo.objetos[${i}].tipo: box, sphere, cylinder o capsule`);
+    if (!Array.isArray(q.tamano) || !q.tamano.every(esNum) || !q.tamano.every((v: number) => v > 0)) err.push(`mundo.objetos[${i}].tamano: números positivos`);
+    if (!esVec(q.pos, 3)) err.push(`mundo.objetos[${i}].pos: tres números [x, y, z]`);
+  });
 }
 
 // ---------------------------------------------------------------- construcción
@@ -244,6 +278,8 @@ export interface EscenaConstruida {
   politica?: string;
   /** Cuerpo raíz de cada modelo colocado (prefijo + raíz de su ficha), en el orden del escenario: para el editor. */
   raices?: string[];
+  /** Postura inicial dada en el escenario para cada ejemplar (articulación con prefijo → valor): tras el keyframe. */
+  posturasColocadas?: Record<string, number>;
   /** Articulaciones con el nombre del driver real (fichas de los modelos, ver Ficha.alias). */
   alias?: NonNullable<Ficha['alias']>;
 }
@@ -282,6 +318,7 @@ export async function construirEscena(def: string | EscenarioV2, l: Lector = lec
   if (m.tipo === 'predefinido') {
     // la escena del código tal cual (misma huella) y, si hay, los modelos y sensores encima
     let xml = SCENES[m.escena]();
+    if (m.objetos?.length) xml = xml.replace(/<\/worldbody>/, `    ${primitivas(m.objetos)}\n  </worldbody>`);
     if (!modelos.length && !extra.montajes.length) return { xml, montajes: [], base: m.escena, keyframe: false, conModelos: false, inicial: e.inicial, zonas: e.zonas, imperfecciones: e.imperfecciones };
     const c = modelos.length ? await escenaConModelos(modelos, '', '', l) : null;
     const assets = c ? /<asset>([\s\S]*?)<\/asset>/.exec(c.xml)![1] : '';
@@ -294,8 +331,9 @@ export async function construirEscena(def: string | EscenarioV2, l: Lector = lec
     const alias = Object.assign({}, ...(c?.modelos ?? []).map((x) => x.ficha.alias ?? {}));
     const posturas = Object.assign({}, ...(c?.modelos ?? []).map((x) => x.ficha.postura ?? {}));
     const contactos = c ? unirContactos(c.modelos, modelos) : undefined;
+    const posturasColocadas = posturasDe(modelos);
     const raices = modelos.map((x) => (x.prefijo ?? '') + (c?.modelos.find((y) => y.ficha.id === x.id)?.raiz ?? ''));
-    return { xml, archivos: c?.archivos, montajes, base: m.escena, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas, imperfecciones: e.imperfecciones, contactos, raices };
+    return { xml, archivos: c?.archivos, montajes, base: m.escena, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas, imperfecciones: e.imperfecciones, contactos, raices, posturasColocadas };
   }
   const espacio = m.tipo === 'espacio';
   const g = espacio ? 0 : (m.gravedad ?? 9.81);
@@ -324,7 +362,14 @@ export async function construirEscena(def: string | EscenarioV2, l: Lector = lec
   const raices = modelos.map((x) => (x.prefijo ?? '') + (c.modelos.find((y) => y.ficha.id === x.id)?.raiz ?? ''));
   const conPolitica = c.modelos.find((x) => x.ficha.politica);
   const politica = conPolitica ? `modelos/${conPolitica.ficha.id}/${conPolitica.ficha.politica}` : undefined;
-  return { xml, archivos: c.archivos, montajes, base: null, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas, diferencial, imperfecciones: e.imperfecciones, contactos, raices, politica };
+  return { xml, archivos: c.archivos, montajes, base: null, keyframe: modelos.length > 0, conModelos: modelos.length > 0, inicial: e.inicial, alias, zonas: e.zonas, posturas, diferencial, imperfecciones: e.imperfecciones, contactos, raices, politica, posturasColocadas: posturasDe(modelos) };
+}
+
+/** Posturas iniciales dadas en el escenario (Colocacion.postura), con el prefijo de cada ejemplar. */
+function posturasDe(modelos: Colocacion[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const m of modelos) for (const [j, q] of Object.entries(m.postura ?? {})) out[(m.prefijo ?? '') + j] = q;
+  return out;
 }
 
 /** Ajustes de contacto de las fichas, por tipo (los patrones son trozos del nombre del cuerpo: valen con prefijo). */

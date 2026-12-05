@@ -3,11 +3,15 @@ import { iniciarEditor, type Editor } from './view/editor';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { FromWorker, ToWorker } from './worker';
+import type { EscenarioV2 } from './escenarios/escenario';
 import { drawPixels } from './view/camera';
 import { geomMesh } from './view/meshes';
 import { CapasVista } from './view/depuracion';
+import { actualizarSensores, actualizarTopics, prepararFallos, vaciarSensores } from './view/paneles';
+import { zip } from './view/zip';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const parametros = new URLSearchParams(location.search);
 const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
 const send = (m: ToWorker) => worker.postMessage(m);
 worker.onerror = (e) => {
@@ -15,13 +19,28 @@ worker.onerror = (e) => {
   $('ros').textContent = `error en el simulador: ${e.message}`;
 };
 
+/** Ejemplos: las escenas predefinidas (src/core/escenas.ts). */
+const EJEMPLOS: [string, string][] = [
+  ['diferencial', 'Robot diferencial con lidar'],
+  ['diferencial_3d', 'Robot diferencial con lidar 3D y cámara RGB-D'],
+  ['ackermann', 'Coche Ackermann 1:10'],
+  ['dron', 'Cuadricóptero'],
+  ['brazo', 'Brazo de 6 GDL con pinza (URDF)'],
+  ['brazo_mallas', 'Brazo de 6 GDL con colisiones de mallas STL'],
+  ['mesa_rpo', 'Laboratorio RPO: mesa de aire'],
+  ['orbita_rpo', 'Laboratorio RPO: órbita (Hill)'],
+  ['orbita_dos', 'Laboratorio RPO: dos cazas, una estación (Hill)'],
+  ['orbita_real', 'Laboratorio RPO: órbita real (J2, arrastre, Sol, sensores)'],
+  ['cuadrupedo', 'Cuadrúpedo (rendimiento)'],
+];
+
 // ---------- escena 3D (z arriba, como MuJoCo y ROS)
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
-const renderer = new THREE.WebGLRenderer({ antialias: true, canvas: $('vista') as HTMLCanvasElement, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ antialias: true, canvas: $('vista') as HTMLCanvasElement, powerPreference: 'high-performance', preserveDrawingBuffer: false });
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x070d1c);
-const camera = new THREE.PerspectiveCamera(55, 1, 0.01, 200);
+const camera = new THREE.PerspectiveCamera(55, 1, 0.01, 2000);
 camera.position.set(-3, -4, 3.5);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(0, 0, 0.2);
@@ -31,6 +50,8 @@ sun.position.set(3, -2, 6);
 scene.add(sun);
 
 let meshes: THREE.Mesh[] = [];
+/** Rejilla de 1 m sobre el suelo (se ve la escala de un mundo grande). */
+let rejilla: THREE.GridHelper | null = null;
 // nube del lidar 3D (escena diferencial_3d)
 const nubeGeom = new THREE.BufferGeometry();
 const nubePts = new THREE.Points(nubeGeom, new THREE.PointsMaterial({ color: 0x22d3ee, size: 0.025 }));
@@ -40,7 +61,7 @@ scene.add(nubePts);
 const scanGeom = new THREE.BufferGeometry();
 const scanPts = new THREE.Points(scanGeom, new THREE.PointsMaterial({ color: 0xf59e0b, size: 0.04 }));
 scene.add(scanPts);
-// capas de depuración (hito 17): marcos, centros de masa, inercias y contactos
+// capas de depuración: marcos, centros de masa, inercias y contactos
 const capasVista = new CapasVista(scene);
 const capasIds = { marcos: 'dep-marcos', cdm: 'dep-cdm', inercias: 'dep-inercias', contactos: 'dep-contactos' } as const;
 const pedirCapas = () => send({ t: 'depuracion', capas: { marcos: $<HTMLInputElement>(capasIds.marcos).checked, cdm: $<HTMLInputElement>(capasIds.cdm).checked, inercias: $<HTMLInputElement>(capasIds.inercias).checked, contactos: $<HTMLInputElement>(capasIds.contactos).checked } });
@@ -55,6 +76,9 @@ let ultimaRgbd: Extract<FromWorker, { t: 'rgbd' }> | null = null;
 let nubeNueva = false;
 let robotPose: THREE.Matrix4 | null = null;
 let ultimoFrame: Extract<FromWorker, { t: 'frame' }> | null = null;
+/** Vista a la que ir en la próxima carga (al abrir un escenario; no al recargar en caliente ni al reiniciar). */
+let encuadre: EscenarioV2 | null = null;
+let primeraArticulacion: string | undefined;
 /** Manda una medida al servidor local (si lo hay), para leerla sin depurador conectado al navegador. */
 const informar = (datos: unknown) => void fetch('./api/informe', { method: 'POST', body: JSON.stringify(datos) }).catch(() => {});
 worker.onmessage = (e: MessageEvent<FromWorker>) => {
@@ -66,14 +90,32 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
       scene.add(mesh);
       return mesh;
     });
+    if (rejilla) scene.remove(rejilla);
+    rejilla = null;
+    const suelo = m.geoms.find((g) => g.type === 0 && !g.oculto);
+    if (suelo) {
+      const lado = 2 * Math.max(suelo.size[0] || 10, suelo.size[1] || 10);
+      rejilla = new THREE.GridHelper(lado, Math.min(400, Math.round(lado)), 0x334155, 0x1e293b);
+      rejilla.rotation.x = Math.PI / 2;
+      rejilla.position.z = 0.001;
+      rejilla.matrixAutoUpdate = true;
+      scene.add(rejilla);
+    }
     $('dt').textContent = `${(m.dt * 1000).toFixed(1)} ms`;
     // fuera el barrido del lidar de la escena anterior
     lastScan = null;
     scanPts.visible = false;
     nubePts.visible = false;
-    // en una recarga en caliente la vista se queda donde estaba
-    if (!m.traspaso) encuadrar(selEscena.value);
-    editor?.alCargar(m.elementos);
+    if (!m.traspaso) {
+      vaciarSensores();
+      $('rgbd-panel').hidden = true;
+      $('tarjeta-camara').hidden = true;
+      if (encuadre) encuadrar(encuadre);
+      encuadre = null;
+    }
+    primeraArticulacion = m.articulaciones[0]?.nombre;
+    prepararFallos(m.fallos, (texto) => send({ t: 'fallo', texto }));
+    editor?.alCargar(m.elementos, m.articulaciones);
   } else if (m.t === 'frame') {
     ultimoFrame = m;
     capasVista.dibujar(m.depuracion ?? null);
@@ -103,11 +145,17 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     $('ros').textContent = m.ros
       ? `conectado · ${m.ros.hashes} tipos conocidos · ${m.ros.sent} enviados · ${m.ros.received} recibidos${m.ros.pending.length ? ` · esperando hash de: ${m.ros.pending.map((p) => p.split('::')[3].replace(/_$/, '')).join(', ')}` : ''}`
       : 'sin conectar';
+  } else if (m.t === 'topics') {
+    actualizarSensores(m.vistas, m.salidas);
+    actualizarTopics(m.entradas, m.salidas, (original, nuevo) => (editor ? editor.reasignar(original, nuevo) : send({ t: 'remap', mapa: { [original]: nuevo } })), primeraArticulacion);
+    editor?.alArticulaciones(m.articulaciones);
   } else if (m.t === 'mcap') {
-    guardar(`darsena-${m.scene}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.mcap`, m.bytes, 'application/octet-stream');
+    guardar(`darsena-${m.scene}-${sello()}.mcap`, m.bytes, 'application/octet-stream');
     $('mcap-nota').textContent = `Grabado: ${m.resumen}`;
   } else if (m.t === 'csv') {
-    guardar(`darsena-${m.scene}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.csv`, m.text);
+    guardar(`darsena-${m.scene}-${sello()}.csv`, m.text);
+  } else if (m.t === 'mjcf') {
+    guardar(`darsena-${archivoDe(m.scene)}-mujoco.zip`, zip([['modelo.xml', m.xml], ...m.archivos]), 'application/zip');
   } else if (m.t === 'rgbd') {
     $('rgbd-panel').hidden = false;
     rgbdCtx.putImageData(new ImageData(m.rgba as unknown as Uint8ClampedArray<ArrayBuffer>, m.width, m.height), 0, 0);
@@ -118,13 +166,17 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     nubeGeom.computeBoundingSphere();
     nubeNueva = true;
   } else if (m.t === 'camera') {
+    $('tarjeta-camara').hidden = false;
     drawPixels(camCtx, m.width, m.height, m.pixels);
   } else if (m.t === 'bench') {
     $('bench').textContent = `${m.steps} pasos en ${m.ms.toFixed(0)} ms → ${Math.round(m.hz)} Hz`;
   } else if (m.t === 'error') {
     $('ros').textContent = `error: ${m.msg}`;
+    $('ed-estado').textContent = `error: ${m.msg.split('\n')[0]}`;
   }
 };
+const sello = () => new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+const archivoDe = (n: string) => n.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'escena';
 
 /** La nube del lidar 3D va en el marco del lidar: se coloca con la pose del robot (el lidar está 14 cm encima). */
 function updateNube() {
@@ -157,9 +209,18 @@ function updateScan() {
   scanPts.visible = true;
 }
 
-// ---------- teclado (WASD / flechas) para el robot diferencial
+// ---------- teclado (WASD / flechas) para los vehículos; espacio: pausa
 const keys = new Set<string>();
-window.addEventListener('keydown', (e: KeyboardEvent) => keys.add(e.key.toLowerCase()));
+const enCampo = (ev: KeyboardEvent) => ['INPUT', 'SELECT', 'TEXTAREA'].includes((ev.target as HTMLElement).tagName);
+window.addEventListener('keydown', (e: KeyboardEvent) => {
+  if (enCampo(e)) return;
+  if (e.key === ' ') {
+    e.preventDefault();
+    pausar(!pausado);
+    return;
+  }
+  keys.add(e.key.toLowerCase());
+});
 window.addEventListener('keyup', (e: KeyboardEvent) => keys.delete(e.key.toLowerCase()));
 let lastTwist = '';
 function teleop() {
@@ -176,21 +237,41 @@ function teleop() {
   }
 }
 
-// ---------- interfaz
-$<HTMLSelectElement>('escena').onchange = (e) => send({ t: 'load', scene: (e.target as HTMLSelectElement).value, seed: 1 });
-$<HTMLInputElement>('velocidad').oninput = (e) => send({ t: 'speed', speed: Number((e.target as HTMLInputElement).value), paused: false });
+// ---------- barra: pausa, reiniciar, exportar
+let pausado = false;
+const velocidad = () => Number($<HTMLInputElement>('velocidad').value);
+function pausar(si: boolean) {
+  pausado = si;
+  send({ t: 'speed', speed: velocidad(), paused: si });
+  $('play').textContent = si ? '▶' : '⏸';
+  $('play').classList.toggle('activo', si);
+}
+$('play').onclick = () => pausar(!pausado);
+/** Escena actual sin editor (sin servidor local): una escena predefinida por su nombre. */
+let escenaSinEditor = 'diferencial';
+$('reiniciar').onclick = () => (editor ? editor.reiniciar() : send({ t: 'load', scene: escenaSinEditor, seed: 1 }));
+$<HTMLInputElement>('velocidad').oninput = () => {
+  $('velocidad-txt').textContent = `${velocidad()}×`;
+  send({ t: 'speed', speed: velocidad(), paused: pausado });
+};
+$<HTMLSelectElement>('exportar').onchange = (e) => {
+  const sel = e.target as HTMLSelectElement;
+  const v = sel.value;
+  sel.value = '';
+  if (v === 'json') {
+    const esc = editor?.actual ?? { version: 2, nombre: escenaSinEditor, categoria: 'terrestre', mundo: { tipo: 'predefinido', escena: escenaSinEditor } };
+    guardar(`${archivoDe(esc.nombre)}.json`, JSON.stringify(esc, null, 1), 'application/json');
+  } else if (v === 'mjcf') send({ t: 'exportar' });
+  else if (v === 'video') void grabarVideo();
+};
 $<HTMLSelectElement>('reloj').onchange = (e) => {
   const v = (e.target as HTMLSelectElement).value;
   send({ t: 'reloj', modo: v === 'eco' ? 'real' : (v as 'real' | 'lockstep' | 'rapido'), eco: v === 'eco', periodo: 0.002 });
   $('lockstep-nota').hidden = v !== 'lockstep';
 };
-const pedirRgbd = () => send({ t: 'rgbd', vista: $<HTMLSelectElement>('rgbd-vista').value as 'color' | 'profundidad' | 'etiquetas', medir: new URLSearchParams(location.search).get('medir') === 'rgbd' });
+const pedirRgbd = () => send({ t: 'rgbd', vista: $<HTMLSelectElement>('rgbd-vista').value as 'color' | 'profundidad' | 'etiquetas', medir: parametros.get('medir') === 'rgbd' });
 $<HTMLSelectElement>('rgbd-vista').onchange = pedirRgbd;
 pedirRgbd();
-$('fallo-btn').onclick = () => {
-  const texto = $<HTMLInputElement>('fallo').value.trim();
-  if (texto) send({ t: 'fallo', texto });
-};
 $('bench-btn').onclick = () => send({ t: 'bench', steps: 20000 });
 let grabando = false;
 let grabandoMcap = false;
@@ -205,17 +286,57 @@ $('grabar-btn').onclick = () => {
   $('grabar-btn').textContent = grabando ? '■ Parar y descargar CSV' : '● Grabar datos (CSV)';
 };
 
+// ---------- vídeo de la vista (MediaRecorder sobre el lienzo)
+let grabadora: MediaRecorder | null = null;
+/**
+ * Graba la vista a 30 fps en WebM. Sin `segundos`, hasta que se pulse otra vez; con `subir`, al terminar se manda al
+ * servidor local (videos/<nombre>.webm) en vez de descargarse.
+ */
+async function grabarVideo(segundos?: number, subir?: string) {
+  if (grabadora) {
+    grabadora.stop();
+    return;
+  }
+  const flujo = renderer.domElement.captureStream(30);
+  const tipo = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t)) ?? 'video/webm';
+  const g = new MediaRecorder(flujo, { mimeType: tipo, videoBitsPerSecond: 8_000_000 });
+  const trozos: Blob[] = [];
+  g.ondataavailable = (e) => e.data.size && trozos.push(e.data);
+  const fin = new Promise<void>((ok) => (g.onstop = () => ok()));
+  g.start(1000);
+  grabadora = g;
+  const t0 = performance.now();
+  const aviso = $('grabando');
+  aviso.hidden = false;
+  const reloj = setInterval(() => (aviso.textContent = `● grabando ${((performance.now() - t0) / 1000).toFixed(0)} s (Exportar → Vídeo para parar)`), 500);
+  $('video-btn').textContent = '■ Parar y guardar el vídeo';
+  if (segundos) setTimeout(() => g.state !== 'inactive' && g.stop(), segundos * 1000);
+  await fin;
+  clearInterval(reloj);
+  aviso.hidden = true;
+  grabadora = null;
+  $('video-btn').textContent = '● Grabar vídeo de la vista (WebM)';
+  const blob = new Blob(trozos, { type: 'video/webm' });
+  if (subir) {
+    const r = await fetch(`./api/video?nombre=${encodeURIComponent(subir)}`, { method: 'POST', body: blob }).catch(() => null);
+    informar({ medida: 'video', nombre: subir, bytes: blob.size, ok: !!r?.ok, segundos: (performance.now() - t0) / 1000 });
+  } else guardar(`darsena-${archivoDe(editor?.actual?.nombre ?? escenaSinEditor)}-${sello()}.webm`, new Uint8Array(await blob.arrayBuffer()), 'video/webm');
+}
+$('video-btn').onclick = () => void grabarVideo();
+
 /** Descarga un fichero; dentro de la app Android de Próxima usa su puente (los WebView no descargan blobs). */
 function guardar(nombre: string, texto: string | Uint8Array, tipo = 'text/csv') {
   type Puente = { saveText(n: string, m: string, t: string): void };
   const w = window as unknown as { ProximaAndroid?: Puente; parent: { ProximaAndroid?: Puente } };
-  const puente = w.ProximaAndroid ?? (() => {
-    try {
-      return w.parent.ProximaAndroid;
-    } catch {
-      return undefined;
-    }
-  })();
+  const puente =
+    w.ProximaAndroid ??
+    (() => {
+      try {
+        return w.parent.ProximaAndroid;
+      } catch {
+        return undefined;
+      }
+    })();
   if (puente && typeof texto === 'string') return puente.saveText(nombre, tipo, texto);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([texto as BlobPart], { type: tipo }));
@@ -247,7 +368,7 @@ $('local-puente-btn').onclick = async () => {
 void local();
 
 // ?ros=ws://localhost:10000: se conecta solo al puente al cargar (para pruebas y ejemplos)
-const rosUrl = new URLSearchParams(location.search).get('ros');
+const rosUrl = parametros.get('ros');
 if (rosUrl) {
   $<HTMLInputElement>('ros-url').value = rosUrl;
   send({ t: 'ros', url: rosUrl });
@@ -264,17 +385,28 @@ function resize() {
     camera.updateProjectionMatrix();
   }
 }
+/** Órbita lenta de la cámara alrededor de su objetivo (?orbitar=grados por segundo: para los vídeos de las demos). */
+const orbitar = Number(parametros.get('orbitar') ?? 0);
+let tOrbita = performance.now();
 renderer.setAnimationLoop(() => {
   resize();
   teleop();
   updateScan();
   updateNube();
+  if (orbitar) {
+    const ahora = performance.now();
+    const a = ((orbitar * Math.PI) / 180) * ((ahora - tOrbita) / 1000);
+    tOrbita = ahora;
+    const d = camera.position.clone().sub(controls.target);
+    d.applyAxisAngle(new THREE.Vector3(0, 0, 1), a);
+    camera.position.copy(controls.target).add(d);
+  }
   controls.update();
   renderer.render(scene, camera);
 });
 
-/** Vista inicial adaptada al tamaño de cada escena (la mesa de aire mide 60 cm; la nave del dron, 10 m). */
-function encuadrar(escena: string) {
+/** Vista inicial: la del escenario si la trae; si no, adaptada al tamaño de cada ejemplo (la mesa de aire mide 60 cm). */
+function encuadrar(e: EscenarioV2) {
   const vistas: Record<string, [number[], number[]]> = {
     mesa_rpo: [[-0.55, -0.75, 0.8], [0, 0, 0]],
     orbita_rpo: [[-2.5, -5.5, 3], [0, -1.5, 0]],
@@ -285,37 +417,14 @@ function encuadrar(escena: string) {
     dron: [[-4, -6, 4], [0, 0, 1]],
     ackermann: [[-4, -5, 4], [0, 0, 0.2]],
   };
-  const [pos, obj] = vistas[escena] ?? [[-3, -4, 3.5], [0, 0, 0.2]];
+  const base = e.mundo.tipo === 'predefinido' ? e.mundo.escena : '';
+  const [pos, obj] = e.vista ? [e.vista.desde, e.vista.hacia] : (vistas[base] ?? [[-3, -4, 3.5], [0, 0, 0.2]]);
   camera.position.set(pos[0], pos[1], pos[2]);
   controls.target.set(obj[0], obj[1], obj[2]);
   controls.update();
 }
 
-// modelos de la biblioteca (servidor local): una escena «modelo:<id>» por cada uno
-void fetch('./api/modelos')
-  .then((r) => (r.ok ? r.json() : []))
-  .then((fichas: { id: string; nombre: string; categoria: string }[]) => {
-    if (!fichas.length) return;
-    const grupo = document.createElement('optgroup');
-    grupo.label = 'Biblioteca de modelos';
-    for (const f of fichas) grupo.append(new Option(`${f.nombre} (${f.categoria})`, `modelo:${f.id}`));
-    selEscena.append(grupo);
-    if (inicial.startsWith('modelo:')) selEscena.value = inicial;
-  })
-  .catch(() => {});
-
-// editor de escenarios (con el servidor local): árbol, biblioteca, propiedades y manipulador en la vista
-let editor: Editor | null = null;
-void iniciarEditor({
-  cargar: (e, caliente) => send({ t: 'load', scene: e, seed: e.semilla ?? 1, caliente }),
-  camara: camera,
-  lienzo: renderer.domElement,
-  mallas: () => meshes,
-  escena: scene,
-  controles: controls,
-}).then((e) => (editor = e));
-
-// paneles de la simulación (abajo): una pestaña a la vez; «Simulación ▾» los pliega
+// paneles de la simulación (abajo): una pestaña a la vez; «Paneles ▾» los pliega
 {
   const panel = $('sim-panel');
   const pestañas = [...document.querySelectorAll<HTMLButtonElement>('#sim-tabs button')];
@@ -325,30 +434,63 @@ void iniciarEditor({
     document.querySelectorAll<HTMLElement>('#sim-panel .pane').forEach((p) => (p.hidden = p.dataset.pane !== n));
     localStorage.setItem('darsena.pane', n ?? '');
   };
-  let ultimo = localStorage.getItem('darsena.pane') || 'camaras';
+  const guardado = localStorage.getItem('darsena.pane');
+  let ultimo = guardado && pestañas.some((b) => b.dataset.pane === guardado) ? guardado : 'sensores';
   pestañas.forEach((b) => (b.onclick = () => (panel.hidden || b.dataset.pane !== ultimo ? mostrarPane((ultimo = b.dataset.pane!)) : mostrarPane(null))));
   $('sim-plegar').onclick = () => mostrarPane(panel.hidden ? ultimo : null);
-  mostrarPane(localStorage.getItem('darsena.pane') === '' ? null : ultimo);
+  mostrarPane(guardado === '' ? null : ultimo);
 }
 
-// escena inicial desde la URL (?escena=mesa_rpo): así Próxima abre directamente la escena de cada proyecto
-const inicial = new URLSearchParams(location.search).get('escena') ?? 'diferencial';
-const selEscena = $<HTMLSelectElement>('escena');
-if ([...selEscena.options].some((o) => o.value === inicial)) selEscena.value = inicial;
-// (un modelo de la biblioteca se carga ya, aunque su opción llegue después con la lista del servidor)
-send({ t: 'load', scene: inicial.startsWith('modelo:') ? inicial : selEscena.value, seed: 1 });
+// ---------- editor de escenarios (con el servidor local) y escena inicial
+let editor: Editor | null = null;
+// escena inicial desde la URL (?escena=mesa_rpo, ?escena=escenario:ur5e-ajedrez, ?escena=modelo:go2)
+const inicial = parametros.get('escena') ?? 'diferencial';
+void iniciarEditor({
+  cargar: (e, caliente) => send({ t: 'load', scene: e, seed: e.semilla ?? 1, caliente }),
+  mover: (clave, pos, rpy) => send({ t: 'pose', clave, pos, rpy }),
+  articulacion: (nombre, valor) => send({ t: 'articulacion', nombre, valor }),
+  remap: (mapa) => send({ t: 'remap', mapa }),
+  alAbrir: (e) => (encuadre = e),
+  ejemplos: EJEMPLOS,
+  camara: camera,
+  lienzo: renderer.domElement,
+  mallas: () => meshes,
+  escena: scene,
+  controles: controls,
+}).then(async (e) => {
+  editor = e;
+  if (e) await e.abrir(inicial);
+  else {
+    // sin servidor local (web pública): solo los ejemplos
+    const sel = $<HTMLSelectElement>('abrir');
+    sel.replaceChildren(new Option('Abrir…', ''), ...EJEMPLOS.map(([k, n]) => new Option(n, k)));
+    sel.onchange = () => {
+      if (!sel.value) return;
+      escenaSinEditor = sel.value;
+      encuadre = { version: 2, nombre: sel.value, categoria: 'terrestre', mundo: { tipo: 'predefinido', escena: sel.value } };
+      send({ t: 'load', scene: sel.value, seed: 1 });
+    };
+    escenaSinEditor = EJEMPLOS.some(([k]) => k === inicial) ? inicial : 'diferencial';
+    sel.value = escenaSinEditor;
+    sel.dispatchEvent(new Event('change'));
+  }
+  // ?grabar=segundos&nombre=x: graba un vídeo de la vista y lo deja en videos/ (servidor local): las demos
+  const grabar = Number(parametros.get('grabar') ?? 0);
+  if (grabar) setTimeout(() => void grabarVideo(grabar, parametros.get('nombre') ?? 'demo'), Number(parametros.get('espera') ?? 3) * 1000);
+});
+
 // ?reloj=real|lockstep|rapido|eco: modo de reloj inicial
-const relojUrl = new URLSearchParams(location.search).get('reloj');
+const relojUrl = parametros.get('reloj');
 if (relojUrl) {
   $<HTMLSelectElement>('reloj').value = relojUrl;
   $<HTMLSelectElement>('reloj').dispatchEvent(new Event('change'));
 }
 // ?medir=tiempo-real&duracion=60: al cabo de ese tiempo de pared manda RTF y jitter al servidor local
-const medir = new URLSearchParams(location.search).get('medir');
+const medir = parametros.get('medir');
 if (medir) {
-  const sin = (new URLSearchParams(location.search).get('sin') ?? '').split(',');
+  const sin = (parametros.get('sin') ?? '').split(',');
   send({ t: 'experimento', sinCamara: sin.includes('camara'), sinVista: sin.includes('vista') });
-  const s = Number(new URLSearchParams(location.search).get('duracion') ?? '60');
+  const s = Number(parametros.get('duracion') ?? '60');
   // la ventana empieza a los 5 s (carga de la escena y calentamiento del compilador de WASM)
   let inicio = { t: 0, pared: 0 };
   setTimeout(() => {
@@ -362,9 +504,9 @@ if (medir) {
     const gl = new OffscreenCanvas(4, 4).getContext('webgl2', { powerPreference: 'high-performance' });
     const info = gl?.getExtension('WEBGL_debug_renderer_info');
     const gpu = gl && info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : null;
-    informar({ medida: medir, gpu, sin: new URLSearchParams(location.search).get('sin'), escena: selEscena.value, segundos: s, oculta: document.hidden, aislado: crossOriginIsolated, t: ultimoFrame?.time, rtf: ultimoFrame?.rtf, rtfMedio, reloj: ultimoFrame?.reloj, rgbd: ultimaRgbd ? { hz: ultimaRgbd.hz, error: ultimaRgbd.error, ms: ultimaRgbd.ms, desglose: ultimaRgbd.desglose } : null, navegador: navigator.userAgent });
+    informar({ medida: medir, gpu, sin: parametros.get('sin'), escena: inicial, segundos: s, oculta: document.hidden, aislado: crossOriginIsolated, t: ultimoFrame?.time, rtf: ultimoFrame?.rtf, rtfMedio, reloj: ultimoFrame?.reloj, rgbd: ultimaRgbd ? { hz: ultimaRgbd.hz, error: ultimaRgbd.error, ms: ultimaRgbd.ms, desglose: ultimaRgbd.desglose } : null, navegador: navigator.userAgent });
     // medida hecha: en pausa, para no seguir ocupando un núcleo si la pestaña se queda abierta
-    send({ t: 'speed', speed: 1, paused: true });
+    pausar(true);
     $('rtf').textContent = 'medida enviada; simulación en pausa';
   }, 5000 + s * 1000);
 }
