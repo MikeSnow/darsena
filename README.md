@@ -9,6 +9,24 @@ Quiere resolver lo que suele fallar con Gazebo:
 - **Estabilidad y repetibilidad**: la física avanza con paso fijo en un Web Worker y es determinista bit a bit. Se puede grabar, repetir y comprobar con huellas que la repetición es exacta.
 - **Tiempo real medido**: cada paso de física se da en su instante (no a lotes) y el panel muestra el factor de tiempo real y el jitter. En modo lockstep la simulación espera al controlador de ROS en cada periodo y el resultado es repetible bit a bit con ROS en el lazo.
 
+## Descargar y usar
+**Windows, sin instalar nada:** descarga `darsena-windows-<versión>.zip` de [Releases](https://github.com/MikeSnow/darsena/releases), descomprímelo y haz doble clic en `Darsena.cmd`. Lleva dentro Node, la web compilada, MuJoCo y los modelos, y funciona sin internet. Se abre la página en http://localhost:5190; para pararlo, cierra la ventana negra.
+
+**Desde el código** (Windows, Linux o macOS), con [Node.js](https://nodejs.org) 22 o posterior:
+```
+git clone https://github.com/MikeSnow/darsena.git
+cd darsena
+darsena.cmd        # Windows (o doble clic)
+./darsena.sh       # Linux y macOS
+```
+La primera vez instala las dependencias (un par de minutos). Los modelos de terceros (UR5e, Go2, Crazyflie… de MuJoCo Menagerie) se descargan solos la primera vez que se usan, con su licencia, en `modelos/.cache/`.
+
+**Navegador**: Edge o Chrome actualizados, con la aceleración por hardware activada (hace falta WebGL 2). Si la página dice que no puede dibujar en 3D, activa la aceleración o reinicia el navegador.
+
+**ROS 2 (opcional)**: WSL con Ubuntu 24.04 (`wsl --install -d Ubuntu-24.04`) y, desde la carpeta de Dársena, `wsl -d Ubuntu-24.04 -- bash puente/instalar_wsl.sh` (instala ROS 2 Jazzy, `rmw_zenoh` y el puente; pide la contraseña de sudo). Luego, en la página, «▶ Arrancar ROS». Otra distribución: variable `DARSENA_WSL=<nombre>`.
+
+Para preparar el .zip portable: `npm run paquete` (deja la carpeta y el .zip en `bench/paquete/`).
+
 ## Uso
 En este ordenador, doble clic en **`darsena.cmd`**: compila la web, la sirve en http://localhost:5190 con aislamiento de origen cruzado (COOP/COEP) y abre el navegador. Desde la página se ve el estado del puente ROS y se puede arrancar. La versión de GitHub Pages y la de Próxima funcionan igual, pero sin aislamiento (el bucle espera con temporizadores, con más jitter).
 

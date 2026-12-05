@@ -6,6 +6,7 @@ import { createServer, IncomingMessage, ServerResponse } from 'node:http';
 import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { añadir } from '../modelos/anadir';
+import { asegurarModelo } from '../modelos/descarga';
 import '../modelos/lectorNode';
 import { validarEscenario } from '../escenarios/escenario';
 import { correrEscenario } from '../control/escenario';
@@ -20,7 +21,30 @@ const arg = (name: string, def: string) => {
 // 5190: lejos de los puertos habituales de Vite (5173…), que otros proyectos pueden estar usando
 const PUERTO = Number(arg('puerto', '5190'));
 const RAIZ = resolve(arg('raiz', 'dist'));
-const DISTRO = 'Ubuntu-24.04';
+// la distribución de WSL con ROS 2 (la que instala puente/instalar_wsl.sh); otra con DARSENA_WSL=<nombre>
+const DISTRO = process.env.DARSENA_WSL || 'Ubuntu-24.04';
+
+/**
+ * Modelos de terceros (Menagerie…): no van en el repo; la primera vez que la página pide un fichero suyo se descarga
+ * el modelo entero a modelos/.cache (fijado al commit de su ficha). Una descarga por modelo aunque lleguen muchas
+ * peticiones a la vez.
+ */
+const descargas = new Map<string, Promise<void>>();
+function modeloDescargado(id: string): Promise<void> {
+  let d = descargas.get(id);
+  if (!d) {
+    console.log(`descargando el modelo «${id}» (solo la primera vez)…`);
+    d = asegurarModelo(id).then(
+      () => console.log(`modelo «${id}» listo`),
+      (e) => {
+        descargas.delete(id);
+        throw e;
+      },
+    );
+    descargas.set(id, d);
+  }
+  return d;
+}
 
 const TIPOS: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -209,7 +233,10 @@ async function api(req: IncomingMessage, res: ServerResponse, ruta: string) {
       // ejecuta el escenario aquí (sin interfaz ni ROS) y devuelve si cumple su criterio de éxito
       const t0 = performance.now();
       try {
-        const r = await correrEscenario(JSON.parse(texto));
+        const e = JSON.parse(texto) as { modelos?: { id: string }[] };
+        // sin interfaz se leen del disco: los de terceros, descargados antes
+        for (const m of e.modelos ?? []) await modeloDescargado(m.id);
+        const r = await correrEscenario(e as Parameters<typeof correrEscenario>[0]);
         return json(res, { ...r, segundos: (performance.now() - t0) / 1000 });
       } catch (e) {
         return json(res, { ok: false, motivo: String((e as Error).message ?? e) }, 400);
@@ -229,6 +256,7 @@ async function api(req: IncomingMessage, res: ServerResponse, ruta: string) {
     for await (const trozo of req) cuerpo += trozo;
     const linea = JSON.stringify({ fecha: new Date().toISOString(), ...JSON.parse(cuerpo) });
     console.log(`informe: ${linea}`);
+    await mkdir(resolve('bench'), { recursive: true });
     await appendFile(resolve('bench/.informes.jsonl'), `${linea}\n`);
     return json(res, { ok: true });
   }
@@ -254,7 +282,13 @@ const atender = async (req: IncomingMessage, res: ServerResponse) => {
       return;
     }
     if ((await stat(fichero).catch(() => null))?.isDirectory()) fichero = join(fichero, 'index.html');
-    const datos = await readFile(fichero).catch(() => null);
+    let datos = await readFile(fichero).catch(() => null);
+    const deCache = /^\/modelos\/\.cache\/([a-z0-9_]+)\//.exec(ruta);
+    if (!datos && deCache && deCache[1] !== 'compilados') {
+      // un modelo de terceros que aún no está en este ordenador: se descarga y se sirve
+      const ok = await modeloDescargado(deCache[1]).then(() => true, (e) => (console.error(`✗ no se pudo descargar «${deCache[1]}»: ${(e as Error).message}`), false));
+      if (ok) datos = await readFile(fichero).catch(() => null);
+    }
     if (!datos) {
       res.writeHead(404, AISLAMIENTO).end('no encontrado');
       return;
@@ -301,4 +335,9 @@ if (!process.argv.includes('--sin-navegador') && process.platform === 'win32') {
   const edge = spawn('msedge', args, { detached: true, stdio: 'ignore', shell: true });
   edge.on('error', () => spawn('cmd', ['/c', 'start', '', dir], { detached: true, stdio: 'ignore' }).unref());
   edge.unref();
+} else if (!process.argv.includes('--sin-navegador')) {
+  // Linux y macOS: el navegador por defecto
+  const abrir = spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [dir], { detached: true, stdio: 'ignore' });
+  abrir.on('error', () => console.log(`abre ${dir} en Chrome, Edge o Firefox`));
+  abrir.unref();
 }
