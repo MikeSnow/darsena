@@ -233,6 +233,8 @@ export interface Colocacion {
   rpy?: [number, number, number];
   /** Prefijo de los nombres de este ejemplar ('' para el primero si solo hay uno). */
   prefijo?: string;
+  /** Postura inicial: articulación (sin el prefijo) → posición [rad o m]; también su consigna. */
+  postura?: Record<string, number>;
 }
 
 const f6 = (x: number) => +x.toFixed(6);

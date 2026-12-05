@@ -132,6 +132,38 @@ async function api(req: IncomingMessage, res: ServerResponse, ruta: string) {
       await rm(base, { recursive: true, force: true });
     }
   }
+  if (ruta === '/api/modelos/desde-topic' && req.method === 'POST') {
+    // un robot de ROS (robot_state_publisher): su URDF del topic y sus mallas package:// (en WSL), a la biblioteca
+    if (process.platform !== 'win32') return json(res, { error: 'solo en Windows con WSL' }, 400);
+    let texto = '';
+    for await (const t of req) texto += t;
+    const topic = String((JSON.parse(texto || '{}') as { topic?: string }).topic ?? '/robot_description');
+    if (!/^\/[A-Za-z0-9_/]+$/.test(topic)) return json(res, { error: 'topic no válido' }, 400);
+    const carpeta = `/tmp/darsena-urdf/${Date.now().toString(36)}`;
+    const script = await wsl(`wslpath -a '${resolve('src/tools/robot_description.py').split('\\').join('/')}'`);
+    const salida = await new Promise<{ out: string; err: string }>((ok) =>
+      execFile('wsl', ['-d', DISTRO, '--', 'bash', '-c', `set +u; source /opt/ros/jazzy/setup.bash; export RMW_IMPLEMENTATION=rmw_zenoh_cpp; python3 '${script.trim()}' '${topic}' '${carpeta}'`], { timeout: 30000, windowsHide: true }, (_e, out, err) => ok({ out: String(out ?? ''), err: String(err ?? '') })),
+    );
+    const nombre = salida.out.trim().split('\n').pop() ?? '';
+    if (!nombre) return json(res, { error: salida.err.trim().split('\n').filter((l) => l.trim()).pop() ?? 'sin respuesta de ROS' }, 400);
+    try {
+      const r = await añadir(['', '', 'wsl.localhost', DISTRO, ...carpeta.split('/').filter(Boolean)].join('\\'), { id: nombre });
+      return json(res, { ficha: r.ficha, articulaciones: r.articulaciones, actuadores: r.actuadores });
+    } catch (e) {
+      return json(res, { error: String((e as Error).message ?? e) }, 400);
+    }
+  }
+  if (ruta === '/api/video' && req.method === 'POST') {
+    // vídeo de la vista que graba la página (?grabar=…): a videos/<nombre>.webm
+    const nombre = (new URL(req.url ?? '', 'http://x').searchParams.get('nombre') ?? 'video').replace(/[^a-z0-9_-]/gi, '_');
+    const trozos: Buffer[] = [];
+    for await (const t of req) trozos.push(t as Buffer);
+    await mkdir(resolve('videos'), { recursive: true });
+    const destino = resolve('videos', `${nombre}.webm`);
+    await writeFile(destino, Buffer.concat(trozos));
+    console.log(`vídeo: ${destino} (${(Buffer.concat(trozos).length / 1e6).toFixed(1)} MB)`);
+    return json(res, { ok: true, bytes: trozos.reduce((a, t) => a + t.length, 0) });
+  }
   if (ruta === '/api/sensores') {
     // catálogo de sensores (para colocar sensores en los escenarios)
     const dir = resolve('sensores');

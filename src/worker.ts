@@ -7,6 +7,8 @@ import { traspasar } from './escenarios/recarga';
 import type { EscenarioV2 } from './escenarios/escenario';
 import { SCENES, SimRunner } from './core/runner';
 import { elementosDeGeoms } from './escenarios/elementos';
+import { Recolocador, type Articulacion } from './escenarios/mover';
+import { vistasPrevias, type VistaPrevia } from './view/previas';
 import type { RosBridge } from './ros/bridge';
 import type { GeomInfo } from './view/meshes';
 import { DEFAULT_CAMERA } from './view/camera';
@@ -36,16 +38,38 @@ export type ToWorker =
   | { t: 'mcap'; on: boolean }
   | { t: 'rgbd'; vista: 'color' | 'profundidad' | 'etiquetas'; medir: boolean }
   /** Capas de depuración de la vista (hito 17). */
-  | { t: 'depuracion'; capas: CapasDepuracion };
+  | { t: 'depuracion'; capas: CapasDepuracion }
+  /** Editor: un elemento del escenario a otra pose, en la simulación en marcha (sin recompilar). */
+  | { t: 'pose'; clave: string; pos: number[]; rpy: number[] }
+  /** Editor: una articulación a un valor (y su consigna, si es un servo de posición). */
+  | { t: 'articulacion'; nombre: string; valor: number }
+  /** Reasignación de topics (remapping) del escenario. */
+  | { t: 'remap'; mapa: Record<string, string> }
+  /** El MJCF de la simulación cargada y sus ficheros (mallas), para exportarlo. */
+  | { t: 'exportar' };
+
+/** Un topic para el panel de la página: lo que se publica (con su frecuencia) o lo que se escucha (y qué mueve). */
+export interface TopicPanel {
+  nombre: string;
+  /** Nombre en la simulación (antes de reasignarlo). */
+  original: string;
+  tipo: string;
+  hz?: number;
+  bytes?: number;
+  para?: string;
+}
 
 export type FromWorker =
-  | { t: 'loaded'; geoms: GeomInfo[]; elementos?: (string | null)[]; actuators: string[]; dt: number; traspaso?: { articulaciones: number; odometria: boolean; relojBase: number } }
+  | { t: 'loaded'; geoms: GeomInfo[]; elementos?: (string | null)[]; articulaciones: Articulacion[]; fallos: ReturnType<SimRunner['fallosAplicables']>; actuators: string[]; dt: number; traspaso?: { articulaciones: number; odometria: boolean; relojBase: number } }
+  /** Panel de topics y sensores (unas 3 veces por segundo): lo que sale, lo que entra y vistas previas de las medidas. */
+  | { t: 'topics'; salidas: TopicPanel[]; entradas: TopicPanel[]; vistas: VistaPrevia[]; articulaciones: { nombre: string; q: number }[] }
   | { t: 'frame'; time: number; xpos: Float64Array; xmat: Float64Array; robot: { p: number[]; q: number[] } | null; scan: Float32Array | null; physHz: number; rtf: number; reloj: EstadoBucle; aislado: boolean; ros: ReturnType<RosBridge['status']> | null; depuracion?: DatosDepuracion }
   | { t: 'camera'; width: number; height: number; pixels: Uint8Array }
   /** Vista previa de la RGB-D: color, profundidad o etiquetas ya pasadas a RGBA (filas de arriba abajo). */
   | { t: 'rgbd'; width: number; height: number; rgba: Uint8ClampedArray; error?: { media: number; max: number; n: number }; hz: number; ms: number; desglose?: string }
   | { t: 'nube'; xyz: Float32Array }
   | { t: 'bench'; steps: number; ms: number; hz: number }
+  | { t: 'mjcf'; xml: string; archivos: [string, Uint8Array][]; scene: string }
   | { t: 'csv'; text: string; scene: string }
   | { t: 'mcap'; bytes: Uint8Array; scene: string; resumen: string }
   | { t: 'error'; msg: string };
@@ -63,6 +87,11 @@ if (typeof caches !== 'undefined')
   });
 
 let runner: SimRunner | null = null;
+/** Para mover elementos y articulaciones sin recompilar (editor de la página). */
+let recolocador: Recolocador | null = null;
+/** Reasignación de topics del escenario cargado. */
+let remapActual: Record<string, string> = {};
+let siguientePanel = 0;
 let ros: RosBridge | null = null;
 // cámara renderizada aquí mismo (OffscreenCanvas): sigue a 10 Hz aunque la pestaña no esté visible
 // (en su propio Worker: el render y readPixels no frenan la física)
@@ -163,7 +192,12 @@ async function load(scene: string | EscenarioV2, seed: number, caliente = false)
     if (sim.sites.has('camara')) camNext = 0;
     if (hayRgbd) rgbdNext = 0;
   }
-  post({ t: 'loaded', geoms, elementos: typeof scene === 'string' ? undefined : elementosDeGeoms(runner, scene), actuators: [...sim.actuators.keys()], dt: sim.dt, traspaso: traspaso ? { articulaciones: traspaso.articulaciones.length, odometria: traspaso.odometria, relojBase: traspaso.relojBase } : undefined });
+  const elementos = typeof scene === 'string' ? undefined : elementosDeGeoms(runner, scene);
+  recolocador = new Recolocador(sim, elementos ?? [], typeof scene === 'string' ? { version: 2, nombre: scene, categoria: 'terrestre', mundo: { tipo: 'predefinido', escena: scene } } : scene);
+  remapActual = typeof scene === 'string' ? {} : (scene.ros?.remap ?? {});
+  await ros?.reasignar(remapActual);
+  camara?.postMessage({ t: 'remap', mapa: remapActual } satisfies ACamara);
+  post({ t: 'loaded', geoms, elementos, articulaciones: recolocador.articulaciones(), fallos: runner.fallosAplicables(), actuators: [...sim.actuators.keys()], dt: sim.dt, traspaso: traspaso ? { articulaciones: traspaso.articulaciones.length, odometria: traspaso.odometria, relojBase: traspaso.relojBase } : undefined });
 }
 
 function crearCamara(): Worker {
@@ -316,6 +350,28 @@ function frame() {
   const robot = s.bodies.has('robot') ? s.bodyPose('robot') : null;
   const depuracion = Object.values(capas).some(Boolean) ? datosDepuracion(s, capas) : undefined;
   post({ t: 'frame', time: s.time + (runner?.relojBase ?? 0), xpos, xmat, robot, scan, physHz: e.hz, rtf: e.rtf, reloj: e, aislado, ros: ros?.status() ?? null, depuracion }, [xpos.buffer, xmat.buffer]);
+  const ahora = performance.now();
+  if (ahora >= siguientePanel) {
+    siguientePanel = ahora + 330;
+    panel(r);
+  }
+}
+
+/** Tipo DDS («sensor_msgs::msg::dds_::Imu_») al de ROS («sensor_msgs/msg/Imu»). */
+const tipoRos = (t: string) => t.replace('::dds_::', '::').replace(/::/g, '/').replace(/_$/, '');
+
+/** Topics (salen y entran, con el nombre reasignado) y vistas previas de las medidas, para la página. */
+function panel(r: SimRunner) {
+  const nombre = (t: string) => remapActual[t] ?? t;
+  const vivos = r.resumenTopics();
+  const salidas: TopicPanel[] = vivos.map((x) => ({ nombre: nombre(x.nombre), original: x.nombre, tipo: tipoRos(x.tipo), hz: x.hz, bytes: x.bytes }));
+  // lo que publica el Worker de la cámara (imágenes) no pasa por el runner: de la autodescripción
+  for (const t of r.autodescripcion().topics) if (!vivos.some((v) => v.nombre === t.nombre)) salidas.push({ nombre: nombre(t.nombre), original: t.nombre, tipo: t.tipo, hz: t.hz, para: 'imágenes (Worker de la cámara)' });
+  if (r.sim.sites.has('camara') && !salidas.some((x) => x.nombre === nombre('/camera/image_raw'))) salidas.push({ nombre: nombre('/camera/image_raw'), original: '/camera/image_raw', tipo: 'sensor_msgs/msg/Image', hz: 10, para: 'cámara del robot (Worker de la cámara)' });
+  salidas.sort((a, b) => a.nombre.localeCompare(b.nombre));
+  const entradas: TopicPanel[] = r.entradas().map((x) => ({ ...x, original: x.nombre, nombre: nombre(x.nombre) }));
+  const articulaciones = recolocador ? recolocador.articulaciones().map((a) => ({ nombre: a.nombre, q: a.q })) : [];
+  post({ t: 'topics', salidas, entradas, vistas: vistasPrevias(r, nombre), articulaciones });
 }
 
 const bucle = new Bucle({ get dt() { return runner?.sim.dt ?? 0.002; }, paso, puedeAvanzar: () => runner?.puedeAvanzar() ?? true }, plataformaWorker(), frame);
@@ -353,6 +409,17 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
       const error = runner?.inyectarFallo(m.texto);
       if (error) post({ t: 'error', msg: error });
     } else if (m.t === 'depuracion') Object.assign(capas, m.capas);
+    else if (m.t === 'pose') recolocador?.mover(m.clave, m.pos, m.rpy);
+    else if (m.t === 'articulacion') {
+      runner?.follower.stop();
+      recolocador?.fijarArticulacion(m.nombre, m.valor);
+    } else if (m.t === 'exportar' && runner) {
+      post({ t: 'mjcf', xml: runner.construida.xml, archivos: [...(runner.construida.archivos ?? [])], scene: runner.scene });
+    } else if (m.t === 'remap') {
+      remapActual = m.mapa;
+      await ros?.reasignar(remapActual);
+      camara?.postMessage({ t: 'remap', mapa: remapActual } satisfies ACamara);
+    }
     else if (m.t === 'experimento') Object.assign(experimento, { sinCamara: m.sinCamara, sinVista: m.sinVista });
     else if (m.t === 'speed') {
       bucle.velocidad = m.speed;
@@ -385,6 +452,7 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
         const { RosBridge } = await import('./ros/bridge');
         const b = new RosBridge({ url: m.url, node: 'darsena' });
         await b.connect();
+        await b.reasignar(remapActual);
         ros = b;
         if (runner) runner.ros = publicador();
         await conectarMandos(b, () => runner);
