@@ -15,6 +15,7 @@
     "bench:hilos": "rolldown bench/banco.ts --platform node --format esm --file bench/.banco.mjs --log-level warn && node bench/bench-hilos.mjs",
     "bench:paso": "rolldown bench/coste-paso.ts --platform node --format esm --external @mujoco/mujoco --file bench/.coste-paso.mjs --log-level warn && node bench/.coste-paso.mjs",
     "montecarlo": "rolldown src/control/montecarlo.ts --platform node --format esm --external @mujoco/mujoco --file bench/.montecarlo.mjs --log-level warn && node bench/.montecarlo.mjs",
+    "build:gym-go2": "rolldown src/gym/go2.ts --platform node --format esm --external @mujoco/mujoco --file bench/.gym-go2.mjs --log-level warn",
     "build:gym": "rolldown src/gym/servidor.ts --platform node --format esm --external @mujoco/mujoco --file bench/.gym.mjs --log-level warn",
     "escenario": "rolldown src/control/escenarios.ts --platform node --format esm --external @mujoco/mujoco --file bench/.escenarios.mjs --log-level warn && node bench/.escenarios.mjs",
     "espejo": "rolldown src/gemelo/espejoRos.ts --platform node --format esm --external @eclipse-zenoh/zenoh-ts --external @mujoco/mujoco --file bench/.espejo.mjs --log-level warn && node bench/.espejo.mjs",

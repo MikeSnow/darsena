@@ -48,7 +48,7 @@ describe('vigilante', () => {
     s.qvel[0] = 0.001;
     const v = new Vigilante(s);
     const qfrc = (s.data as unknown as { qfrc_applied: Float64Array }).qfrc_applied;
-    for (let k = 0; k < 400; k++) {
+    for (let k = 0; k < 800; k++) {
       qfrc[0] = 2 * s.qvel[0];
       s.step(1);
       v.revisar();

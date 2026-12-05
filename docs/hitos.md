@@ -509,7 +509,14 @@ Pendiente:
   - La cadera tiene en cuenta el desplazamiento del muslo: sin eso, al ir de lado un pie subía y el otro bajaba, y el cuerpo rodaba.
   - Se compensa el alabeo del cuerpo.
 
-  Resultado (`tests/cuadrupedo.test.ts`): 0,403 m/s de los 0,4 pedidos, 0,600 rad/s de los 0,6 y 0,200 m/s de lado de los 0,2. Por ROS (`ejecutar.cmd go2`), 3,19 m en 8 s y 212° en 6 s. Sigue sin ser una política entrenada.
+  Resultado (`tests/cuadrupedo.test.ts`): 0,403 m/s de los 0,4 pedidos, 0,600 rad/s de los 0,6 y 0,200 m/s de lado de los 0,2. Por ROS (`ejecutar.cmd go2`), 3,19 m en 8 s y 212° en 6 s.
+- **Política entrenada del Go2** (hito 17):
+  - Es una corrección residual sobre esa marcha: 12 ángulos de hasta ±0,2 rad, a 50 Hz.
+  - Se entrenó con PPO (Stable-Baselines3) y la física de Dársena: `npm run build:gym-go2` y luego `ejemplos/rl/go2/entrenar.py`. Fueron 3 millones de pasos en 8 procesos, con mandos al azar, empujones y masa y fricción aleatorizadas.
+  - Los pesos están en `modelos/go2/politica.json` y la ficha los carga. La red se ejecuta en TypeScript (`src/core/politica.ts`), con la misma observación que al entrenar.
+  - Los pies del Go2 llevan ahora el perfil de contacto `patas`: con el contacto por defecto se hundían 11 mm.
+  - Resultado (`tests/go2-politica.test.ts`): el error RMS de seguimiento con cinco mandos (adelante a 0,4 y 0,6 m/s, de lado, en curva y atrás) baja de 0,230 m/s con la marcha sola a 0,051 m/s con la política. Con empujones laterales de 0,15 s a 0,4 m/s, la marcha sola se cae a partir de 80 N y con la política aguanta 120 N (con 160 N se caen las dos). Por ROS (`ejecutar.cmd go2`), 3,23 m en 8 s y 202° en 6 s.
+  - Al reentrenar salió un fallo: el servidor de entrenamiento creaba el Go2 desde la ficha, que ya cargaba la política anterior, y esta sobrescribía las acciones de PPO. Ahora el entorno de entrenamiento va sin la política de la ficha.
 - ~~El dron usaba el estado verdadero~~: en el hito 17 vuela con un estimador de a bordo como el de su firmware (`src/core/estimador.ts`).
   - La IMU, a 500 Hz, integra la actitud y propaga posición y velocidad.
   - El Lighthouse corrige posición y velocidad a 100 Hz (σ = 5 mm, un Kalman por eje) y también la guiñada (σ = 1°).
@@ -760,7 +767,7 @@ Hecho:
 - **Tope delantero del robot diferencial**: los cabeceos de hasta 12° hacían que el lidar viera el suelo, y Nav2 fallaba 1 de cada 3 veces.
 - **Vigilante** (`src/core/vigilante.ts`): avisa en `/darsena/avisos` (y en la consola), con los cuerpos y el instante, de tres cosas:
   - penetraciones de más de 5 mm;
-  - energía cinética que crece más de ×3 en cada una de tres revisiones seguidas (0,3 s) y pasa de 1 J;
+  - energía cinética que, ya por encima de 0,01 J, se duplica en cada una de cinco revisiones seguidas (0,5 s) y pasa de 1 J. Antes bastaba ×3 en tres revisiones, y saltaba al echar a andar el Go2 desde parado;
   - divergencias: estados no finitos, o MuJoCo reiniciando los datos (avisos `BADQPOS`, `BADQVEL` o `BADQACC`).
 
   La primera versión (energía ×10 en 0,1 s) avisaba sin motivo cuando el UR5e se movía por orden y cuando el cuadrúpedo se levantaba. Un balance con el trabajo de los actuadores tampoco sirve: el amortiguamiento de los servos de Menagerie se integra de forma implícita, y la fuerza publicada no es la aplicada.
