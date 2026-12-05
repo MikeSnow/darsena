@@ -661,7 +661,7 @@ Pendiente:
   - **Fichas comprobadas en el código del driver.**
     - RPLIDAR A2 (`rplidar_ros`, rama ros2): `/scan` en `laser` con el launch del A2. La QoS es fiable (`KeepLast(10)`), no la de datos de sensor que ponía la ficha.
     - ZED 2 (`zed-ros2-wrapper`, master): los topics han cambiado a `/zed/zed_node/rgb/color/rect/image` (BGRA8) y `/zed/zed_node/depth/depth_registered` (32FC1), en `zed_left_camera_frame_optical`. La IMU va en `/zed/zed_node/imu/data`, en `zed_imu_link` y a 100 Hz.
-    - Queda sin confirmar el nombre exacto del `camera_info` (anotado en la ficha).
+    - El `camera_info` del color, confirmado después en su código: hay dos, `…/rect/image/camera_info` y `…/rect/camera_info`.
   - **Intensidad de los lidar (2D y 3D):** I = 255·ρ·(r_ref/r)², con un 5 % de ruido, entera; ρ es la luminancia del color del geom. Va en el `intensity` del PointCloud2 (como el driver de Velodyne) y en las `intensities` del LaserScan.
   - **Retornos de los lidar 3D:** el más fuerte (por defecto), el último o los dos. Con «último» o «doble» se lanzan tres sub-rayos dentro de la divergencia del haz, y en un borde salen dos ecos.
   - **Sensor de color de las cámaras** (`src/core/camaraColor.ts`): ruido de disparo y de lectura en electrones, saturación, autoexposición (tiempo y luego ganancia), rolling shutter y desenfoque de movimiento con la velocidad angular de la cámara. En la RGB-D va en la GPU: el mismo modelo en un shader, con la autoexposición sobre la imagen leída. En la CPU no cabía: la RGB-D bajaba a 24 Hz.
