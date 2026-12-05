@@ -256,6 +256,12 @@ export interface Lidar3DSpec {
   divergencia?: number;
   /** Distancia a la que la intensidad de un blanco perfecto satura (255) [m]: I = 255·ρ·(r_ref/r)². */
   rangoReferencia?: number;
+  /**
+   * Campos de un Ouster (hito 17): reflectividad calibrada (255·ρ, sin depender de la distancia ni del ángulo: es
+   * lo que calibra el fabricante; 2 % de ruido) y luz ambiente en el infrarrojo cercano (`ambiente`·ρ cuentas, con
+   * ruido de Poisson: el sol o la luz de la sala que refleja la superficie).
+   */
+  ouster?: { ambiente: number };
 }
 export interface Nube {
   /** x, y, z en el marco del lidar (al empezar la vuelta), por punto. NaN si no hubo eco. */
@@ -264,6 +270,9 @@ export interface Nube {
   canal: Uint16Array;
   /** Intensidad de cada punto (0–255, como la de los drivers): reflectividad y distancia, con ruido. */
   intensidad: Float32Array;
+  /** Solo con `ouster`: reflectividad calibrada (0–255) y luz ambiente [cuentas] de cada punto. */
+  reflectividad?: Uint16Array;
+  ambiente?: Uint16Array;
 }
 
 /**
@@ -277,6 +286,8 @@ export class Lidar3D {
   private xyz: Float32Array;
   private canal: Uint16Array;
   private intensidad: Float32Array;
+  private reflect: Uint16Array | undefined;
+  private ambiente: Uint16Array | undefined;
   /** Puntos por haz: 2 en doble retorno (el segundo, NaN si no hay). */
   private readonly porHaz: number;
   /** Ruido de la intensidad, aparte: no cambia la secuencia de las distancias. */
@@ -291,6 +302,10 @@ export class Lidar3D {
     this.xyz = new Float32Array(3 * n);
     this.canal = new Uint16Array(n);
     this.intensidad = new Float32Array(n);
+    if (spec.ouster) {
+      this.reflect = new Uint16Array(n);
+      this.ambiente = new Uint16Array(n);
+    }
   }
 
   /** Llamar tras cada paso: barre lo que toca hasta este instante; devuelve la nube al completar una vuelta. */
@@ -300,11 +315,15 @@ export class Lidar3D {
     if (hasta > this.col) this.barrer(sim, this.col, hasta);
     this.col = Math.max(this.col, hasta);
     if (this.col < s.columnas) return null;
-    const out = { stamp: this.inicio, value: { xyz: this.xyz, canal: this.canal, intensidad: this.intensidad } };
+    const out = { stamp: this.inicio, value: { xyz: this.xyz, canal: this.canal, intensidad: this.intensidad, reflectividad: this.reflect, ambiente: this.ambiente } };
     const n = s.columnas * s.canales.length * this.porHaz;
     this.xyz = new Float32Array(3 * n);
     this.canal = new Uint16Array(n);
     this.intensidad = new Float32Array(n);
+    if (s.ouster) {
+      this.reflect = new Uint16Array(n);
+      this.ambiente = new Uint16Array(n);
+    }
     this.col = 0;
     this.inicio += 1 / s.rate;
     return out;
@@ -340,7 +359,7 @@ export class Lidar3D {
     const { dist, geom, normal } = sim.multiRayGeom(p, vecs, exclude, s.rangeMax);
     for (let i = 0; i < nr; i++) {
       // ecos del haz: los sub-rayos a menos de 0,3 m entre sí forman uno (distancia media ponderada por energía)
-      const ecos: { d: number; i: number }[] = [];
+      const ecos: { d: number; i: number; rho: number; e: number }[] = [];
       for (let j = 0; j < sub.length; j++) {
         const d = dist[i * sub.length + j];
         if (d < 0 || d > s.rangeMax || d < s.rangeMin) continue;
@@ -348,15 +367,19 @@ export class Lidar3D {
         // lambertiana: |cos θ| entre el rayo y la normal de la superficie
         const o = 3 * (i * sub.length + j);
         const cos = Math.abs(vecs[o] * normal[o] + vecs[o + 1] * normal[o + 1] + vecs[o + 2] * normal[o + 2]);
-        const inten = e * sim.reflectividad(geom[i * sub.length + j]) * cos * Math.min(1, ((s.rangoReferencia ?? 5) / d) ** 2);
+        const rho = sim.reflectividad(geom[i * sub.length + j]);
+        const inten = e * rho * cos * Math.min(1, ((s.rangoReferencia ?? 5) / d) ** 2);
         const g = ecos.find((x) => Math.abs(x.d - d) < 0.3);
         if (g) {
           g.d = (g.d * g.i + d * inten) / (g.i + inten || 1);
           g.i += inten;
-        } else ecos.push({ d, i: inten });
+          g.rho = (g.rho * g.e + rho * e) / (g.e + e);
+          g.e += e;
+        } else ecos.push({ d, i: inten, rho, e });
       }
-      const fuerte = ecos.reduce<{ d: number; i: number } | null>((a, b) => (!a || b.i > a.i ? b : a), null);
-      const ultimo = ecos.reduce<{ d: number; i: number } | null>((a, b) => (!a || b.d > a.d ? b : a), null);
+      type Eco = (typeof ecos)[number];
+      const fuerte = ecos.reduce<Eco | null>((a, b) => (!a || b.i > a.i ? b : a), null);
+      const ultimo = ecos.reduce<Eco | null>((a, b) => (!a || b.d > a.d ? b : a), null);
       const elegidos = s.retorno === 'ultimo' ? [ultimo] : s.retorno === 'doble' ? [fuerte, ultimo !== fuerte ? ultimo : null] : [fuerte];
       elegidos.forEach((eco, r) => {
         const idx = (c0 * nc + i) * this.porHaz + r;
@@ -369,6 +392,11 @@ export class Lidar3D {
         this.canal[idx] = i % nc;
         // intensidad: la del eco (ya con su energía y su distancia), en 0–255 con ruido
         this.intensidad[idx] = eco && Number.isFinite(d) ? intensidadEco(eco.i / Math.min(1, ((s.rangoReferencia ?? 5) / eco.d) ** 2), eco.d, s.rangoReferencia ?? 5, this.rngI) : 0;
+        if (s.ouster && this.reflect && this.ambiente && eco && Number.isFinite(d)) {
+          this.reflect[idx] = Math.max(0, Math.min(255, Math.round(255 * eco.rho * (1 + 0.02 * this.rngI.gauss()))));
+          const amb = s.ouster.ambiente * eco.rho;
+          this.ambiente[idx] = Math.max(0, Math.min(65535, Math.round(amb + Math.sqrt(amb) * this.rngI.gauss())));
+        }
       });
     }
   }

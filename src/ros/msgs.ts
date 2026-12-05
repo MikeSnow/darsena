@@ -35,6 +35,7 @@ export const TYPES = {
   Vector3: 'geometry_msgs::msg::dds_::Vector3_',
   MagneticField: 'sensor_msgs::msg::dds_::MagneticField_',
   FluidPressure: 'sensor_msgs::msg::dds_::FluidPressure_',
+  Temperature: 'sensor_msgs::msg::dds_::Temperature_',
   String: 'std_msgs::msg::dds_::String_',
   PointCloud2: 'sensor_msgs::msg::dds_::PointCloud2_',
 } as const;
@@ -212,30 +213,39 @@ export function encodeImageCruda(m: { stamp: Time; frame: string; width: number;
 }
 
 /**
- * sensor_msgs/PointCloud2 desordenada (height = 1): campos x, y, z, intensity (float32) y ring (uint16), 20 bytes
- * por punto, como la del driver de Velodyne. Los puntos sin eco se quitan (is_dense = true).
+ * sensor_msgs/PointCloud2 desordenada (height = 1): campos x, y, z, intensity (float32) y ring (uint16), como la del
+ * driver de Velodyne; con `reflectividad` y `ambiente`, además reflectivity, ambient (uint16) y range (uint32, mm),
+ * como la de ouster-ros. Los puntos sin eco se quitan (is_dense = true).
  */
-export function encodePointCloud2(m: { stamp: Time; frame: string; xyz: Float32Array; canal: Uint16Array; intensidad?: Float32Array }) {
+export function encodePointCloud2(m: { stamp: Time; frame: string; xyz: Float32Array; canal: Uint16Array; intensidad?: Float32Array; reflectividad?: Uint16Array; ambiente?: Uint16Array }) {
   const n = m.canal.length;
-  const PASO = 20;
+  const ouster = !!(m.reflectividad && m.ambiente);
+  const PASO = ouster ? 28 : 20;
   const datos = new ArrayBuffer(PASO * n);
   const dv = new DataView(datos);
   let k = 0;
   for (let i = 0; i < n; i++) {
     const x = m.xyz[3 * i];
     if (!Number.isFinite(x)) continue;
-    dv.setFloat32(PASO * k, x, true);
-    dv.setFloat32(PASO * k + 4, m.xyz[3 * i + 1], true);
-    dv.setFloat32(PASO * k + 8, m.xyz[3 * i + 2], true);
-    dv.setFloat32(PASO * k + 12, m.intensidad ? m.intensidad[i] : 0, true);
-    dv.setUint16(PASO * k + 16, m.canal[i], true);
+    const o = PASO * k;
+    dv.setFloat32(o, x, true);
+    dv.setFloat32(o + 4, m.xyz[3 * i + 1], true);
+    dv.setFloat32(o + 8, m.xyz[3 * i + 2], true);
+    dv.setFloat32(o + 12, m.intensidad ? m.intensidad[i] : 0, true);
+    dv.setUint16(o + 16, m.canal[i], true);
+    if (ouster) {
+      dv.setUint16(o + 18, m.reflectividad![i], true);
+      dv.setUint16(o + 20, m.ambiente![i], true);
+      dv.setUint32(o + 24, Math.round(1000 * Math.hypot(x, m.xyz[3 * i + 1], m.xyz[3 * i + 2])), true);
+    }
     k++;
   }
-  const w = new CdrWriter(256 + PASO * k);
+  const w = new CdrWriter(320 + PASO * k);
   header(w, m.stamp, m.frame);
   w.u32(1).u32(k); // height, width
-  // fields: name, offset, datatype (7 = FLOAT32, 4 = UINT16), count
+  // fields: name, offset, datatype (7 = FLOAT32, 4 = UINT16, 6 = UINT32), count
   const campos: [string, number, number][] = [['x', 0, 7], ['y', 4, 7], ['z', 8, 7], ['intensity', 12, 7], ['ring', 16, 4]];
+  if (ouster) campos.push(['reflectivity', 18, 4], ['ambient', 20, 4], ['range', 24, 6]);
   w.u32(campos.length);
   for (const [nombre, off, tipo] of campos) w.str(nombre).u32(off).u8(tipo).u32(1);
   w.u8(0); // is_bigendian
@@ -296,6 +306,14 @@ export function encodeVector3Stamped(m: { stamp: Time; frame: string; v: ArrayLi
 }
 
 /** sensor_msgs/MagneticField [T], con la covarianza diagonal. */
+/** sensor_msgs/Temperature: temperatura [°C] y su varianza. */
+export function encodeTemperature(m: { stamp: Time; frame: string; temperatura: number; varianza: number }) {
+  const w = new CdrWriter(96);
+  header(w, m.stamp, m.frame);
+  w.f64(m.temperatura).f64(m.varianza);
+  return w.bytes();
+}
+
 /** sensor_msgs/FluidPressure: presión [Pa] y su varianza. */
 export function encodeFluidPressure(m: { stamp: Time; frame: string; presion: number; varianza: number }) {
   const w = new CdrWriter(96);

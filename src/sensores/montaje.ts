@@ -3,11 +3,11 @@
 // (giróscopo, acelerómetro, posición, fuerza) y, en cada paso, se miden con el modelo de error de su hoja de datos y
 // se publican en los topics, tipos y marcos de su driver real. Las cámaras se renderizan en el navegador
 // (src/camara.worker.ts), no aquí.
-import { Barometro, MagnetometroTerrestre } from '../core/ambientales';
+import { Barometro, MagnetometroTerrestre, Termometro } from '../core/ambientales';
 import { ForceTorque, Gps, Imu, Lidar, Lidar3D } from '../core/sensors';
 import type { Sim } from '../core/sim';
 import type { Rng } from '../core/rng';
-import { encodeFluidPressure, encodeMagneticField, encodeImu, encodeLaserScan, encodeNavSatFix, encodePointCloud2, encodeWrenchStamped, toTime } from '../ros/msgs';
+import { encodeFluidPressure, encodeMagneticField, encodeTemperature, encodeImu, encodeLaserScan, encodeNavSatFix, encodePointCloud2, encodeWrenchStamped, toTime } from '../ros/msgs';
 import { registrarQos } from '../ros/rmwZenoh';
 import { fuerzaDesdeParametros, gnssDesdeParametros, imuDesdeParametros, lidar2dDesdeParametros, lidar3dDesdeParametros, tipoDds, topicDe, type FichaSensor, type TopicRos } from './catalogo';
 
@@ -94,7 +94,7 @@ export class SensoresMontados {
             const x = s.poll(sim);
             if (!x) return;
             this.ultimas.set(tn.nombre, { stamp: x.stamp, valor: x.value });
-            pub(tn.nombre, tipoDds(tn.tipo), encodePointCloud2({ stamp: toTime(x.stamp), frame: tn.frame_id ?? '', xyz: x.value.xyz, canal: x.value.canal, intensidad: x.value.intensidad }), x.stamp);
+            pub(tn.nombre, tipoDds(tn.tipo), encodePointCloud2({ stamp: toTime(x.stamp), frame: tn.frame_id ?? '', xyz: x.value.xyz, canal: x.value.canal, intensidad: x.value.intensidad, reflectividad: x.value.reflectividad, ambiente: x.value.ambiente }), x.stamp);
           });
           if (p.imu) polls.push(imu(imuDesdeParametros(p.imu as Record<string, unknown>), t('imu')));
           break;
@@ -154,6 +154,19 @@ export class SensoresMontados {
               pub(tb.nombre, tipoDds(tb.tipo), encodeFluidPressure({ stamp: toTime(x.stamp), frame: tb.frame_id ?? '', presion: x.presion, varianza: Number(baro.sigma_pa) ** 2 }), x.stamp);
             });
           }
+          // temperaturas de la IMU y de las dos cámaras (calentamiento hasta su régimen)
+          const tem = p.temperatura as Record<string, unknown> | undefined;
+          if (tem?.publicar)
+            for (const [rol, subida] of Object.entries(tem.subida_grados as Record<string, number>)) {
+              const s = new Termometro({ hz: Number(tem.hz), ambiente: Number(tem.ambiente_grados ?? 25), subida, tau: Number(tem.tau_s ?? 300), sigma: Number(tem.sigma_grados ?? 0.05) }, r.fork(rol));
+              const tt = t(rol);
+              polls.push((sim, pub) => {
+                const x = s.poll(sim);
+                if (!x) return;
+                this.ultimas.set(tt.nombre, { stamp: x.stamp, valor: x.temperatura });
+                pub(tt.nombre, tipoDds(tt.tipo), encodeTemperature({ stamp: toTime(x.stamp), frame: tt.frame_id ?? '', temperatura: x.temperatura, varianza: Number(tem.sigma_grados ?? 0.05) ** 2 }), x.stamp);
+              });
+            }
           const mag = p.magnetometro as Record<string, number | boolean> | undefined;
           if (mag?.publicar) {
             const s = new MagnetometroTerrestre(

@@ -102,6 +102,7 @@ export function lidar3dDesdeParametros(p: Record<string, unknown>): Omit<Lidar3D
     retorno: (p.retorno as 'fuerte' | 'ultimo' | 'doble' | undefined) ?? 'fuerte',
     divergencia: num(p, 'divergencia_mrad', 3) / 1000,
     rangoReferencia: num(p, 'rango_referencia_m', 5),
+    ouster: p.luz_ambiente_cuentas ? { ambiente: num(p, 'luz_ambiente_cuentas') } : undefined,
   };
 }
 export function lidar2dDesdeParametros(p: Record<string, unknown>): Omit<LidarSpec, 'site' | 'body'> {

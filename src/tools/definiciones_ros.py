@@ -15,7 +15,7 @@ TIPOS = [
     'geometry_msgs/WrenchStamped', 'sensor_msgs/Range', 'std_msgs/Bool', 'std_msgs/UInt16', 'std_msgs/Float32',
     'trajectory_msgs/JointTrajectory', 'geometry_msgs/QuaternionStamped', 'geometry_msgs/Vector3Stamped',
     'geometry_msgs/Vector3', 'sensor_msgs/MagneticField', 'std_msgs/String', 'sensor_msgs/PointCloud2',
-    'sensor_msgs/FluidPressure',
+    'sensor_msgs/FluidPressure', 'sensor_msgs/Temperature',
 ]
 PRIMITIVOS = {'bool', 'byte', 'char', 'float32', 'float64', 'int8', 'uint8', 'int16', 'uint16', 'int32', 'uint32',
               'int64', 'uint64', 'string', 'wstring'}
