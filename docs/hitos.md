@@ -821,5 +821,23 @@ Lo aprendido:
 - **La penetración de una pinza casi nunca está en las almohadillas**: estaba en el mecanismo de los dedos, que roza la pieza si entra demasiado, y en la palma, que la empuja hacia arriba al levantarla. Hay que ajustar el contacto de todo lo que puede tocar la pieza, no solo de lo que debería tocarla.
 - **Un servidor de servicios de rmw_zenoh necesita el hash del tipo antes de que aparezca ningún cliente.** No se puede aprender del grafo, como con los topics: se toma del JSON que instala ROS (`share/std_srvs/srv/*.json`). La respuesta lleva en el adjunto el número de secuencia de la petición.
 
+## Interfaz revisada (tras el hito 17)
+Lo que pedía el uso real de la página:
+- **Un solo «Abrir»** (Nuevo, Ejemplos, Escenarios): el selector de escena, el de escenarios y el de plantillas parecían lo mismo. Los ejemplos se abren como escenarios editables (`mundo.tipo: predefinido`, ahora con `objetos`).
+- **Mover sin retardo**: arrastrar ya no recompila; `src/escenarios/mover.ts` cambia en sitio el qpos (cuerpos libres), `body_pos`/`body_quat` (fijos) o `geom_pos`/`geom_quat` (objetos fijos). Al soltar solo se apunta en el JSON.
+- **Articulaciones**: deslizadores por articulación (servos de posición: también su consigna) y `modelos[i].postura`, que se aplica tras el keyframe.
+- **Sensores y topics a la vista**: monitor de lo publicado en el runner (frecuencia, tamaño), `entradas()` con lo que escucha la escena y qué mueve, vistas previas (`src/view/previas.ts`: barrido del lidar, nube desde arriba, IMU, valores).
+- **Reasignación de topics** (`ros.remap`): en el puente, al publicar y al suscribirse (las suscripciones se declaran con el nombre nuevo y el antiguo deja de contar), también en el Worker de la cámara.
+- **Fallos** solo donde aplican (laboratorios RPO), con controles en vez de texto libre.
+- **Mundo**: tamaño del suelo y gravedad en las propiedades; rejilla de 1 m; plantilla de 100 × 100 m.
+- **Exportar**: JSON del escenario, MJCF con mallas en .zip (`src/view/zip.ts`, sin compresión) y vídeo WebM de la vista; `?grabar=s&nombre=x` lo deja en `videos/`. URDF desde `/robot_description` (`src/tools/robot_description.py` en WSL, mallas `package://` incluidas).
+
+| Prueba | Resultado |
+|---|---|
+| Mover objeto fijo, libre y el UR5e sin recompilar (test) | poses exactas; el brazo entero se desplaza lo mismo ✓ |
+| Articulación a 0,8 rad y 1 s de simulación (test) | se mantiene (servo de posición) ✓ |
+| Postura del escenario | aplicada al cargar; se conserva al reiniciar en la página ✓ |
+| `/joint_commands` → `/ur/joint_commands` con ROS real | `ros2 topic pub` al nombre nuevo mueve el brazo; el antiguo se ignora ✓ |
+
 ## Orden
 12 → 15 → 14 → 13 → 16 → 17: primero la biblioteca y los sensores (los ejemplos se construyen con ellos), luego el gestor y los ejemplos, y al final la paridad y los arreglos.

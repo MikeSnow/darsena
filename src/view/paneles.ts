@@ -207,7 +207,7 @@ export function actualizarTopics(entradas: TopicPanel[], salidas: TopicPanel[], 
           el('td', { style: 'width:30%' }, nombre(t)),
           el('td', { className: 'mono nota', style: 'width:22%' }, t.tipo),
           el('td', {}, t.para ?? ''),
-          el('td', { style: 'width:1%' }, ej ? el('button', { className: 'copiar sec', title: ej, onclick: () => void navigator.clipboard.writeText(ej) }, 'copiar ros2 topic pub') : null),
+          el('td', { style: 'width:1%' }, ej ? el('button', { className: 'copiar sec', title: ej, onclick: () => void navigator.clipboard.writeText(ej) }, 'copiar ejemplo') : null),
         ),
       );
     }

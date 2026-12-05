@@ -366,7 +366,7 @@ function panel(r: SimRunner) {
   const vivos = r.resumenTopics();
   const salidas: TopicPanel[] = vivos.map((x) => ({ nombre: nombre(x.nombre), original: x.nombre, tipo: tipoRos(x.tipo), hz: x.hz, bytes: x.bytes }));
   // lo que publica el Worker de la cámara (imágenes) no pasa por el runner: de la autodescripción
-  for (const t of r.autodescripcion().topics) if (!vivos.some((v) => v.nombre === t.nombre)) salidas.push({ nombre: nombre(t.nombre), original: t.nombre, tipo: t.tipo, hz: t.hz, para: 'imágenes (Worker de la cámara)' });
+  for (const t of r.autodescripcion().topics) if (!vivos.some((v) => v.nombre === t.nombre)) salidas.push({ nombre: nombre(t.nombre), original: t.nombre, tipo: t.tipo, hz: t.hz, para: t.motivo ?? (/image|camera_info|depth|points/i.test(t.nombre) ? 'imágenes (Worker de la cámara)' : 'aún sin publicar') });
   if (r.sim.sites.has('camara') && !salidas.some((x) => x.nombre === nombre('/camera/image_raw'))) salidas.push({ nombre: nombre('/camera/image_raw'), original: '/camera/image_raw', tipo: 'sensor_msgs/msg/Image', hz: 10, para: 'cámara del robot (Worker de la cámara)' });
   salidas.sort((a, b) => a.nombre.localeCompare(b.nombre));
   const entradas: TopicPanel[] = r.entradas().map((x) => ({ ...x, original: x.nombre, nombre: nombre(x.nombre) }));
