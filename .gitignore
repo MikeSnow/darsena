@@ -8,6 +8,7 @@ bench/.*
 bench/montecarlo/
 bench/gemelo/
 bench/go2/
+bench/paquete/
 
 # >>> normas v4: gestionado por MikeSnow/normas (aplicar.py); no lo edites aquí
 # Secretos: nunca en git

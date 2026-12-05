@@ -1,6 +1,7 @@
 {
   "name": "darsena",
   "version": "0.1.0",
+  "engines": { "node": ">=22" },
   "description": "Dársena: simulador de robótica y RPO en el navegador, con sensores realistas y puente ROS 2",
   "scripts": {
     "dev": "vite",
@@ -12,6 +13,7 @@
     "headless": "npm run build:headless && node bench/.headless.mjs",
     "build:headless": "rolldown src/headless.ts --platform node --format esm --external @eclipse-zenoh/zenoh-ts --external @mujoco/mujoco --file bench/.headless.mjs --log-level warn",
     "local": "vite build --logLevel warn && rolldown src/local/servidor.ts --platform node --format esm --external @mujoco/mujoco --file bench/.local.mjs --log-level warn && node bench/.local.mjs",
+    "paquete": "vite build --logLevel warn && rolldown src/local/servidor.ts --platform node --format esm --external @mujoco/mujoco --file bench/.local.mjs --log-level warn && rolldown src/tools/paquete.ts --platform node --format esm --external @mujoco/mujoco --file bench/.paquete.mjs --log-level warn && node bench/.paquete.mjs",
     "bench:hilos": "rolldown bench/banco.ts --platform node --format esm --file bench/.banco.mjs --log-level warn && node bench/bench-hilos.mjs",
     "bench:paso": "rolldown bench/coste-paso.ts --platform node --format esm --external @mujoco/mujoco --file bench/.coste-paso.mjs --log-level warn && node bench/.coste-paso.mjs",
     "montecarlo": "rolldown src/control/montecarlo.ts --platform node --format esm --external @mujoco/mujoco --file bench/.montecarlo.mjs --log-level warn && node bench/.montecarlo.mjs",

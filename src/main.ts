@@ -36,7 +36,17 @@ const EJEMPLOS: [string, string][] = [
 
 // ---------- escena 3D (z arriba, como MuJoCo y ROS)
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
-const renderer = new THREE.WebGLRenderer({ antialias: true, canvas: $('vista') as HTMLCanvasElement, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+// sin WebGL (aceleración por hardware desactivada, o la GPU del navegador caída) no hay vista: se dice cómo arreglarlo
+let renderer: THREE.WebGLRenderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true, canvas: $('vista') as HTMLCanvasElement, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+} catch (e) {
+  const aviso = document.createElement('div');
+  aviso.style.cssText = 'position:fixed;inset:0;display:grid;place-items:center;background:#070d1c;color:#e2e8f0;font:15px system-ui;z-index:99;padding:24px';
+  aviso.innerHTML = `<div style="max-width:560px;line-height:1.5"><h2 style="color:#f87171;font-size:18px;text-transform:none;letter-spacing:0">Este navegador no puede dibujar en 3D (WebGL)</h2><p>Dársena necesita WebGL 2. Suele arreglarse así:</p><ul><li>Activa la <b>aceleración por hardware</b> (Chrome: <code>chrome://settings/system</code>; Edge: <code>edge://settings/system</code>) y reinicia el navegador.</li><li>Si estaba activada, <b>cierra del todo el navegador</b> y vuelve a abrirlo (a veces su proceso de la GPU se cae).</li><li>Prueba con <b>Edge</b> o <b>Chrome</b> actualizados.</li></ul><p style="color:#94a3b8;font-size:13px">${String((e as Error).message)}</p></div>`;
+  document.body.append(aviso);
+  throw e;
+}
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x070d1c);
@@ -397,7 +407,7 @@ let rosStats: Extract<FromWorker, { t: 'frame' }>['ros'] = null;
 /** La página quiere estar conectada (se reintenta si el primer intento falla: el puente tarda en aceptar). */
 let quiereRos = false;
 let ultimoIntento = 0;
-let arrancando = 0;
+let arrancando = -Infinity;
 const urlRos = () => $<HTMLInputElement>('ros-url').value || estadoLocal?.wsUrl || 'ws://localhost:10000';
 function conectarRos() {
   quiereRos = true;
